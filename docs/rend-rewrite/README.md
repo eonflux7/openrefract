@@ -65,8 +65,8 @@ immediate ones to a shared dynamic-geometry helper.
 
 - Every milestone ends with a client that starts and shows its result. No half-switched renderer
   on the branch.
-- Unported paths fail visibly: they log and stop, or draw an obvious placeholder. They never draw
-  nothing silently.
+- Unported paths log and are skipped: one line per method, never silently. In the Vulkan build no
+  D3D9 device exists; a stand-in answers D3D9 calls with CPU-side resources and draws nothing.
 - The new look is worked on once a map draws (M2), not before.
 
 ## Building and running
@@ -126,3 +126,6 @@ Newest last. A decision that replaces an earlier one says so.
   alongside retail clients, so retail visibility parity is not required either.
 - 2026-11-27: The boundary is each geometry renderer's draw function, not the
   RaShader/RenderQueue layer, which M0.1 found too entangled with D3D9. Refines the first decision.
+- 2026-11-27: Own Vulkan device from the start, and no D3D9 device in the Vulkan build; unported
+  paths log and are skipped. Chosen over sharing DXVK's device through its interop interface,
+  which would have kept unported parts drawing during the port.

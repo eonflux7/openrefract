@@ -24,20 +24,48 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   First decide where the new draw halves of the geometry renderers live (see the M0.1 notes:
   most likely split draw functions into their own files and select them in the manifest). Write
   the build and run section of the README.
-- [ ] **M0.3 Clear the screen.** Vulkan instance, device and swapchain on the client's SDL3
-  window, validation layers in debug builds, a clear colour presented each frame through the
-  renderer's existing present path. Every other draw path stops visibly.
-- [ ] **M0.4 Slang shader pack.** Pin a Slang release, compile `.slang` sources to SPIR-V in
+- [~] **M0.3 D3D9 off.** In the Vulkan build, DXVK is not loaded. The forwarding layer's
+  `Direct3DCreate9` binds to a stand-in in `Code/RendVk/D3D9Off/` instead. The stand-in keeps
+  resources in CPU memory, so loading code works, and skips every draw, clear and state change
+  with one log line per method. The client starts and reaches the menu loop with a blank window.
+- [ ] **M0.4 Clear the screen.** Vulkan instance, device and swapchain on the client's SDL3
+  window (`Code/RendVk/Gfx/`, no D3D types), created by the stand-in's `CreateDevice`, cleared
+  and presented by its `Present`. Validation layers on in debug builds.
+- [ ] **M0.5 Slang shader pack.** Pin a Slang release, compile `.slang` sources to SPIR-V in
   CMake, package them into a shader pack the renderer loads at startup, and draw one hard-coded
   pipeline from it (a fullscreen triangle is enough).
-- [ ] **M0.5 Resources.** Our own handles for buffers and textures, VMA allocation, staging
+- [ ] **M0.6 Resources.** Our own handles for buffers and textures, VMA allocation, staging
   uploads, and the format and usage enums that keep Vulkan types out of the renderer.
-- [ ] **M0.6 Frame loop and bindless.** Frames in flight on timeline semaphores, per-frame
+- [ ] **M0.7 Frame loop and bindless.** Frames in flight on timeline semaphores, per-frame
   transient allocations, and one bindless descriptor table for textures and buffers.
 
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M0.3 plan: D3D9 off
+
+Owner decision: the Vulkan build uses its own device, and no D3D9 device is created; unported
+paths log and are skipped. Tasks M0.3 to M0.6 had not started and were renumbered: the old M0.3
+("clear the screen") is now M0.4, and the later ones moved up by one.
+
+Why a stand-in is needed: renderer code creates textures, buffers, shaders and render targets
+through the device while the menus and maps load, long before anything draws. Without a device
+object, all of that dereferences null. The stand-in answers those calls with CPU-side objects and
+does no GPU work.
+
+Where it plugs in: on Linux the renderer does not link DXVK. The generated forwarding layer
+(`bf2_dxvk_forward`, `Platform/Gfx/D3D9Forward/`) defines `Direct3DCreate9`, wraps every D3D9
+interface, and binds `libdxvk_d3d9.so.0` at run time through `bf2fwd_GetProc`
+(`D3D9Forward/Native/Loader.cpp`). The Vulkan build replaces that loader with one that returns
+the stand-in's `Direct3DCreate9`, so neither the renderer nor the wrappers change.
+
+Library layout, so that D3D and Vulkan headers never meet in one translation unit:
+
+- `Code/RendVk/Gfx/`: the graphics layer. Vulkan and SDL only, no D3D or engine headers.
+- `Code/RendVk/D3D9Off/`: the stand-in, compiled against DXVK's D3D9 headers like the forwarding
+  layer. It calls the graphics layer for device creation and present.
+- `Code/RendVk/*.cpp` inside the renderer image: the draw halves, later.
 
 ### 2026-11-27 — M0.2 done
 
