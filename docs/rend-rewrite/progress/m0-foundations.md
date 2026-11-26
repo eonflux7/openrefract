@@ -31,7 +31,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
 - [x] **M0.4 Clear the screen.** Done: see the notes below. Vulkan instance, device and swapchain on the client's SDL3
   window (`Code/RendVk/Gfx/`, no D3D types), created by the stand-in's `CreateDevice`, cleared
   and presented by its `Present`. Validation layers on in debug builds.
-- [ ] **M0.5 Slang shader pack.** Pin a Slang release, compile `.slang` sources to SPIR-V in
+- [x] **M0.5 Slang shader pack.** Done: see the notes below. Pin a Slang release, compile `.slang` sources to SPIR-V in
   CMake, package them into a shader pack the renderer loads at startup, and draw one hard-coded
   pipeline from it (a fullscreen triangle is enough).
 - [ ] **M0.6 Resources.** Our own handles for buffers and textures, VMA allocation, staging
@@ -42,6 +42,53 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M0.5 done
+
+The Vulkan build compiles its shaders from Slang into a shader pack, and the window shows a
+triangle drawn by a pipeline from that pack over the M0.4 clear.
+
+- Owner decision: Slang 2026.22.1 (a point release, one week old; 2026.23 was one day old),
+  official release binary. It is extracted to `~/games/openbf2/deps/slang-2026.22.1` and checked
+  against the release's SHA-256. Setup is in the README. `RendVk.cmake` finds `slangc` through
+  `BF2_SLANG_ROOT` and stops at configure if its `-version` is not the pin.
+- Compile: `slangc <file> -target spirv -profile spirv_1_6 -fvk-use-entrypoint-name
+  -warnings-as-errors all`, one module per `.slang` file with all its entry points under their
+  source names. slangc writes a depfile, so a change to an imported module rebuilds the files that
+  import it. Only the pack step and the shaders whose source changed run again.
+- Pack: `tools/rendvk/pack_shaders.py` writes `bin_linux/rendvk/shaders.pak`, a small header with
+  the slangc version, a name table and the SPIR-V words (format in `Gfx/ShaderPack.h`).
+  `bf2_client` depends on the pack target. `gfx::ShaderPack` loads the file, checks the magic,
+  version, bounds, alignment, unique names and the SPIR-V magic of each module, and has no Vulkan
+  types.
+- Device: `Device::create` loads the pack (`DeviceDesc::shaderPack`, else
+  `BF2_REND_VK_SHADER_PACK`, else beside the executable through `SDL_GetBasePath`) and creates
+  the check pipeline before the first swapchain. The swapchain format is now picked once, in its
+  own step, so the pipeline can be created for it. `presentClear` is now `present`: clear, draw
+  three vertices with the check pipeline, present. Pipelines have no cache yet.
+- `Shaders/triangle.slang` places the triangle from the vertex index alone, with no vertex
+  buffer and no descriptors. It uses `SV_VulkanVertexID`: `SV_VertexID` subtracts the base vertex
+  and pulls in the `DrawParameters` capability, which needs the `shaderDrawParameters` feature
+  that the device does not enable. The check pipeline is temporary and goes when the renderer
+  draws its own work (M1).
+
+Checked (same machine as M0.4):
+
+- `bf2_rendvk_gfx`, `bf2_rendvk_forward` and `bf2_client` build with no warnings. A second
+  build does nothing; touching `triangle.slang` reruns only slangc and the pack step. The built
+  module passes `spirv-val --target-env vulkan1.3`. The packer rejects a file that is not SPIR-V.
+- A 30 s menu run (`--skip-intros --seconds 30`, copied profile state) exited 0 after 2798
+  frames at the 100 fps cap, with validation on and 0 validation messages. Peak RSS 253 MB.
+- A run that quits through the menu's Quit button (`click 1082 17` after 500 frames) destroyed
+  the device after 525 presents with 0 errors and 0 warnings.
+- A desktop screenshot during a run showed the RGB triangle over the clear colour.
+- `BF2_REND_VK_SHADER_PACK` pointing at a missing file: `CreateDevice` logs the path and fails,
+  and the client exits 1 with no frames. The same happens for a pack whose module offset points
+  past the end of the file ("has a module outside the file") and one whose module name was
+  changed ("has no module 'triangle'").
+
+Not checked: the D3D9 build, which this change does not touch (`Code/RendVk/`, `RendVk.cmake`,
+`tools/rendvk/` and docs only).
 
 ### 2026-11-27 — M0.4 done
 

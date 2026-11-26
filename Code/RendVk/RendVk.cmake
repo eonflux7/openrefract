@@ -2,8 +2,8 @@
 # Included three times from the root CMakeLists.txt when BF2_REND_VK is ON:
 #   - with BF2_REND_VK_STAGE "sources", before the library exists, to edit its source list;
 #   - with BF2_REND_VK_STAGE "target", after add_library, to configure the target;
-#   - with BF2_REND_VK_STAGE "client", after the DXVK checks, to define bf2_rendvk_gfx and
-#     bf2_rendvk_forward.
+#   - with BF2_REND_VK_STAGE "client", after the DXVK checks, to define bf2_rendvk_gfx,
+#     bf2_rendvk_forward and the shader pack (bf2_rendvk_shaders).
 # Design and progress: docs/rend-rewrite/.
 
 set(BF2_REND_VK_DIR "${CMAKE_CURRENT_LIST_DIR}")
@@ -40,7 +40,8 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     # The graphics layer: Vulkan and SDL only, no D3D or engine headers (Gfx/Device.h).
     find_package(Vulkan 1.3 REQUIRED)
     add_library(bf2_rendvk_gfx STATIC EXCLUDE_FROM_ALL
-        "${BF2_REND_VK_DIR}/Gfx/Device.cpp")
+        "${BF2_REND_VK_DIR}/Gfx/Device.cpp"
+        "${BF2_REND_VK_DIR}/Gfx/ShaderPack.cpp")
     target_compile_features(bf2_rendvk_gfx PRIVATE cxx_std_17)
     # Vulkan structs are written as `VkFooInfo info{VK_STRUCTURE_TYPE_FOO_INFO};`, which zeroes the
     # rest on purpose.
@@ -64,6 +65,51 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     target_compile_options(bf2_rendvk_forward PRIVATE
         "-include${CMAKE_CURRENT_SOURCE_DIR}/Code/BF2/Core/BuildConfig.h" -fno-strict-aliasing -Wall -Wextra)
     target_link_libraries(bf2_rendvk_forward PUBLIC SDL3::SDL3 bf2_rendvk_gfx)
+
+    # The shader pack (Gfx/ShaderPack.h): each Shaders/*.slang compiled by the pinned slangc into
+    # one SPIR-V module, packed into rendvk/shaders.pak beside the client binary.
+    set(BF2_SLANG_VERSION "2026.22.1")
+    set(BF2_SLANG_ROOT "" CACHE PATH "Slang ${BF2_SLANG_VERSION} release directory (holds bin/slangc)")
+    find_program(BF2_SLANGC slangc HINTS "${BF2_SLANG_ROOT}/bin" NO_CACHE)
+    if(NOT BF2_SLANGC)
+        message(FATAL_ERROR "BF2_REND_VK needs slangc ${BF2_SLANG_VERSION}: set BF2_SLANG_ROOT to the "
+                            "extracted official release (docs/rend-rewrite/README.md)")
+    endif()
+    execute_process(COMMAND "${BF2_SLANGC}" -version OUTPUT_VARIABLE slangc_version
+                    ERROR_VARIABLE slangc_version OUTPUT_STRIP_TRAILING_WHITESPACE
+                    ERROR_STRIP_TRAILING_WHITESPACE)
+    if(NOT slangc_version STREQUAL BF2_SLANG_VERSION)
+        message(FATAL_ERROR "${BF2_SLANGC} is version '${slangc_version}'; the pin is ${BF2_SLANG_VERSION}")
+    endif()
+    message(STATUS "rend-vk: slangc ${slangc_version} (${BF2_SLANGC})")
+
+    set(BF2_REND_VK_SHADERS triangle)
+    set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/rendvk_shaders")
+    get_target_property(client_dir bf2_client RUNTIME_OUTPUT_DIRECTORY)
+    set(shader_pack "${client_dir}/rendvk/shaders.pak")
+    set(pack_args)
+    set(spirv_files)
+    foreach(name IN LISTS BF2_REND_VK_SHADERS)
+        set(src "${BF2_REND_VK_DIR}/Shaders/${name}.slang")
+        set(spv "${shader_dir}/${name}.spv")
+        add_custom_command(OUTPUT "${spv}"
+            COMMAND "${BF2_SLANGC}" "${src}" -target spirv -profile spirv_1_6 -fvk-use-entrypoint-name
+                    -warnings-as-errors all -I "${BF2_REND_VK_DIR}/Shaders" -depfile "${spv}.d" -o "${spv}"
+            DEPENDS "${src}" "${BF2_SLANGC}"
+            DEPFILE "${spv}.d"
+            COMMENT "slangc ${name}.slang"
+            VERBATIM)
+        list(APPEND pack_args "${name}=${spv}")
+        list(APPEND spirv_files "${spv}")
+    endforeach()
+    add_custom_command(OUTPUT "${shader_pack}"
+        COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/rendvk/pack_shaders.py"
+                --compiler "${slangc_version}" --output "${shader_pack}" ${pack_args}
+        DEPENDS ${spirv_files} "${CMAKE_CURRENT_SOURCE_DIR}/tools/rendvk/pack_shaders.py"
+        COMMENT "rend-vk shader pack"
+        VERBATIM)
+    add_custom_target(bf2_rendvk_shaders DEPENDS "${shader_pack}")
+    add_dependencies(bf2_client bf2_rendvk_shaders)
 
 else()
     message(FATAL_ERROR "RendVk.cmake: unknown BF2_REND_VK_STAGE '${BF2_REND_VK_STAGE}'")

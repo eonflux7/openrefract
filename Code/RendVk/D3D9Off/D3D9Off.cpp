@@ -952,13 +952,14 @@ public:
         gfx_->setPresentMode(presentMode(*params));
         return D3D_OK;
     }
-    // Clears the Vulkan swapchain to a fixed colour and presents it (M0.4). Nothing the renderer
-    // drew through D3D9 is shown: its draws and clears are skipped.
+    // Clears the Vulkan swapchain to a fixed colour, draws the shader pack's check triangle and
+    // presents (M0.4, M0.5). Nothing the renderer drew through D3D9 is shown: its draws and
+    // clears are skipped.
     HRESULT STDMETHODCALLTYPE Present(const RECT*, const RECT*, HWND, const RGNDATA*) override
     {
-        static Counter counter("IDirect3DDevice9::Present (Vulkan clear only)", Kind::note);
+        static Counter counter("IDirect3DDevice9::Present (Vulkan clear and check triangle)", Kind::note);
         counter.hit();
-        return gfx_->presentClear(gfx::Colour{0.10f, 0.14f, 0.22f, 1.0f}) ? D3D_OK : D3DERR_DEVICELOST;
+        return gfx_->present(gfx::Colour{0.10f, 0.14f, 0.22f, 1.0f}) ? D3D_OK : D3DERR_DEVICELOST;
     }
     HRESULT STDMETHODCALLTYPE GetBackBuffer(UINT swapChain, UINT index, D3DBACKBUFFER_TYPE,
                                             IDirect3DSurface9** out) override

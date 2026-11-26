@@ -1,6 +1,8 @@
 // rend-rewrite: see Device.h.
 #include "Device.h"
 
+#include "ShaderPack.h"
+
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 #include <vulkan/vulkan.h>
@@ -11,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace rendvk {
@@ -197,6 +200,10 @@ struct Device::Impl
     bool rebuild = true;
     PresentMode presentMode = PresentMode::vsync;
 
+    // The check pipeline (M0.5): Shaders/triangle.slang, no vertex input and no descriptors.
+    VkPipelineLayout checkLayout = VK_NULL_HANDLE;
+    VkPipeline checkPipeline = VK_NULL_HANDLE;
+
     Frame frames[kFramesInFlight];
     uint32_t frameIndex = 0;
     uint64_t presented = 0;
@@ -205,6 +212,8 @@ struct Device::Impl
     bool pickGpu();
     bool createDevice();
     bool createFrames();
+    bool chooseFormat();
+    bool createCheckPipeline(const ShaderPack& pack);
     bool buildSwapchain();
     void destroySwapchain(VkSwapchainKHR keep);
     VkPresentModeKHR choosePresentMode() const;
@@ -417,6 +426,109 @@ bool Device::Impl::createFrames()
     return true;
 }
 
+// Picks the swapchain format once, before the first swapchain, so that pipelines can be created
+// for it even while the window has no area. It does not change when the swapchain is rebuilt.
+bool Device::Impl::chooseFormat()
+{
+    uint32_t count = 0;
+    vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &count, nullptr);
+    std::vector<VkSurfaceFormatKHR> formats(count);
+    vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &count, formats.data());
+    if (formats.empty())
+    {
+        logf("the surface offers no formats");
+        return false;
+    }
+    format = formats[0].format;
+    for (const VkSurfaceFormatKHR& f : formats)
+        if ((f.format == VK_FORMAT_B8G8R8A8_UNORM || f.format == VK_FORMAT_R8G8B8A8_UNORM) &&
+            f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
+        {
+            format = f.format;
+            break;
+        }
+    return true;
+}
+
+bool Device::Impl::createCheckPipeline(const ShaderPack& pack)
+{
+    const ShaderModuleData* data = pack.find("triangle");
+    if (!data)
+    {
+        logf("shader pack %s has no module 'triangle'", pack.path().c_str());
+        return false;
+    }
+    VkShaderModuleCreateInfo moduleInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    moduleInfo.codeSize = data->wordCount * sizeof(uint32_t);
+    moduleInfo.pCode = data->words;
+    VkShaderModule module = VK_NULL_HANDLE;
+    if (!check(vkCreateShaderModule(device, &moduleInfo, nullptr, &module), "vkCreateShaderModule"))
+        return false;
+
+    VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    if (!check(vkCreatePipelineLayout(device, &layoutInfo, nullptr, &checkLayout), "vkCreatePipelineLayout"))
+    {
+        vkDestroyShaderModule(device, module, nullptr);
+        return false;
+    }
+
+    VkPipelineShaderStageCreateInfo stages[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO},
+                                                 {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}};
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = module;
+    stages[0].pName = "vsMain";
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = module;
+    stages[1].pName = "psMain";
+
+    VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+    assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo viewport{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+    viewport.viewportCount = 1;
+    viewport.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+    raster.polygonMode = VK_POLYGON_MODE_FILL;
+    raster.cullMode = VK_CULL_MODE_NONE;
+    raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
+    raster.lineWidth = 1.0f;
+    VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineColorBlendAttachmentState blendAttachment{};
+    blendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                                     VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+    blend.attachmentCount = 1;
+    blend.pAttachments = &blendAttachment;
+    const VkDynamicState dynamicStates[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+    dynamic.dynamicStateCount = 2;
+    dynamic.pDynamicStates = dynamicStates;
+    VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
+    rendering.colorAttachmentCount = 1;
+    rendering.pColorAttachmentFormats = &format;
+
+    VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    info.pNext = &rendering;
+    info.stageCount = 2;
+    info.pStages = stages;
+    info.pVertexInputState = &vertexInput;
+    info.pInputAssemblyState = &assembly;
+    info.pViewportState = &viewport;
+    info.pRasterizationState = &raster;
+    info.pMultisampleState = &multisample;
+    info.pColorBlendState = &blend;
+    info.pDynamicState = &dynamic;
+    info.layout = checkLayout;
+    const VkResult r = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &checkPipeline);
+    vkDestroyShaderModule(device, module, nullptr);
+    if (!check(r, "vkCreateGraphicsPipelines"))
+        return false;
+    logf("shader pack %s (slangc %s, %zu modules); check pipeline created", pack.path().c_str(),
+         pack.compiler().c_str(), pack.moduleCount());
+    return true;
+}
+
 VkPresentModeKHR Device::Impl::choosePresentMode() const
 {
     if (presentMode == PresentMode::vsync)
@@ -473,27 +585,6 @@ bool Device::Impl::buildSwapchain()
         destroySwapchain(VK_NULL_HANDLE);
         extent = size;
         return true;
-    }
-
-    if (format == VK_FORMAT_UNDEFINED)
-    {
-        uint32_t count = 0;
-        vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &count, nullptr);
-        std::vector<VkSurfaceFormatKHR> formats(count);
-        vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &count, formats.data());
-        if (formats.empty())
-        {
-            logf("the surface offers no formats");
-            return false;
-        }
-        format = formats[0].format;
-        for (const VkSurfaceFormatKHR& f : formats)
-            if ((f.format == VK_FORMAT_B8G8R8A8_UNORM || f.format == VK_FORMAT_R8G8B8A8_UNORM) &&
-                f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
-            {
-                format = f.format;
-                break;
-            }
     }
 
     uint32_t imageCount = std::max(caps.minImageCount + 1, 3u);
@@ -599,6 +690,12 @@ bool Device::Impl::record(Frame& f, uint32_t image, const Colour& colour)
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachments = &attachment;
     vkCmdBeginRendering(f.cmd, &rendering);
+    VkViewport viewport{0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f};
+    VkRect2D scissor{{0, 0}, extent};
+    vkCmdBindPipeline(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, checkPipeline);
+    vkCmdSetViewport(f.cmd, 0, 1, &viewport);
+    vkCmdSetScissor(f.cmd, 0, 1, &scissor);
+    vkCmdDraw(f.cmd, 3, 1, 0, 0);
     vkCmdEndRendering(f.cmd);
 
     VkImageMemoryBarrier2 toPresent = toAttachment;
@@ -620,6 +717,10 @@ void Device::Impl::destroy()
     {
         vkDeviceWaitIdle(device);
         destroySwapchain(VK_NULL_HANDLE);
+        if (checkPipeline) vkDestroyPipeline(device, checkPipeline, nullptr);
+        if (checkLayout) vkDestroyPipelineLayout(device, checkLayout, nullptr);
+        checkPipeline = VK_NULL_HANDLE;
+        checkLayout = VK_NULL_HANDLE;
         for (Frame& f : frames)
         {
             if (f.acquired) vkDestroySemaphore(device, f.acquired, nullptr);
@@ -659,11 +760,29 @@ std::unique_ptr<Device> Device::create(const DeviceDesc& desc)
         logf("no window to present to");
         return nullptr;
     }
+    std::string packPath;
+    if (desc.shaderPack)
+        packPath = desc.shaderPack;
+    else if (const char* env = std::getenv("BF2_REND_VK_SHADER_PACK"))
+        packPath = env;
+    else if (const char* base = SDL_GetBasePath())
+        packPath = std::string(base) + "rendvk/shaders.pak";
+    else
+    {
+        logf("SDL_GetBasePath failed: %s; set BF2_REND_VK_SHADER_PACK", SDL_GetError());
+        return nullptr;
+    }
+    // The pack is only needed until its pipelines exist; modules are not kept.
+    std::unique_ptr<ShaderPack> pack = ShaderPack::load(packPath);
+    if (!pack)
+        return nullptr;
+
     std::unique_ptr<Impl> impl(new Impl());
     impl->window = static_cast<SDL_Window*>(desc.window);
     impl->presentMode = desc.presentMode;
     if (!impl->createInstance(validationWanted()) || !impl->pickGpu() || !impl->createDevice() ||
-        !impl->createFrames() || !impl->buildSwapchain())
+        !impl->createFrames() || !impl->chooseFormat() || !impl->createCheckPipeline(*pack) ||
+        !impl->buildSwapchain())
     {
         impl->destroy();
         return nullptr;
@@ -690,7 +809,7 @@ void Device::setPresentMode(PresentMode mode)
     impl_->rebuild = true;
 }
 
-bool Device::presentClear(const Colour& colour)
+bool Device::present(const Colour& colour)
 {
     Impl& d = *impl_;
     if (d.rebuild)
