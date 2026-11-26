@@ -1,7 +1,21 @@
-// rend-rewrite M0.5: the check pipeline. One triangle with red, green and blue corners, placed
-// from the vertex index alone (no vertex buffer, no descriptors), drawn over the frame's clear.
-// It shows that the shader pack is built, loaded and drawn from; the renderer's own pipelines
-// replace it.
+// rend-rewrite M0.5, M0.6: the check pipeline. One triangle with red, green and blue corners,
+// drawn over the frame's clear. Its vertices come from a gpu buffer filled by a staging upload and
+// are read through the buffer's device address, passed as a push constant (no vertex input, no
+// descriptors). It shows that the shader pack and the upload path work; the renderer's own
+// pipelines replace it.
+
+struct Vertex
+{
+    float4 position;
+    float4 colour;
+};
+
+struct Push
+{
+    Vertex* vertices;
+};
+
+[[vk::push_constant]] ConstantBuffer<Push> push;
 
 struct VsOut
 {
@@ -9,17 +23,15 @@ struct VsOut
     float3 colour : COLOR0;
 };
 
-static const float2 kCorners[3] = { float2(0.0, -0.6), float2(0.55, 0.5), float2(-0.55, 0.5) };
-static const float3 kColours[3] = { float3(1.0, 0.2, 0.2), float3(0.2, 1.0, 0.2), float3(0.2, 0.3, 1.0) };
-
 // SV_VulkanVertexID is gl_VertexIndex as is. SV_VertexID would subtract the base vertex and need
 // the shaderDrawParameters feature.
 [shader("vertex")]
 VsOut vsMain(uint id : SV_VulkanVertexID)
 {
+    Vertex v = push.vertices[id];
     VsOut o;
-    o.position = float4(kCorners[id % 3], 0.0, 1.0);
-    o.colour = kColours[id % 3];
+    o.position = v.position;
+    o.colour = v.colour.rgb;
     return o;
 }
 

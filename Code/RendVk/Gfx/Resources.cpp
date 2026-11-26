@@ -1,0 +1,759 @@
+// rend-rewrite: buffers, textures and staging uploads (Device.h, Resources.h).
+//
+// Uploads are recorded into an open upload batch: a command buffer that copies from host-visible
+// staging chunks. The batch is submitted before the next frame (present) or at flushUploads, and
+// signals the device's timeline semaphore. Staging chunks and destroyed resources are released once
+// the timeline passes the serial of the last submission that can use them.
+#include "DeviceImpl.h"
+
+#include <algorithm>
+#include <cstring>
+
+namespace rendvk {
+namespace gfx {
+
+namespace {
+
+struct FormatEntry
+{
+    VkFormat vk;
+    FormatInfo info;
+};
+
+// In the order of Format.
+constexpr FormatEntry kFormats[] = {
+    {VK_FORMAT_UNDEFINED, {0, 0, 0, false, false}},
+    {VK_FORMAT_R8_UNORM, {1, 1, 1, false, false}},
+    {VK_FORMAT_R8G8_UNORM, {2, 1, 1, false, false}},
+    {VK_FORMAT_R8G8B8A8_UNORM, {4, 1, 1, false, false}},
+    {VK_FORMAT_R8G8B8A8_SRGB, {4, 1, 1, false, false}},
+    {VK_FORMAT_B8G8R8A8_UNORM, {4, 1, 1, false, false}},
+    {VK_FORMAT_B8G8R8A8_SRGB, {4, 1, 1, false, false}},
+    {VK_FORMAT_R5G6B5_UNORM_PACK16, {2, 1, 1, false, false}},
+    {VK_FORMAT_A1R5G5B5_UNORM_PACK16, {2, 1, 1, false, false}},
+    {VK_FORMAT_A2B10G10R10_UNORM_PACK32, {4, 1, 1, false, false}},
+    {VK_FORMAT_R16_SFLOAT, {2, 1, 1, false, false}},
+    {VK_FORMAT_R16G16_SFLOAT, {4, 1, 1, false, false}},
+    {VK_FORMAT_R16G16B16A16_SFLOAT, {8, 1, 1, false, false}},
+    {VK_FORMAT_R32_SFLOAT, {4, 1, 1, false, false}},
+    {VK_FORMAT_R32G32_SFLOAT, {8, 1, 1, false, false}},
+    {VK_FORMAT_R32G32B32A32_SFLOAT, {16, 1, 1, false, false}},
+    {VK_FORMAT_BC1_RGBA_UNORM_BLOCK, {8, 4, 4, false, false}},
+    {VK_FORMAT_BC1_RGBA_SRGB_BLOCK, {8, 4, 4, false, false}},
+    {VK_FORMAT_BC2_UNORM_BLOCK, {16, 4, 4, false, false}},
+    {VK_FORMAT_BC2_SRGB_BLOCK, {16, 4, 4, false, false}},
+    {VK_FORMAT_BC3_UNORM_BLOCK, {16, 4, 4, false, false}},
+    {VK_FORMAT_BC3_SRGB_BLOCK, {16, 4, 4, false, false}},
+    {VK_FORMAT_BC4_UNORM_BLOCK, {8, 4, 4, false, false}},
+    {VK_FORMAT_BC5_UNORM_BLOCK, {16, 4, 4, false, false}},
+    {VK_FORMAT_D16_UNORM, {2, 1, 1, true, false}},
+    {VK_FORMAT_D24_UNORM_S8_UINT, {4, 1, 1, true, true}},
+    {VK_FORMAT_D32_SFLOAT, {4, 1, 1, true, false}},
+    {VK_FORMAT_D32_SFLOAT_S8_UINT, {8, 1, 1, true, true}},
+};
+static_assert(sizeof(kFormats) / sizeof(kFormats[0]) == static_cast<size_t>(Format::count),
+              "kFormats must list every Format in order");
+
+VkFormat vkFormat(Format f)
+{
+    return static_cast<size_t>(f) < static_cast<size_t>(Format::count) ? kFormats[static_cast<size_t>(f)].vk
+                                                                       : VK_FORMAT_UNDEFINED;
+}
+
+constexpr uint64_t kStagingChunkBytes = 16ull << 20;
+constexpr size_t kFreeStagingChunks = 4;            // default-size chunks kept for reuse
+constexpr uint64_t kOpenStagingFlushBytes = 64ull << 20;     // submit the open batch past this
+constexpr uint64_t kRetiredStagingWaitBytes = 192ull << 20;  // wait for the GPU past this
+constexpr uint64_t kStagingAlignment = 16;  // a multiple of every format's block size and of 4
+
+VkImageAspectFlags aspectOf(const FormatInfo& info)
+{
+    if (!info.depth)
+        return VK_IMAGE_ASPECT_COLOR_BIT;
+    return info.stencil ? VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_DEPTH_BIT;
+}
+
+uint32_t fullMipChain(uint32_t w, uint32_t h, uint32_t d)
+{
+    uint32_t largest = std::max(w, std::max(h, d));
+    uint32_t levels = 1;
+    while (largest > 1)
+    {
+        largest >>= 1;
+        ++levels;
+    }
+    return levels;
+}
+
+VkImageMemoryBarrier2 imageBarrier(VkImage image, VkImageSubresourceRange range, VkImageLayout from,
+                                   VkImageLayout to)
+{
+    VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+    b.oldLayout = from;
+    b.newLayout = to;
+    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.image = image;
+    b.subresourceRange = range;
+    return b;
+}
+
+void cmdBarrier(VkCommandBuffer cmd, const VkMemoryBarrier2* memory, const VkImageMemoryBarrier2* image)
+{
+    VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    if (memory)
+    {
+        dep.memoryBarrierCount = 1;
+        dep.pMemoryBarriers = memory;
+    }
+    if (image)
+    {
+        dep.imageMemoryBarrierCount = 1;
+        dep.pImageMemoryBarriers = image;
+    }
+    vkCmdPipelineBarrier2(cmd, &dep);
+}
+
+} // namespace
+
+const FormatInfo* formatInfo(Format format)
+{
+    if (format == Format::undefined || static_cast<size_t>(format) >= static_cast<size_t>(Format::count))
+        return nullptr;
+    return &kFormats[static_cast<size_t>(format)].info;
+}
+
+bool Device::Impl::createResourceState()
+{
+    VmaAllocatorCreateInfo info{};
+    info.flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
+    info.vulkanApiVersion = VK_API_VERSION_1_3;
+    info.instance = instance;
+    info.physicalDevice = gpu;
+    info.device = device;
+    if (!check(vmaCreateAllocator(&info, &allocator), "vmaCreateAllocator"))
+        return false;
+
+    VkSemaphoreTypeCreateInfo type{VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO};
+    type.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+    type.initialValue = 0;
+    VkSemaphoreCreateInfo sem{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    sem.pNext = &type;
+    if (!check(vkCreateSemaphore(device, &sem, nullptr, &timeline), "vkCreateSemaphore (timeline)"))
+        return false;
+    nameObject(VK_OBJECT_TYPE_SEMAPHORE, reinterpret_cast<uint64_t>(timeline), "device timeline");
+
+    VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    pool.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT | VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+    pool.queueFamilyIndex = queueFamily;
+    return check(vkCreateCommandPool(device, &pool, nullptr, &uploadPool), "vkCreateCommandPool (uploads)");
+}
+
+void Device::Impl::destroyResourceState()
+{
+    if (!device)
+        return;
+    // The caller has waited for the device, so nothing is in use.
+    if (openBatch >= 0)
+    {
+        vkEndCommandBuffer(batches[openBatch].cmd);
+        openBatch = -1;
+    }
+    for (const Garbage& g : garbage)
+        releaseGarbage(g);
+    garbage.clear();
+
+    const uint32_t liveBuffers = buffers.live();
+    const uint32_t liveTextures = textures.live();
+    if (liveBuffers || liveTextures)
+        logf("%u buffers and %u textures still alive at device destruction; destroying them", liveBuffers,
+             liveTextures);
+    buffers.forEachLive([this](BufferRecord& b) {
+        Garbage g;
+        g.buffer = b.buffer;
+        g.allocation = b.allocation;
+        releaseGarbage(g);
+    });
+    textures.forEachLive([this](TextureRecord& t) {
+        Garbage g;
+        g.image = t.image;
+        g.view = t.view;
+        g.allocation = t.allocation;
+        releaseGarbage(g);
+    });
+    buffers = SlotPool<BufferRecord>();
+    textures = SlotPool<TextureRecord>();
+
+    auto freeChunk = [this](const StagingChunk& c) { vmaDestroyBuffer(allocator, c.buffer, c.allocation); };
+    std::for_each(openStaging.begin(), openStaging.end(), freeChunk);
+    std::for_each(retiredStaging.begin(), retiredStaging.end(), freeChunk);
+    std::for_each(freeStaging.begin(), freeStaging.end(), freeChunk);
+    openStaging.clear();
+    retiredStaging.clear();
+    freeStaging.clear();
+    openStagingBytes = retiredStagingBytes = 0;
+
+    if (uploadPool)
+        vkDestroyCommandPool(device, uploadPool, nullptr);  // frees the batches' command buffers
+    uploadPool = VK_NULL_HANDLE;
+    batches.clear();
+    if (timeline)
+        vkDestroySemaphore(device, timeline, nullptr);
+    timeline = VK_NULL_HANDLE;
+    if (allocator)
+        vmaDestroyAllocator(allocator);
+    allocator = VK_NULL_HANDLE;
+}
+
+void Device::Impl::nameObject(VkObjectType type, uint64_t handle, const char* name)
+{
+    if (!setObjectName || !name)
+        return;
+    VkDebugUtilsObjectNameInfoEXT info{VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT};
+    info.objectType = type;
+    info.objectHandle = handle;
+    info.pObjectName = name;
+    setObjectName(device, &info);
+}
+
+uint64_t Device::Impl::completed() const
+{
+    uint64_t value = 0;
+    if (timeline)
+        vkGetSemaphoreCounterValue(device, timeline, &value);
+    return value;
+}
+
+bool Device::Impl::waitFor(uint64_t serial)
+{
+    VkSemaphoreWaitInfo info{VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO};
+    info.semaphoreCount = 1;
+    info.pSemaphores = &timeline;
+    info.pValues = &serial;
+    return check(vkWaitSemaphores(device, &info, UINT64_MAX), "vkWaitSemaphores");
+}
+
+void Device::Impl::releaseGarbage(const Garbage& g)
+{
+    if (g.view)
+        vkDestroyImageView(device, g.view, nullptr);
+    if (g.image)
+        vmaDestroyImage(allocator, g.image, g.allocation);
+    else if (g.buffer)
+        vmaDestroyBuffer(allocator, g.buffer, g.allocation);
+}
+
+void Device::Impl::collect()
+{
+    const uint64_t done = completed();
+    while (!garbage.empty() && garbage.front().serial <= done)
+    {
+        releaseGarbage(garbage.front());
+        garbage.pop_front();
+    }
+    while (!retiredStaging.empty() && retiredStaging.front().serial <= done)
+    {
+        StagingChunk c = retiredStaging.front();
+        retiredStaging.pop_front();
+        retiredStagingBytes -= c.size;
+        if (c.size == kStagingChunkBytes && freeStaging.size() < kFreeStagingChunks)
+        {
+            c.used = 0;
+            freeStaging.push_back(c);
+        }
+        else
+            vmaDestroyBuffer(allocator, c.buffer, c.allocation);
+    }
+}
+
+VkCommandBuffer Device::Impl::uploadCmd()
+{
+    if (openBatch >= 0)
+        return batches[openBatch].cmd;
+
+    const uint64_t done = completed();
+    for (size_t i = 0; i < batches.size() && openBatch < 0; ++i)
+        if (batches[i].serial <= done)
+            openBatch = static_cast<int>(i);
+    if (openBatch < 0)
+    {
+        VkCommandBufferAllocateInfo alloc{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        alloc.commandPool = uploadPool;
+        alloc.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        alloc.commandBufferCount = 1;
+        UploadBatch batch;
+        if (!check(vkAllocateCommandBuffers(device, &alloc, &batch.cmd), "vkAllocateCommandBuffers (uploads)"))
+            return VK_NULL_HANDLE;
+        batches.push_back(batch);
+        openBatch = static_cast<int>(batches.size() - 1);
+    }
+
+    VkCommandBuffer cmd = batches[openBatch].cmd;
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    if (!check(vkBeginCommandBuffer(cmd, &begin), "vkBeginCommandBuffer (uploads)"))
+    {
+        openBatch = -1;
+        return VK_NULL_HANDLE;
+    }
+    // Copies wait for everything submitted earlier: frames in flight may still read what they
+    // overwrite.
+    VkMemoryBarrier2 before{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+    before.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    before.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    cmdBarrier(cmd, &before, nullptr);
+    return cmd;
+}
+
+bool Device::Impl::submitUploads()
+{
+    if (openBatch < 0)
+        return true;
+    UploadBatch& batch = batches[openBatch];
+    openBatch = -1;
+
+    // Everything later in the queue, and the CPU reading readback buffers, sees the copies.
+    VkMemoryBarrier2 after{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+    after.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    after.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    after.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_2_HOST_BIT;
+    after.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT | VK_ACCESS_2_HOST_READ_BIT;
+    cmdBarrier(batch.cmd, &after, nullptr);
+    if (!check(vkEndCommandBuffer(batch.cmd), "vkEndCommandBuffer (uploads)"))
+        return false;
+
+    const uint64_t serial = submitted + 1;
+    VkSemaphoreSubmitInfo signal{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
+    signal.semaphore = timeline;
+    signal.value = serial;
+    signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    VkCommandBufferSubmitInfo cmd{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
+    cmd.commandBuffer = batch.cmd;
+    VkSubmitInfo2 submit{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
+    submit.commandBufferInfoCount = 1;
+    submit.pCommandBufferInfos = &cmd;
+    submit.signalSemaphoreInfoCount = 1;
+    submit.pSignalSemaphoreInfos = &signal;
+    if (!check(vkQueueSubmit2(queue, 1, &submit, VK_NULL_HANDLE), "vkQueueSubmit2 (uploads)"))
+        return false;
+    submitted = serial;
+    batch.serial = serial;
+
+    for (StagingChunk& c : openStaging)
+    {
+        c.serial = serial;
+        retiredStaging.push_back(c);
+        retiredStagingBytes += c.size;
+    }
+    openStaging.clear();
+    openStagingBytes = 0;
+    return true;
+}
+
+bool Device::Impl::stage(uint64_t size, VkBuffer& buffer, uint64_t& offset, uint8_t*& ptr)
+{
+    if (!openStaging.empty())
+    {
+        StagingChunk& c = openStaging.back();
+        const uint64_t at = (c.used + kStagingAlignment - 1) & ~(kStagingAlignment - 1);
+        if (at + size <= c.size)
+        {
+            c.used = at + size;
+            buffer = c.buffer;
+            offset = at;
+            ptr = c.mapped + at;
+            return true;
+        }
+    }
+
+    // A new chunk. Bound the staging memory the GPU has not consumed yet: submit a large open
+    // batch, and wait for the oldest submissions while too much is still in flight.
+    if (openStagingBytes >= kOpenStagingFlushBytes)
+    {
+        if (!submitUploads())
+            return false;
+        if (!uploadCmd())
+            return false;
+    }
+    while (retiredStagingBytes >= kRetiredStagingWaitBytes && !retiredStaging.empty())
+    {
+        if (!waitFor(retiredStaging.front().serial))
+            return false;
+        collect();
+    }
+
+    StagingChunk c;
+    if (size <= kStagingChunkBytes && !freeStaging.empty())
+    {
+        c = freeStaging.back();
+        freeStaging.pop_back();
+    }
+    else
+    {
+        c.size = std::max(size, kStagingChunkBytes);
+        VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        info.size = c.size;
+        info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        VmaAllocationCreateInfo alloc{};
+        alloc.usage = VMA_MEMORY_USAGE_AUTO;
+        alloc.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        alloc.requiredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        VmaAllocationInfo out{};
+        if (!check(vmaCreateBuffer(allocator, &info, &alloc, &c.buffer, &c.allocation, &out),
+                   "vmaCreateBuffer (staging)"))
+            return false;
+        c.mapped = static_cast<uint8_t*>(out.pMappedData);
+        nameObject(VK_OBJECT_TYPE_BUFFER, reinterpret_cast<uint64_t>(c.buffer), "staging chunk");
+    }
+    c.used = size;
+    openStaging.push_back(c);
+    openStagingBytes += c.size;
+    buffer = c.buffer;
+    offset = 0;
+    ptr = c.mapped;
+    return true;
+}
+
+Buffer Device::createBuffer(const BufferDesc& desc)
+{
+    Impl& d = *impl_;
+    const char* name = desc.name ? desc.name : "(unnamed)";
+    if (desc.size == 0)
+    {
+        logf("createBuffer %s: size 0", name);
+        return Buffer();
+    }
+
+    VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    info.size = desc.size;
+    info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                 VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+    if (has(desc.usage, BufferUsage::vertex)) info.usage |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    if (has(desc.usage, BufferUsage::index)) info.usage |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+    if (has(desc.usage, BufferUsage::uniform)) info.usage |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+    if (has(desc.usage, BufferUsage::storage)) info.usage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    if (has(desc.usage, BufferUsage::indirect)) info.usage |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    VmaAllocationCreateInfo alloc{};
+    alloc.usage = VMA_MEMORY_USAGE_AUTO;
+    switch (desc.memory)
+    {
+    case Memory::gpu:
+        alloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+        break;
+    case Memory::upload:
+        alloc.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        alloc.requiredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        break;
+    case Memory::readback:
+        alloc.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        alloc.requiredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        break;
+    }
+
+    BufferRecord r;
+    r.size = desc.size;
+    r.memory = desc.memory;
+    VmaAllocationInfo out{};
+    if (!check(vmaCreateBuffer(d.allocator, &info, &alloc, &r.buffer, &r.allocation, &out), "vmaCreateBuffer"))
+    {
+        logf("createBuffer %s: %llu bytes refused", name, static_cast<unsigned long long>(desc.size));
+        return Buffer();
+    }
+    r.mapped = desc.memory == Memory::gpu ? nullptr : out.pMappedData;
+    VkBufferDeviceAddressInfo addr{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};
+    addr.buffer = r.buffer;
+    r.address = vkGetBufferDeviceAddress(d.device, &addr);
+    d.nameObject(VK_OBJECT_TYPE_BUFFER, reinterpret_cast<uint64_t>(r.buffer), desc.name);
+    return d.buffers.add<Buffer>(r);
+}
+
+void Device::destroy(Buffer buffer)
+{
+    Impl& d = *impl_;
+    if (!buffer)
+        return;
+    BufferRecord* r = d.buffers.get(buffer);
+    if (!r)
+    {
+        logf("destroy: stale buffer handle %u/%u", buffer.index, buffer.generation);
+        return;
+    }
+    Garbage g;
+    g.serial = d.lastUseSerial();
+    g.buffer = r->buffer;
+    g.allocation = r->allocation;
+    d.garbage.push_back(g);
+    d.buffers.remove(buffer);
+    d.collect();
+}
+
+Texture Device::createTexture(const TextureDesc& desc)
+{
+    Impl& d = *impl_;
+    const char* name = desc.name ? desc.name : "(unnamed)";
+    const FormatInfo* fi = formatInfo(desc.format);
+    auto refuse = [name](const char* why) {
+        logf("createTexture %s: %s", name, why);
+        return Texture();
+    };
+    if (!fi)
+        return refuse("no format");
+    if (desc.width == 0 || desc.height == 0 || desc.depth == 0 || desc.layers == 0 || desc.mipLevels == 0)
+        return refuse("a zero size, layer count or mip count");
+    if (desc.type != TextureType::tex3D && desc.depth != 1)
+        return refuse("depth above 1 for a texture that is not 3D");
+    if (desc.type == TextureType::tex3D && desc.layers != 1)
+        return refuse("array layers for a 3D texture");
+    if (desc.type == TextureType::cube && (desc.layers != 6 || desc.width != desc.height))
+        return refuse("a cube needs 6 layers of square faces");
+    if (desc.mipLevels > fullMipChain(desc.width, desc.height, desc.depth))
+        return refuse("more mip levels than the full chain");
+    if (desc.usage == TextureUsage::none)
+        return refuse("no usage");
+    if (fi->depth ? has(desc.usage, TextureUsage::colorTarget) || has(desc.usage, TextureUsage::storage)
+                  : has(desc.usage, TextureUsage::depthTarget))
+        return refuse("a usage that does not fit the format");
+
+    VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    info.imageType = desc.type == TextureType::tex3D ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
+    info.flags = desc.type == TextureType::cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
+    info.format = vkFormat(desc.format);
+    info.extent = {desc.width, desc.height, desc.depth};
+    info.mipLevels = desc.mipLevels;
+    info.arrayLayers = desc.layers;
+    info.samples = VK_SAMPLE_COUNT_1_BIT;
+    info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    // Sampled textures can be filled by upload.
+    if (has(desc.usage, TextureUsage::sampled))
+        info.usage |= VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (has(desc.usage, TextureUsage::colorTarget)) info.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    if (has(desc.usage, TextureUsage::depthTarget)) info.usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    if (has(desc.usage, TextureUsage::storage)) info.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+    if (has(desc.usage, TextureUsage::copySource)) info.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    VkImageFormatProperties props;
+    if (vkGetPhysicalDeviceImageFormatProperties(d.gpu, info.format, info.imageType, info.tiling, info.usage,
+                                                 info.flags, &props) != VK_SUCCESS)
+        return refuse("the GPU does not offer this format with this usage");
+    if (desc.width > props.maxExtent.width || desc.height > props.maxExtent.height ||
+        desc.depth > props.maxExtent.depth || desc.layers > props.maxArrayLayers ||
+        desc.mipLevels > props.maxMipLevels)
+        return refuse("larger than the GPU allows for this format");
+
+    VmaAllocationCreateInfo alloc{};
+    alloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    if (has(desc.usage, TextureUsage::colorTarget) || has(desc.usage, TextureUsage::depthTarget))
+        alloc.flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
+
+    TextureRecord r;
+    r.desc = desc;
+    r.desc.name = nullptr;  // not owned
+    if (!check(vmaCreateImage(d.allocator, &info, &alloc, &r.image, &r.allocation, nullptr), "vmaCreateImage"))
+        return refuse("no memory");
+    d.nameObject(VK_OBJECT_TYPE_IMAGE, reinterpret_cast<uint64_t>(r.image), desc.name);
+
+    const VkImageSubresourceRange all{aspectOf(*fi), 0, desc.mipLevels, 0, desc.layers};
+    if (has(desc.usage, TextureUsage::sampled))
+    {
+        VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        view.image = r.image;
+        view.viewType = desc.type == TextureType::tex3D ? VK_IMAGE_VIEW_TYPE_3D
+                        : desc.type == TextureType::cube ? VK_IMAGE_VIEW_TYPE_CUBE
+                        : desc.layers > 1                ? VK_IMAGE_VIEW_TYPE_2D_ARRAY
+                                                         : VK_IMAGE_VIEW_TYPE_2D;
+        view.format = info.format;
+        view.subresourceRange = all;
+        view.subresourceRange.aspectMask = fi->depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+        if (!check(vkCreateImageView(d.device, &view, nullptr, &r.view), "vkCreateImageView"))
+        {
+            vmaDestroyImage(d.allocator, r.image, r.allocation);
+            return refuse("no view");
+        }
+
+        // A sampled texture rests in the shader-read layout from the start, so uploads and draws
+        // never meet an undefined layout. Render-target layouts come with render passes (M0.7).
+        VkCommandBuffer cmd = d.uploadCmd();
+        if (!cmd)
+        {
+            vkDestroyImageView(d.device, r.view, nullptr);
+            vmaDestroyImage(d.allocator, r.image, r.allocation);
+            return refuse("no upload command buffer");
+        }
+        VkImageMemoryBarrier2 toRead = imageBarrier(r.image, all, VK_IMAGE_LAYOUT_UNDEFINED,
+                                                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        toRead.srcStageMask = VK_PIPELINE_STAGE_2_NONE;
+        toRead.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        toRead.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+        cmdBarrier(cmd, nullptr, &toRead);
+    }
+    return d.textures.add<Texture>(r);
+}
+
+void Device::destroy(Texture texture)
+{
+    Impl& d = *impl_;
+    if (!texture)
+        return;
+    TextureRecord* r = d.textures.get(texture);
+    if (!r)
+    {
+        logf("destroy: stale texture handle %u/%u", texture.index, texture.generation);
+        return;
+    }
+    Garbage g;
+    g.serial = d.lastUseSerial();
+    g.image = r->image;
+    g.view = r->view;
+    g.allocation = r->allocation;
+    d.garbage.push_back(g);
+    d.textures.remove(texture);
+    d.collect();
+}
+
+void* Device::mapped(Buffer buffer) const
+{
+    const BufferRecord* r = impl_->buffers.get(buffer);
+    return r ? r->mapped : nullptr;
+}
+
+uint64_t Device::address(Buffer buffer) const
+{
+    const BufferRecord* r = impl_->buffers.get(buffer);
+    return r ? r->address : 0;
+}
+
+bool Device::upload(Buffer buffer, uint64_t offset, const void* data, uint64_t size)
+{
+    Impl& d = *impl_;
+    const BufferRecord* r = d.buffers.get(buffer);
+    if (!r)
+    {
+        logf("upload: stale buffer handle %u/%u", buffer.index, buffer.generation);
+        return false;
+    }
+    if (r->memory != Memory::gpu)
+    {
+        logf("upload: buffer %u is host-visible; write it through mapped()", buffer.index);
+        return false;
+    }
+    if (size == 0 || offset > r->size || size > r->size - offset || !data)
+    {
+        logf("upload: %llu bytes at %llu do not fit buffer %u (%llu bytes)", static_cast<unsigned long long>(size),
+             static_cast<unsigned long long>(offset), buffer.index, static_cast<unsigned long long>(r->size));
+        return false;
+    }
+    const VkBuffer target = r->buffer;
+    if (!d.uploadCmd())
+        return false;
+    VkBuffer staging;
+    uint64_t stagingOffset;
+    uint8_t* ptr;
+    if (!d.stage(size, staging, stagingOffset, ptr))
+        return false;
+    std::memcpy(ptr, data, size);
+    VkBufferCopy region{stagingOffset, offset, size};
+    vkCmdCopyBuffer(d.uploadCmd(), staging, target, 1, &region);
+    d.uploadedBytes += size;
+    return true;
+}
+
+bool Device::upload(Texture texture, uint32_t mip, uint32_t layer, const void* data, uint32_t rowPitch)
+{
+    Impl& d = *impl_;
+    const TextureRecord* r = d.textures.get(texture);
+    if (!r)
+    {
+        logf("upload: stale texture handle %u/%u", texture.index, texture.generation);
+        return false;
+    }
+    const TextureDesc& desc = r->desc;
+    const FormatInfo& fi = *formatInfo(desc.format);
+    if (!has(desc.usage, TextureUsage::sampled) || fi.depth)
+    {
+        logf("upload: texture %u is not a sampled colour texture", texture.index);
+        return false;
+    }
+    if (mip >= desc.mipLevels || layer >= desc.layers || !data)
+    {
+        logf("upload: texture %u has no mip %u layer %u", texture.index, mip, layer);
+        return false;
+    }
+    const uint32_t w = std::max(desc.width >> mip, 1u);
+    const uint32_t h = std::max(desc.height >> mip, 1u);
+    const uint32_t depth = desc.type == TextureType::tex3D ? std::max(desc.depth >> mip, 1u) : 1u;
+    const uint32_t blocksWide = (w + fi.blockWidth - 1) / fi.blockWidth;
+    const uint32_t blocksHigh = (h + fi.blockHeight - 1) / fi.blockHeight;
+    const uint64_t tightRow = static_cast<uint64_t>(blocksWide) * fi.blockBytes;
+    const uint64_t pitch = rowPitch ? rowPitch : tightRow;
+    if (pitch < tightRow)
+    {
+        logf("upload: row pitch %u is below %llu for texture %u mip %u", rowPitch,
+             static_cast<unsigned long long>(tightRow), texture.index, mip);
+        return false;
+    }
+    const VkImage image = r->image;
+    const uint64_t rows = static_cast<uint64_t>(blocksHigh) * depth;
+    const uint64_t size = tightRow * rows;
+
+    VkCommandBuffer cmd = d.uploadCmd();
+    if (!cmd)
+        return false;
+    VkBuffer staging;
+    uint64_t stagingOffset;
+    uint8_t* ptr;
+    if (!d.stage(size, staging, stagingOffset, ptr))
+        return false;
+    cmd = d.uploadCmd();  // stage() may have submitted the batch and opened a new one
+    const uint8_t* src = static_cast<const uint8_t*>(data);
+    if (pitch == tightRow)
+        std::memcpy(ptr, src, size);
+    else
+        for (uint64_t row = 0; row < rows; ++row)
+            std::memcpy(ptr + row * tightRow, src + row * pitch, tightRow);
+
+    const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, mip, 1, layer, 1};
+    VkImageMemoryBarrier2 toCopy = imageBarrier(image, range, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    toCopy.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    toCopy.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    toCopy.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    cmdBarrier(cmd, nullptr, &toCopy);
+
+    VkBufferImageCopy region{};
+    region.bufferOffset = stagingOffset;
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, mip, layer, 1};
+    region.imageExtent = {w, h, depth};
+    vkCmdCopyBufferToImage(cmd, staging, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+    VkImageMemoryBarrier2 toRead = imageBarrier(image, range, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    toRead.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    toRead.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    toRead.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    toRead.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT;
+    cmdBarrier(cmd, nullptr, &toRead);
+    d.uploadedBytes += size;
+    return true;
+}
+
+void Device::flushUploads()
+{
+    impl_->submitUploads();
+    impl_->collect();
+}
+
+void Device::waitIdle()
+{
+    Impl& d = *impl_;
+    d.submitUploads();
+    vkDeviceWaitIdle(d.device);
+    d.collect();
+}
+
+} // namespace gfx
+} // namespace rendvk

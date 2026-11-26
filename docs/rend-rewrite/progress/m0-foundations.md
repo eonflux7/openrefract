@@ -34,7 +34,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
 - [x] **M0.5 Slang shader pack.** Done: see the notes below. Pin a Slang release, compile `.slang` sources to SPIR-V in
   CMake, package them into a shader pack the renderer loads at startup, and draw one hard-coded
   pipeline from it (a fullscreen triangle is enough).
-- [ ] **M0.6 Resources.** Our own handles for buffers and textures, VMA allocation, staging
+- [x] **M0.6 Resources.** Done: see the notes below. Our own handles for buffers and textures, VMA allocation, staging
   uploads, and the format and usage enums that keep Vulkan types out of the renderer.
 - [ ] **M0.7 Frame loop and bindless.** Frames in flight on timeline semaphores, per-frame
   transient allocations, and one bindless descriptor table for textures and buffers.
@@ -42,6 +42,74 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M0.6 done
+
+The graphics layer has its own buffers and textures, allocated through VMA and filled through
+staging uploads. The check now draws its triangle from an uploaded buffer and copies an uploaded,
+mip-mapped texture into the frame's corner.
+
+- Owner decision: VMA is vendored as a pinned header, v3.5.0 (2026-10-26, the newest tag), in
+  `Code/RendVk/External/vma/` with its MIT license. The README there records the commit and the
+  SHA-256 of both files. There is no Arch repo package; AUR, configure-time fetching and a deps
+  directory were the other options. `Gfx/Vma.cpp` compiles the implementation without warnings.
+  The header is a system include, so it raises no warnings in our files.
+- Public types (`Gfx/Resources.h`, no Vulkan types): `Buffer` and `Texture` handles (slot index and
+  generation, so a stale handle is refused, not aliased), `Format` (the colour, BC and depth
+  formats BF2 content and the renderer need, with a `formatInfo` block table), `Memory` (gpu,
+  upload, readback), `BufferUsage`, `TextureUsage`, `TextureType` (2D, cube, 3D), and the two
+  descriptions. The `Device` methods are `createBuffer`/`createTexture`, `destroy`, `mapped`,
+  `address` (buffer device address), `upload` for buffers and for one texture mip/layer (any row
+  pitch), `flushUploads` and `waitIdle`.
+- `Device::Impl` moved to `Gfx/DeviceImpl.h` so `Resources.cpp` can share it.
+- Every buffer gets transfer and device-address usage. Upload and readback memory must be
+  host-coherent, which every desktop GPU offers; the cost is a refusal on a GPU without it, not a
+  silent missing flush. Render targets get dedicated allocations. `createTexture` checks the
+  format and size against `vkGetPhysicalDeviceImageFormatProperties`, so for example `d24UnormS8`
+  is refused where the GPU lacks it.
+- Uploads are recorded into an open upload batch, a command buffer from its own pool. It opens with
+  a barrier that waits for all earlier work, because frames in flight may still read what is
+  overwritten. It closes with a barrier that makes the copies visible to all later work and to the
+  host. `present` submits the batch before the frame. Staging is 16 MB host-visible chunks, filled
+  linearly at 16-byte alignment, with a dedicated chunk for anything larger. Past 64 MB open the
+  batch is submitted, and past 192 MB in flight the CPU waits for the oldest submission. Up to
+  four chunks are kept for reuse.
+- A sampled texture rests in `SHADER_READ_ONLY_OPTIMAL`: creation records the transition from
+  undefined, and each upload goes read-only, transfer-dst, read-only for its subresource only.
+  Render-target layouts are left for render passes (M0.7/M1). Uploads into one range twice before
+  a flush are not ordered against each other; nothing does that yet.
+- Ahead of M0.7, the device has one timeline semaphore. Every submission, upload batches and
+  frames, signals its next value (the serial). Destroyed resources and retired staging are freed
+  once the timeline passes the last serial that can use them. Frames still pace on their fences;
+  M0.7 replaces those with the timeline.
+- Device creation now ends with a check. It uploads the triangle's vertices (a gpu storage buffer,
+  read in `triangle.slang` through a pointer passed as a push constant) and a 64x64 RGBA8 texture
+  with four mip levels, each a checkerboard in its own colour. Mip 0 is uploaded with padded rows.
+  The check then copies the buffer and mip 1 back into a readback buffer, waits, and compares. A
+  mismatch fails device creation. Each frame blits the four levels side by side at 96x96 into the
+  top-left corner. Like the check pipeline, this goes when the renderer draws its own work (M1).
+- The device destructor reports buffers and textures still alive and destroys them, so a leak is
+  logged rather than left for VMA's assert, which this RelWithDebInfo build compiles out.
+
+Checked (same machine as M0.4):
+
+- `bf2_rendvk_gfx`, `bf2_rendvk_forward` and `bf2_client` build with no warnings. `triangle.spv`
+  passes `spirv-val --target-env vulkan1.3`.
+- Quit through the menu's Quit button after 500 frames: "upload check: vertex buffer and texture
+  mip 1 read back intact (21856 bytes staged)", then the device was destroyed after 524 presents
+  with 0 errors and 0 warnings and no live resources reported.
+- The same with synchronization validation (`VK_KHRONOS_VALIDATION_VALIDATE_SYNC=1`,
+  `..._SYNCVAL_FULL_VALIDATION=1`) for 2000 frames: 0 errors, 0 warnings.
+- Staging limits shrunk for one build (4 KB chunks, flush at 8 KB, wait at 16 KB), so the check's
+  uploads went through new chunks, an oversized chunk, a mid-batch submit and CPU waits. The check
+  read everything back intact, and the run under synchronization validation quit with 0 errors and
+  0 warnings. The limits were then restored.
+- A desktop screenshot during a run showed the four checkerboards (orange, green, blue, magenta,
+  mip 0 to 3) in the top-left corner and the triangle in the same colours as before.
+
+Not checked: resources destroyed while frames are in flight (only the readback buffer is, after a
+wait), cube and 3D textures, BC formats, uploads with a texture larger than one chunk, and the D3D9
+build, which this change does not touch (`Code/RendVk/` and docs only).
 
 ### 2026-11-27 — M0.5 done
 

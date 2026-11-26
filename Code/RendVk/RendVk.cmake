@@ -37,12 +37,19 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     if(NOT TARGET bf2_dxvk_forward)
         message(FATAL_ERROR "BF2_REND_VK needs the DXVK forwarding layer (Code/Tests/linux_vulkan)")
     endif()
-    # The graphics layer: Vulkan and SDL only, no D3D or engine headers (Gfx/Device.h).
+    # The graphics layer: Vulkan, SDL and VMA only, no D3D or engine headers (Gfx/Device.h).
     find_package(Vulkan 1.3 REQUIRED)
     add_library(bf2_rendvk_gfx STATIC EXCLUDE_FROM_ALL
         "${BF2_REND_VK_DIR}/Gfx/Device.cpp"
-        "${BF2_REND_VK_DIR}/Gfx/ShaderPack.cpp")
+        "${BF2_REND_VK_DIR}/Gfx/Resources.cpp"
+        "${BF2_REND_VK_DIR}/Gfx/ShaderPack.cpp"
+        "${BF2_REND_VK_DIR}/Gfx/Vma.cpp")
     target_compile_features(bf2_rendvk_gfx PRIVATE cxx_std_17)
+    # VMA, vendored and pinned (External/vma/README.md). A system include, so its header does not
+    # warn in our files; its implementation TU (Gfx/Vma.cpp) is compiled without warnings.
+    target_include_directories(bf2_rendvk_gfx SYSTEM PRIVATE "${BF2_REND_VK_DIR}/External/vma")
+    target_compile_definitions(bf2_rendvk_gfx PRIVATE VMA_STATIC_VULKAN_FUNCTIONS=1 VMA_DYNAMIC_VULKAN_FUNCTIONS=0)
+    set_source_files_properties("${BF2_REND_VK_DIR}/Gfx/Vma.cpp" PROPERTIES COMPILE_OPTIONS "-w")
     # Vulkan structs are written as `VkFooInfo info{VK_STRUCTURE_TYPE_FOO_INFO};`, which zeroes the
     # rest on purpose.
     target_compile_options(bf2_rendvk_gfx PRIVATE -Wall -Wextra -Wno-missing-field-initializers)

@@ -48,7 +48,7 @@ immediate ones to a shared dynamic-geometry helper.
   implementation can be added later behind the same handles.
 - Inside the layer, plain Vulkan: no abstract backend interface and no code written for a second
   backend until one exists.
-- Memory through VMA.
+- Memory through VMA, vendored and pinned in `Code/RendVk/External/vma/`.
 - Debug builds run with the validation layers on; the frame should stay validation-clean.
 
 ## Shaders
@@ -116,9 +116,12 @@ renderer shuts down.
   own file under `Code/BF2/` (a pure move, same behaviour, D3D9 build unchanged). Then write the
   new draw half under `Code/RendVk/`, add the moved file to `BF2_REND_VK_REPLACED` and the new
   one to `BF2_REND_VK_SOURCES`.
-- `Code/RendVk/Gfx/` is the graphics layer, built as `bf2_rendvk_gfx`. It includes Vulkan and
-  SDL headers only, never D3D or engine headers, and its public headers expose none of their
-  types.
+- `Code/RendVk/Gfx/` is the graphics layer, built as `bf2_rendvk_gfx`. It includes Vulkan,
+  SDL and VMA headers only, never D3D or engine headers, and its public headers expose none of
+  their types. Its resource types (handles, formats, usages) are in `Gfx/Resources.h`; `Gfx/DeviceImpl.h` is
+  the Vulkan state shared by the layer's own files only.
+- `Code/RendVk/External/` holds vendored third-party code: VMA (`External/vma/README.md` names
+  the release and checksums).
 - `Code/RendVk/Shaders/` holds the Slang sources. The pack format is described in
   `Gfx/ShaderPack.h`, which reads it; `tools/rendvk/pack_shaders.py` writes it.
 - `Code/RendVk/D3D9Off/` is the D3D9 stand-in that replaces DXVK in the Vulkan build. It is
@@ -158,3 +161,5 @@ Newest last. A decision that replaces an earlier one says so.
   which would have kept unported parts drawing during the port.
 - 2026-11-27: Slang is pinned to 2026.22.1 and taken from the official Linux x86_64 release
   binary, not built from source (owner decision, M0.5).
+- 2026-11-27: VMA 3.5.0 is vendored as its single header, pinned by release tag and checksum, not
+  taken from a package or fetched at configure time (owner decision, M0.6).
