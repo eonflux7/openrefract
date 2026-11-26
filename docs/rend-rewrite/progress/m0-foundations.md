@@ -28,7 +28,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   `Direct3DCreate9` binds to a stand-in in `Code/RendVk/D3D9Off/` instead. The stand-in keeps
   resources in CPU memory, so loading code works, and skips every draw, clear and state change
   with one log line per method. The client starts and reaches the menu loop with a blank window.
-- [ ] **M0.4 Clear the screen.** Vulkan instance, device and swapchain on the client's SDL3
+- [x] **M0.4 Clear the screen.** Done: see the notes below. Vulkan instance, device and swapchain on the client's SDL3
   window (`Code/RendVk/Gfx/`, no D3D types), created by the stand-in's `CreateDevice`, cleared
   and presented by its `Present`. Validation layers on in debug builds.
 - [ ] **M0.5 Slang shader pack.** Pin a Slang release, compile `.slang` sources to SPIR-V in
@@ -42,6 +42,65 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M0.4 done
+
+The Vulkan build now has its own device and swapchain on the client's window, and the window shows
+a clear colour instead of staying blank.
+
+- `Code/RendVk/Gfx/Device.{h,cpp}`, built as `bf2_rendvk_gfx` (Vulkan and SDL only). The header
+  exposes `gfx::Device` with `create`, `setPresentMode` and `presentClear`. No Vulkan, SDL or D3D
+  types appear in it; the Vulkan state is behind a pimpl.
+- `Device::create` makes a Vulkan 1.3 instance with SDL's surface extensions and a surface on the
+  SDL window. It then picks a GPU and creates the device. A GPU qualifies if it has Vulkan 1.3,
+  `VK_KHR_swapchain`, a queue family that draws and presents, and every feature the plan's
+  baseline needs. Those features are enabled now, so that M0.7 cannot run into a missing one:
+  dynamic rendering, synchronization2, timeline semaphores, the descriptor-indexing set for
+  bindless, and buffer device address. A discrete GPU wins over an integrated one.
+- Swapchain: B8G8R8A8 or R8G8B8A8 UNORM with sRGB non-linear colour space, at least three
+  images, at the window's pixel size. FIFO for vsync. For `D3DPRESENT_INTERVAL_IMMEDIATE` it uses
+  mailbox, falling back to immediate and then FIFO. It is rebuilt when acquire or present reports
+  out-of-date or suboptimal, or when the present mode changes. While the window has no area, the
+  frame is skipped. UNORM is a placeholder: the output format is decided with the look (M4) or
+  when the menu draws (M1).
+- Each frame: two frames in flight, each with a command pool, a fence and an acquire semaphore.
+  There is one render-finished semaphore per swapchain image, as present-wait reuse requires.
+  The clear is a dynamic-rendering pass with a clear load op, between two synchronization2
+  barriers. M0.7 replaces the fences with a timeline semaphore.
+- Stand-in hooks (`D3D9Off.cpp`): `CreateDevice` creates the `gfx::Device`, and fails with
+  `D3DERR_NOTAVAILABLE` if Vulkan cannot start. `Present` calls `presentClear` with a fixed
+  colour (0.10, 0.14, 0.22). `Reset` passes on the present interval. The engine's own `Clear`
+  calls stay skipped. The stand-in device owns the `gfx::Device`, so releasing the D3D9 device
+  destroys it.
+- Validation: on in every build type except Release and MinSizeRel. `BF2_REND_VK_VALIDATION=0|1`
+  overrides that. If the layer is missing, a line is logged and the device runs without it.
+  The plan said "debug builds", but the `linux-client` preset builds RelWithDebInfo, so under
+  that reading validation would never run; this reading keeps it on in the build we use.
+- Found during the checks: `SDL_Vulkan_DestroySurface` does nothing once SDL's video subsystem
+  has shut down, and the renderer deinit runs after that. The validation layer reported the
+  leaked `VkSurfaceKHR`. The surface is now destroyed with `vkDestroySurfaceKHR`.
+
+Checked (validation layers 1.4.363.1, RTX 2060, NVIDIA driver, KDE Wayland):
+
+- `bf2_rendvk_gfx`, `bf2_rendvk_forward` and `bf2_client` build with no warnings.
+  `-Wmissing-field-initializers` is off for the graphics layer only, because the
+  `VkFooInfo info{sType}` idiom zero-fills the other fields on purpose.
+- A 30 s menu run (`--skip-intros --seconds 30`, copied profile state) exited 0 after 2778
+  frames at the 100 fps cap, with validation on and 0 validation messages. Peak RSS 243 MB.
+- A run that quits through the menu's Quit button (input script: `click 1082 17` at 1280x800,
+  after 500 frames) runs `deinitDll`. The device is destroyed after 525 presents with 0 errors
+  and 0 warnings, including `vkDestroyInstance`'s leak check.
+- A desktop screenshot during a run shows the window filled with (25, 36, 56), which is the
+  clear colour.
+
+Not checked:
+
+- Window resize, minimise and fullscreen. The window is not resizable, and the rebuild paths
+  have not been triggered.
+- A `Reset` that changes the present mode.
+- The video options menu, a map load, and X11.
+- The D3D9 build was not rebuilt. This change touches only `Code/RendVk/`, `RendVk.cmake` (read
+  only with the option on) and docs.
 
 ### 2026-11-27 — M0.3 done
 

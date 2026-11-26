@@ -1,6 +1,7 @@
 // rend-rewrite: the D3D9-off stand-in; see D3D9Off.h.
 #include "D3D9Off.h"
 #include "Generated/D3D9OffGenerated.h"
+#include "../Gfx/Device.h"
 
 #include <SDL3/SDL.h>
 
@@ -9,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -898,13 +900,20 @@ class Direct3D;
 
 // ----------------------------------------------------------------------------------- device
 
+// D3DPRESENT_INTERVAL_IMMEDIATE asks not to wait for vertical blank; every other interval waits.
+gfx::PresentMode presentMode(const D3DPRESENT_PARAMETERS& params)
+{
+    return params.PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE ? gfx::PresentMode::immediate
+                                                                         : gfx::PresentMode::vsync;
+}
+
 class SwapChain;
 
 class Device final : public Gen_IDirect3DDevice9<Device>
 {
 public:
     Device(Direct3D* d3d, const D3DDEVICE_CREATION_PARAMETERS& creation,
-           const D3DPRESENT_PARAMETERS& params);
+           const D3DPRESENT_PARAMETERS& params, std::unique_ptr<gfx::Device> gfx);
     ~Device();
 
     HRESULT STDMETHODCALLTYPE TestCooperativeLevel() override { return D3D_OK; }
@@ -940,13 +949,16 @@ public:
         static Counter counter("IDirect3DDevice9::Reset", Kind::note);
         counter.hit();
         applyPresentParameters(*params);
+        gfx_->setPresentMode(presentMode(*params));
         return D3D_OK;
     }
+    // Clears the Vulkan swapchain to a fixed colour and presents it (M0.4). Nothing the renderer
+    // drew through D3D9 is shown: its draws and clears are skipped.
     HRESULT STDMETHODCALLTYPE Present(const RECT*, const RECT*, HWND, const RGNDATA*) override
     {
-        static Counter counter("IDirect3DDevice9::Present (nothing to present yet)", Kind::note);
+        static Counter counter("IDirect3DDevice9::Present (Vulkan clear only)", Kind::note);
         counter.hit();
-        return D3D_OK;
+        return gfx_->presentClear(gfx::Colour{0.10f, 0.14f, 0.22f, 1.0f}) ? D3D_OK : D3DERR_DEVICELOST;
     }
     HRESULT STDMETHODCALLTYPE GetBackBuffer(UINT swapChain, UINT index, D3DBACKBUFFER_TYPE,
                                             IDirect3DSurface9** out) override
@@ -1519,6 +1531,7 @@ private:
     void applyPresentParameters(D3DPRESENT_PARAMETERS& params);
 
     Direct3D* d3d_;
+    std::unique_ptr<gfx::Device> gfx_;   // the Vulkan device and swapchain on the window
     D3DDEVICE_CREATION_PARAMETERS creation_;
     D3DPRESENT_PARAMETERS params_;
     Image backBufferImage_;
@@ -1715,14 +1728,24 @@ public:
                      params->BackBufferWidth, params->BackBufferHeight,
                      static_cast<void*>(params->hDeviceWindow ? params->hDeviceWindow : focus));
         std::fflush(stderr);
-        *out = new Device(this, creation, *params);
+        gfx::DeviceDesc desc;
+        desc.window = params->hDeviceWindow ? params->hDeviceWindow : focus;
+        desc.presentMode = presentMode(*params);
+        std::unique_ptr<gfx::Device> gfx = gfx::Device::create(desc);
+        if (!gfx)
+        {
+            std::fprintf(stderr, "[rend-vk] D3D9 off: CreateDevice failed: no Vulkan device\n");
+            std::fflush(stderr);
+            return D3DERR_NOTAVAILABLE;
+        }
+        *out = new Device(this, creation, *params, std::move(gfx));
         return D3D_OK;
     }
 };
 
 Device::Device(Direct3D* d3d, const D3DDEVICE_CREATION_PARAMETERS& creation,
-               const D3DPRESENT_PARAMETERS& params)
-    : d3d_(d3d), creation_(creation), params_(params)
+               const D3DPRESENT_PARAMETERS& params, std::unique_ptr<gfx::Device> gfx)
+    : d3d_(d3d), gfx_(std::move(gfx)), creation_(creation), params_(params)
 {
     d3d_->AddRef();
     for (Stream& s : streams_)

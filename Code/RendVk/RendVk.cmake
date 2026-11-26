@@ -2,7 +2,8 @@
 # Included three times from the root CMakeLists.txt when BF2_REND_VK is ON:
 #   - with BF2_REND_VK_STAGE "sources", before the library exists, to edit its source list;
 #   - with BF2_REND_VK_STAGE "target", after add_library, to configure the target;
-#   - with BF2_REND_VK_STAGE "client", after the DXVK checks, to define bf2_rendvk_forward.
+#   - with BF2_REND_VK_STAGE "client", after the DXVK checks, to define bf2_rendvk_gfx and
+#     bf2_rendvk_forward.
 # Design and progress: docs/rend-rewrite/.
 
 set(BF2_REND_VK_DIR "${CMAKE_CURRENT_LIST_DIR}")
@@ -36,6 +37,20 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     if(NOT TARGET bf2_dxvk_forward)
         message(FATAL_ERROR "BF2_REND_VK needs the DXVK forwarding layer (Code/Tests/linux_vulkan)")
     endif()
+    # The graphics layer: Vulkan and SDL only, no D3D or engine headers (Gfx/Device.h).
+    find_package(Vulkan 1.3 REQUIRED)
+    add_library(bf2_rendvk_gfx STATIC EXCLUDE_FROM_ALL
+        "${BF2_REND_VK_DIR}/Gfx/Device.cpp")
+    target_compile_features(bf2_rendvk_gfx PRIVATE cxx_std_17)
+    # Vulkan structs are written as `VkFooInfo info{VK_STRUCTURE_TYPE_FOO_INFO};`, which zeroes the
+    # rest on purpose.
+    target_compile_options(bf2_rendvk_gfx PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
+    # Validation layers default on except in release builds; BF2_REND_VK_VALIDATION=0|1 at run
+    # time overrides this.
+    target_compile_definitions(bf2_rendvk_gfx PRIVATE
+        "BF2_REND_VK_VALIDATION_DEFAULT=$<IF:$<CONFIG:Release,MinSizeRel>,0,1>")
+    target_link_libraries(bf2_rendvk_gfx PUBLIC Vulkan::Vulkan SDL3::SDL3)
+
     set(BF2_REND_VK_FORWARD "${BF2_ROOT}/Platform/Gfx/D3D9Forward")
     add_library(bf2_rendvk_forward STATIC EXCLUDE_FROM_ALL
         "${BF2_REND_VK_FORWARD}/GeneratedNative/ForwardWrappers.cpp"
@@ -48,7 +63,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
         DEDICATED=0 BF2_IMAGE_RENDDX9=1 BF2_GFX_FORWARD_TU=1 BF2_GFX_DXVK=1)
     target_compile_options(bf2_rendvk_forward PRIVATE
         "-include${CMAKE_CURRENT_SOURCE_DIR}/Code/BF2/Core/BuildConfig.h" -fno-strict-aliasing -Wall -Wextra)
-    target_link_libraries(bf2_rendvk_forward PUBLIC SDL3::SDL3)
+    target_link_libraries(bf2_rendvk_forward PUBLIC SDL3::SDL3 bf2_rendvk_gfx)
 
 else()
     message(FATAL_ERROR "RendVk.cmake: unknown BF2_REND_VK_STAGE '${BF2_REND_VK_STAGE}'")

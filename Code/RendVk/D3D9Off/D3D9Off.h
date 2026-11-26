@@ -3,9 +3,10 @@
 // In the Vulkan build no D3D9 device exists. The renderer's D3D9 code still runs, and reaches the
 // device through the generated forwarding layer (Platform/Gfx/D3D9Forward). The forwarding
 // layer's loader (D3D9Off.cpp) hands it this stand-in instead of DXVK. The stand-in keeps
-// resources in CPU memory, so loading code works, and does no GPU work: every draw, clear and
-// state change is counted and skipped. The first call of each skipped or refused method is
-// logged to stderr, and a summary of all counts is printed at exit.
+// resources in CPU memory, so loading code works: every draw, clear and state change is counted
+// and skipped. The first call of each skipped or refused method is logged to stderr, and a
+// summary of all counts is printed at exit. Its CreateDevice also creates the Vulkan device and
+// swapchain (Gfx/Device.h), and its Present clears and presents that swapchain.
 //
 // Compiled against DXVK's native D3D9 headers, like the forwarding layer. Never include this
 // from renderer code. Design: docs/rend-rewrite/progress/m0-foundations.md (M0.3).
