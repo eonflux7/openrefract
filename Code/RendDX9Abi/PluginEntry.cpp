@@ -4,6 +4,9 @@
 #include "PluginModules.h"
 #include "Frontier.h"
 #include "../BF2/Core/Debug.h"
+#if defined(BF2_REND_VK)
+#include "../RendVk/RendVk.h"
+#endif
 
 #include <cassert>
 
@@ -116,6 +119,10 @@ extern "C" bool initDll(IClassManager* pClsMgr)
     renddx9abi::logOpen();
     renddx9abi::logf("initDll(classManager=0x%p) - replacement RendDX9",
                      static_cast<const void*>(pClsMgr));
+#if defined(BF2_REND_VK)
+    // rend-rewrite prototype: say which renderer flavour this image is.
+    rendvk::announce();
+#endif
 
     // Ours too, and for the same reason: BF2's own handler and the WER minidump both arrive after
     // the stack that explains the fault has been overwritten. See CrashReport.cpp. Report-only.

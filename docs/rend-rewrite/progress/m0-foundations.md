@@ -19,7 +19,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   ([macos-c-fx-permutations.md](../../macos-c-fx-permutations.md)). Result: the boundary section
   in [README.md](../README.md) updated, and the tasks after M0.2 revised if the boundary does not
   hold.
-- [~] **M0.2 New renderer flavour.** A build option that selects the new draw layer for the
+- [x] **M0.2 New renderer flavour.** Done: see the notes below. A build option that selects the new draw layer for the
   renderer image, on the `linux-client` preset. `RendDX9` keeps building from the same tree.
   First decide where the new draw halves of the geometry renderers live (see the M0.1 notes:
   most likely split draw functions into their own files and select them in the manifest). Write
@@ -38,6 +38,38 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M0.2 done
+
+`BF2_REND_VK=ON` on the `linux-client` preset builds the renderer image with the Vulkan
+flavour; off, the build is the D3D9 renderer, unchanged. The README's "Building and running"
+section has the commands and the rules for where code lives.
+
+- New code lives in `Code/RendVk/`, outside `Code/BF2/`, because every `.cpp` under
+  `Code/BF2/` is globbed into the engine image (`CMakeLists.txt`, `bf2_component_paths`) and
+  into the MSVC all-TU build (`Code/Build/build.cmd`).
+- `Code/RendVk/RendVk.cmake` is included twice from the root `CMakeLists.txt`: before
+  `add_library(bf2_renddx9_static ...)` to edit the source list (replaced files, added files),
+  and after it to add `BF2_REND_VK=1` and the Vulkan headers. `bf2_client` links
+  `Vulkan::Vulkan`; the prelinked renderer object leaves the `vk*` symbols undefined for the
+  final link.
+- Draw-half porting convention: move a renderer's draw functions into their own `Code/BF2/` file
+  first (a pure move), then replace that file in the flavour's manifest.
+- The only hook so far: `rendvk::announce()` in `initDll` (`Code/RendDX9Abi/PluginEntry.cpp`).
+
+Checked:
+
+- The Vulkan flavour configures (loader 1.4.363 found) and `bf2_client` builds and links in
+  `out/build/rend-vk`, with no warnings from the new or changed files.
+- A default configure (option off) contains no `RendVk` sources.
+- `-DBF2_REND_VK=ON` on the non-client `linux-x64` preset fails configure, as intended.
+- A 20 s menu run (`tools/linux/client.py --skip-intros --seconds 20`, copied profile state,
+  output in the session scratchpad) exited 0 after 1778 frames and logged
+  `[rend-vk] renderer flavour: Vulkan draw layer (prototype); loader instance 1.4.363` to stderr
+  and the renderer log. The menu still draws through D3D9 and DXVK.
+
+Not checked: the D3D9 build was configured but not rebuilt with this change; the only shared-file
+edit is an `#if defined(BF2_REND_VK)` block that the default build does not compile.
 
 ### 2026-11-27 — M0.1 findings
 

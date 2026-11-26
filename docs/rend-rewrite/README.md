@@ -71,7 +71,34 @@ immediate ones to a shared dynamic-geometry helper.
 
 ## Building and running
 
-To be written in M0.2, when the new renderer flavour exists in the build.
+The new renderer is a flavour of the Linux client's renderer image, selected with the CMake
+option `BF2_REND_VK` (needs `BF2_LINUX_CLIENT`, so the `linux-client` preset). With the option
+off, the build is exactly the D3D9 renderer. Use a separate build directory for each flavour:
+
+```sh
+cmake --preset linux-client -B out/build/rend-vk -DBF2_REND_VK=ON \
+    -DBF2_DXVK_ROOT=$HOME/games/openbf2/deps/dxvk/usr \
+    -DBF2_FX_NATIVE_DEPS=$HOME/games/openbf2/deps/nativefx-linux
+cmake --build out/build/rend-vk --target bf2_client -j 12
+```
+
+The build needs the Vulkan headers and loader (1.3 or newer). A client built this way logs
+`[rend-vk] renderer flavour: ...` to stderr and the renderer log when the renderer image starts.
+
+### Where the code lives
+
+- `Code/RendVk/` holds all new renderer code. It sits outside `Code/BF2/` on purpose: every
+  `.cpp` under `Code/BF2/` is picked up by the engine's recursive source glob and the MSVC
+  all-TU build.
+- `Code/RendVk/RendVk.cmake` is the flavour's manifest. Its `BF2_REND_VK_REPLACED` list names
+  the `Code/BF2/` files of the D3D9 renderer that the flavour leaves out, and
+  `BF2_REND_VK_SOURCES` lists what it adds. The rest of the renderer image is built as usual.
+- Porting a geometry renderer: first move its draw functions out of the shared file into their
+  own file under `Code/BF2/` (a pure move, same behaviour, D3D9 build unchanged). Then write the
+  new draw half under `Code/RendVk/`, add the moved file to `BF2_REND_VK_REPLACED` and the new
+  one to `BF2_REND_VK_SOURCES`.
+- Hooks in shared files are `#if defined(BF2_REND_VK)` blocks, kept to a line or two. The first
+  is in `Code/RendDX9Abi/PluginEntry.cpp` (`initDll`).
 
 ## How this is tracked
 

@@ -27,6 +27,11 @@ if(BF2_LINUX_CLIENT)
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
 endif()
+# rend-rewrite prototype: the renderer image with the Vulkan draw layer (docs/rend-rewrite/).
+option(BF2_REND_VK "Build the renderer with the rend-rewrite Vulkan draw layer (Linux client only)" OFF)
+if(BF2_REND_VK AND NOT BF2_LINUX_CLIENT)
+    message(FATAL_ERROR "BF2_REND_VK requires BF2_LINUX_CLIENT")
+endif()
 # [CHOSEN, not recovered] Release packaging (owner decision 2026-11-14): CI's release configure steps
 # turn this ON so the plugin kit's frontier trap (Code/RendDX9Abi/Frontier.cpp) logs and continues
 # when its env var is unset. OFF - dev builds and every gate - keeps the armed (abort) default. An
@@ -2053,8 +2058,16 @@ if(BF2_BUILD_MACOS OR BF2_LINUX_CLIENT)
         target_compile_definitions(bf2_plugin_kit_static PRIVATE BF2_FRONTIER_DEFAULT_CONTINUE=1)
     endif()
 
+    if(BF2_REND_VK)
+        set(BF2_REND_VK_STAGE sources)
+        include("${CMAKE_CURRENT_SOURCE_DIR}/Code/RendVk/RendVk.cmake")
+    endif()
     add_library(bf2_renddx9_static STATIC EXCLUDE_FROM_ALL ${BF2_RENDDX9_STATIC_SOURCES})
     bf2_configure_static_plugin(bf2_renddx9_static BF2_IMAGE_RENDDX9)
+    if(BF2_REND_VK)
+        set(BF2_REND_VK_STAGE target)
+        include("${CMAKE_CURRENT_SOURCE_DIR}/Code/RendVk/RendVk.cmake")
+    endif()
     # [CHOSEN, not recovered] Native factories/build/save use the renderer's Metal D3D9 seam.
     set(BF2_TEXTURE_ATLAS_NATIVE_SOURCES
         "${BF2_ROOT}/RendDX9/TextureAtlas/TextureAtlasBuilder/Packer.cpp"
@@ -2225,6 +2238,9 @@ if(BF2_BUILD_MACOS OR BF2_LINUX_CLIENT)
     # macOS port and is gone: a client without RendDX9 cannot get past the first movie.
     bf2_prelink_static_plugin(bf2_client bf2_renddx9_static "${BF2_STATIC_PLUGIN_PRIVATE_SYMBOLS}")
     target_compile_definitions(bf2_client PRIVATE BF2_STATIC_RENDDX9=1)
+    if(BF2_REND_VK)
+        target_link_libraries(bf2_client PRIVATE Vulkan::Vulkan)
+    endif()
     # [CHOSEN, not recovered] The renderer's Bink port (BinkFFmpeg.cpp) and its audio output.
     target_link_libraries(bf2_client PRIVATE bf2_ffmpeg_bink)
     if(BF2_BUILD_MACOS)
