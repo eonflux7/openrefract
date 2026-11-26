@@ -1,0 +1,88 @@
+# Renderer rewrite
+
+A new renderer for the OpenBF2 client, developed on the `rend-rewrite` prototype branch. It
+replaces the Direct3D 9 draw layer inside the renderer image with our own thin Vulkan layer and
+shaders written from scratch in Slang. The goal is a modern base client with a new look, not a
+reproduction of the retail renderer.
+
+This is a prototype. It is not meant to play alongside retail clients, so retail visual and
+visibility parity are not constraints. As a prototype branch it needs no linked issue, but code
+outside the new renderer stays retail-faithful, and the existing `RendDX9` renderer stays buildable
+as the reference.
+
+## Boundary
+
+The boundary below is an assumption until task M0.1 has traced it through the code. Update this
+section with what M0.1 finds.
+
+**Kept, unchanged.** Everything the engine sees of the renderer image: the `initDll`/`deinitDll`
+plugin entry, `IRenderer` and `IRenderView` (`RendMisc/`), the geometry interfaces
+(`IGeometryTemplate`, `IParticleSystemManager`, `IMemeTexture`, `IDecalManager` and the rest),
+`ISwiffRender` for menus and HUD, `IVideoOptions`, and the `renderer.*` console rows.
+
+**Kept, ported.** The CPU side of the geometry renderers in `Geom/` and `GeomMisc/`: loading,
+culling, LOD, animation and particle simulation. Each renderer is ported from setting D3D9 state to
+producing draw items for the new layer.
+
+**Replaced.** The draw layer in `RendDX9/`: `DiceEffect`, `Effect`, `FXParameter`,
+`ShaderManager`, `Ra/` (shaders and permutations), `StateManager`, `RenderQueues`,
+`PostProductionFrameWork`, `BufferManager`, `TextureManager`, and the D3DX dependency.
+
+## Graphics layer
+
+- Vulkan only for now. The baseline is Vulkan 1.3 with dynamic rendering, synchronization2,
+  descriptor indexing (bindless) and timeline semaphores.
+- No Vulkan types above the layer. The renderer uses our own handles (textures, buffers,
+  pipelines, command lists) and our own format, state and barrier enums, so a D3D12
+  implementation can be added later behind the same handles.
+- Inside the layer, plain Vulkan: no abstract backend interface and no code written for a second
+  backend until one exists.
+- Memory through VMA.
+- Debug builds run with the validation layers on; the frame should stay validation-clean.
+
+## Shaders
+
+- Slang, compiled offline into a shader pack at build time. Pipelines are created while a level
+  loads, never at first draw.
+- Written from scratch. The retail `.fx` effects are not loaded; mods that ship their own effects
+  will not render through this renderer.
+- Content inputs stay: diffuse, normal, specular and glow maps, baked lightmaps, terrain
+  hemi-maps, alpha-tested foliage. The technique names that mesh files carry are mapped to feature
+  sets in the new material system.
+
+## Rules
+
+- Every milestone ends with a client that starts and shows its result. No half-switched renderer
+  on the branch.
+- Unported paths fail visibly: they log and stop, or draw an obvious placeholder. They never draw
+  nothing silently.
+- The new look is worked on once a map draws (M2), not before.
+
+## Building and running
+
+To be written in M0.2, when the new renderer flavour exists in the build.
+
+## How this is tracked
+
+- [PLAN.md](PLAN.md) lists the milestones, each with its goal, done condition and status.
+- `progress/mN-name.md` holds a milestone's tasks and notes. It is written when the milestone
+  starts. Task status lives only there.
+- Tasks are numbered `M<milestone>.<task>`, for example M0.3. Numbers are never reused; a dropped
+  task is struck through, not deleted.
+- Commit messages start with the task ID: `rend M0.3: clear the swapchain each frame`.
+  `git log --grep M0.3` then shows a task's history.
+- When a milestone ends, its file gets a short summary of what was learned and what changed in the
+  plan, and is not edited afterwards.
+
+## Decisions
+
+Newest last. A decision that replaces an earlier one says so.
+
+- 2026-11-27: Replace the draw layer under the existing engine-facing interfaces, keeping the
+  geometry renderers' CPU logic. Rewriting `Geom/` (about 85k lines) is out of scope.
+- 2026-11-27: Our own thin graphics layer instead of SDL_GPU, for control over bindless resources,
+  synchronization, memory and pipeline caching.
+- 2026-11-27: Vulkan first and only, for iteration speed. D3D12 may follow behind the same handles.
+- 2026-11-27: Slang for shaders.
+- 2026-11-27: A new look instead of retail visual parity. The client is not meant to play
+  alongside retail clients, so retail visibility parity is not required either.
