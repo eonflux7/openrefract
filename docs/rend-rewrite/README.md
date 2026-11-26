@@ -12,21 +12,32 @@ as the reference.
 
 ## Boundary
 
-The boundary below is an assumption until task M0.1 has traced it through the code. Update this
-section with what M0.1 finds.
+Checked at source level in M0.1 (see its notes in
+[progress/m0-foundations.md](progress/m0-foundations.md)).
 
 **Kept, unchanged.** Everything the engine sees of the renderer image: the `initDll`/`deinitDll`
 plugin entry, `IRenderer` and `IRenderView` (`RendMisc/`), the geometry interfaces
 (`IGeometryTemplate`, `IParticleSystemManager`, `IMemeTexture`, `IDecalManager` and the rest),
-`ISwiffRender` for menus and HUD, `IVideoOptions`, and the `renderer.*` console rows.
+`ISwiffRender` for menus and HUD, `IVideoOptions`, and the `renderer.*` console rows. No engine
+code outside the renderer image names a D3D type, so this boundary holds. `ISwiffRender` is
+already API-neutral and is implemented directly.
 
-**Kept, ported.** The CPU side of the geometry renderers in `Geom/` and `GeomMisc/`: loading,
-culling, LOD, animation and particle simulation. Each renderer is ported from setting D3D9 state to
-producing draw items for the new layer.
+**Kept.** The `Renderer` object (`RendDX9/BF2Render.cpp`) as the holder of renderer state,
+settings and console rows; geometry code reads its fields. Only its device side is replaced.
+
+**Kept, draw half rewritten.** Each geometry renderer in `Geom/` and `GeomMisc/` keeps its CPU
+half (loading, culling, LOD, light gathering, animation, particle simulation) and gets its draw
+half rewritten. There is no single seam below them: the queued renderers (static, bundled and
+skinned meshes, terrain, overgrowth) fill render queue entries that carry effect and D3D
+pointers, and the rest (particles, decals, sky, roads, nametags, menu and font drawing, debug
+drawers) issue their own draws. The queued ones move to a new queue and material system, the
+immediate ones to a shared dynamic-geometry helper.
 
 **Replaced.** The draw layer in `RendDX9/`: `DiceEffect`, `Effect`, `FXParameter`,
 `ShaderManager`, `Ra/` (shaders and permutations), `StateManager`, `RenderQueues`,
 `PostProductionFrameWork`, `BufferManager`, `TextureManager`, and the D3DX dependency.
+
+**Not touched.** The editor uses D3D9 directly and stays on `RendDX9`.
 
 ## Graphics layer
 
@@ -86,3 +97,5 @@ Newest last. A decision that replaces an earlier one says so.
 - 2026-11-27: Slang for shaders.
 - 2026-11-27: A new look instead of retail visual parity. The client is not meant to play
   alongside retail clients, so retail visibility parity is not required either.
+- 2026-11-27: The boundary is each geometry renderer's draw function, not the
+  RaShader/RenderQueue layer, which M0.1 found too entangled with D3D9. Refines the first decision.
