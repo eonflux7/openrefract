@@ -24,7 +24,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   First decide where the new draw halves of the geometry renderers live (see the M0.1 notes:
   most likely split draw functions into their own files and select them in the manifest). Write
   the build and run section of the README.
-- [~] **M0.3 D3D9 off.** In the Vulkan build, DXVK is not loaded. The forwarding layer's
+- [x] **M0.3 D3D9 off.** Done: see the notes below. In the Vulkan build, DXVK is not loaded. The forwarding layer's
   `Direct3DCreate9` binds to a stand-in in `Code/RendVk/D3D9Off/` instead. The stand-in keeps
   resources in CPU memory, so loading code works, and skips every draw, clear and state change
   with one log line per method. The client starts and reaches the menu loop with a blank window.
@@ -42,6 +42,51 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M0.3 done
+
+The Vulkan build no longer loads DXVK. `bf2_client` links `bf2_rendvk_forward`: the generated
+forwarding wrappers built a second time, with `Code/RendVk/D3D9Off/D3D9Off.cpp` in place of
+`D3D9Forward/Native/Loader.cpp`. Its `bf2fwd_GetProc` answers `Direct3DCreate9` with the
+stand-in and stops with `[FRONTIER]` for anything else. The DXVK checks still link
+`bf2_dxvk_forward` and are unchanged.
+
+How the stand-in is built:
+
+- `tools/rendvk/gen_d3d9off.py` reads the forwarding generator's parsed model of
+  `D3D9Subset.h` and writes `D3D9Off/Generated/D3D9OffGenerated.h`: a default body for each of the
+  232 methods of the 13 concrete interfaces. Setters, draws, clears and similar are *skipped*
+  (D3D_OK); everything else is *refused* (D3DERR_INVALIDCALL, interface out-pointers nulled). Each
+  method counts its calls and logs the first one. Run it again after changing the subset;
+  `--check` reports a stale file.
+- `D3D9Off.cpp` overrides what has to work: resource creation, CPU-memory locking of textures,
+  cube and volume textures, surfaces and buffers, descriptions, sub-object reference counting
+  (texture levels and the back buffer share their container's count), every state setter and
+  getter, shaders and declarations (bytecode and elements copied), queries (complete at once,
+  zero occlusion pixels), the swap chain, Shader Model 3 caps, and SDL3 display modes.
+- At exit the stand-in prints how often each reached method was called.
+- The subset leaves trailing methods off some interfaces (`AddDirtyRect`, `GetDC`, `ReleaseDC`,
+  four swap-chain methods); `D3D9Off.cpp` writes those by hand.
+
+Checked:
+
+- `bf2_rendvk_forward` compiles with no warnings; `bf2_client` links.
+- A 30 s menu run (`--skip-intros --seconds 30`, copied profile state) exited 0 after 2761
+  frames at the menu's 100 fps cap, with a blank window. Peak RSS 193 MB (the M0.2 run with DXVK:
+  398 MB). No method was refused. The summary, which is also the work list for drawing the menu:
+
+  | Calls | Method |
+  | --- | --- |
+  | 52440 | `DrawPrimitive` |
+  | 35881 | `DrawPrimitiveUP` |
+  | 5525 | `Clear` |
+  | 2761 | `BeginScene`, `EndScene` |
+  | 2760 | `Present` |
+  | 2 | `UpdateSurface` |
+  | 1 | `GetRenderTargetData`, `StretchRect`, `Reset` |
+
+Not checked: loading a map, the video options menu (display modes come from SDL now), and
+shutdown paths other than the `--seconds` exit.
 
 ### 2026-11-27 — M0.3 plan: D3D9 off
 
