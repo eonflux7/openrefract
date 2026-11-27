@@ -1,10 +1,12 @@
-// rend-rewrite: the menu draw census (M1.1, docs/rend-rewrite/progress/m1-menu.md).
+// rend-rewrite: the draw census (M1.1, docs/rend-rewrite/progress/m1-menu.md), extended to
+// resource creation and locks for the world census (M2.1, progress/m2-map.md).
 //
 // Off unless BF2_REND_VK_CENSUS=<file> is set. The stand-in then records every draw, clear, copy
-// and render-target change with the call stack that reached it, the effect technique and pass in
-// use (reported by the effect runtime through rendvk_census_pass), and the render target it lands
-// on. Calls with the same stack, technique and target form one path; each path keeps its call
-// count per presented frame. At exit, and every 1000 frames, the paths are written to the file,
+// and render-target change, every texture and buffer creation and every lock, with the call stack
+// that reached it, the effect technique and pass in use (reported by the effect runtime through
+// rendvk_census_pass), and the render target or resource it concerns. Calls with the same stack,
+// technique and target form one path; each path keeps its call count per presented frame and the
+// bytes its calls created or locked. At exit, and every 1000 frames, the paths are written to the file,
 // with each stack as module offsets; tools/rendvk/census.py resolves the stacks and prints the
 // table.
 #ifndef RENDVK_D3D9OFF_CENSUS_H
@@ -18,8 +20,9 @@ namespace census {
 bool enabled();
 
 // One call of `method`, landing on `target` (a short description, or null when the call has no
-// target). Captures the caller's stack; call only when enabled().
-void record(const char* method, const char* target);
+// target), creating or locking `bytes` bytes (0 for draws and copies). Captures the caller's
+// stack; call only when enabled().
+void record(const char* method, const char* target, unsigned long long bytes = 0);
 
 // Ends the current frame; called by Present.
 void present();

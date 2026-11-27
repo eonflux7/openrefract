@@ -1,0 +1,86 @@
+# rend-rewrite map walk (M2.1 world census): Dalian Plant single player from the loaded-map screen
+# to a spawned USMC soldier at Construction Site, out of the spawn building, a still view, a full
+# turn, sky and ground, a short run. 1280x800 window. Run with --skip-intros and
+# --singleplayer-map Dalian_plant (without --skip-intros the map does not load). BF2_INPUT_SCRIPT
+# format: docs/macos-c-input-script.md. "log phase NAME" lines split the census
+# (tools/rendvk/census.py --log).
+#
+# The HUD is 960x600 logical units at 16:10 (docs/widescreen-hud.md): screen = hud-click x 4/3.
+# Spawn positions inside the Construction Site group are random; the walk out of the building
+# assumes the usual one (opening to the left) and the census does not depend on it.
+timeout 300
+log phase loading
+wait-log ingameMap.tga
+log phase loaded
+wait-ms 6000
+capture loaded
+# JOIN GAME (Escape sometimes goes to the main menu instead, see play-combat.txt).
+click 1100 777
+log phase spawn-screen
+wait-ms 5000
+capture spawn-screen
+# Kit 0 (Special Forces), Construction Site, DONE.
+hud-click 130 107
+wait-ms 1500
+hud-click 514 280
+wait-ms 1500
+capture spawn-point
+hud-click 790 547
+wait-ms 10000
+log phase spawned
+capture spawned
+move-rel -250 0
+wait-ms 500
+key w 5000
+wait-ms 500
+log phase still
+wait-ms 5000
+capture still
+# About 45 degrees per 360 counts.
+log phase turn
+move-rel 360 0
+wait-ms 1500
+capture turn-45
+move-rel 360 0
+wait-ms 1500
+capture turn-90
+move-rel 360 0
+wait-ms 1500
+capture turn-135
+move-rel 360 0
+wait-ms 1500
+capture turn-180
+move-rel 360 0
+wait-ms 1500
+capture turn-225
+move-rel 360 0
+wait-ms 1500
+capture turn-270
+move-rel 360 0
+wait-ms 1500
+capture turn-315
+move-rel 360 0
+wait-ms 1500
+capture turn-360
+# Positive y looks up in the default profile.
+log phase sky
+move-rel 0 400
+wait-ms 2000
+capture sky
+log phase ground
+move-rel 0 -700
+wait-ms 2000
+capture ground
+move-rel 0 300
+log phase run
+key-down w
+key-down leftshift
+wait-ms 6000
+key-up leftshift
+key-up w
+wait-ms 1000
+capture run
+wait-ms 1000
+log phase done
+quit
+end

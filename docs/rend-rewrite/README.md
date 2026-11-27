@@ -109,10 +109,14 @@ renderer shuts down.
 ### Draw census
 
 `BF2_REND_VK_CENSUS=<file>` makes the stand-in record every draw, clear, copy and render-target
-change with its call stack, the effect technique in use and the target it lands on
+change, every texture and buffer creation and every lock, with its call stack, the effect
+technique in use, the target or resource it concerns and the bytes created or locked
 (`D3D9Off/Census.h`). The file is written at exit and every 1000 frames, and the present count
 goes to the log every 25 frames. `tools/rendvk/census.py <file> --log <client.log> --group`
-prints one row per caller. `tools/rendvk/menu-walk.txt` walks the menu up to a loaded map:
+prints one row per caller; `--methods` filters by method, `--skip` passes over more files to name
+a load's owner, and `--effects <cache>/effects` names effects by their source file.
+`tools/rendvk/menu-walk.txt` walks the menu up to a loaded map, and `tools/rendvk/map-census.txt`
+walks Dalian Plant in game (with `--singleplayer-map Dalian_plant` in place of the menu walk):
 
 ```sh
 BF2_REND_VK_CENSUS=$PWD/census.txt BF2_INPUT_SCRIPT=$PWD/tools/rendvk/menu-walk.txt \

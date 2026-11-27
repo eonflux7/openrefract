@@ -1,4 +1,4 @@
-// rend-rewrite: the menu draw census; see Census.h.
+// rend-rewrite: the draw and resource census; see Census.h.
 #include "Census.h"
 
 #include <dlfcn.h>
@@ -19,13 +19,16 @@ namespace census {
 
 namespace {
 
-constexpr int kDepth = 12;
+// Deep enough to reach the content owner of a texture load or buffer creation through the
+// texture manager, D3DX and the forwarding layer.
+constexpr int kDepth = 18;
 
 struct Path
 {
     std::string method, technique, target;
     std::vector<void*> stack;
     unsigned long calls = 0;
+    unsigned long long bytes = 0;
     std::vector<std::pair<unsigned long, unsigned long>> frames;   // (frame, calls in it)
 };
 
@@ -55,11 +58,11 @@ void write(bool report)
         std::fprintf(stderr, "[rend-vk] census: cannot write %s\n", s.file);
         return;
     }
-    std::fprintf(f, "census 1\npresents %lu\n", s.frame);
+    std::fprintf(f, "census 2\npresents %lu\n", s.frame);
     for (std::size_t i = 0; i < s.paths.size(); ++i)
     {
         const Path& p = s.paths[i];
-        std::fprintf(f, "path %zu calls %lu frames %zu\n", i, p.calls, p.frames.size());
+        std::fprintf(f, "path %zu calls %lu frames %zu bytes %llu\n", i, p.calls, p.frames.size(), p.bytes);
         std::fprintf(f, "  method %s\n  technique %s\n  target %s\n  stack", p.method.c_str(),
                      p.technique.c_str(), p.target.c_str());
         for (void* a : p.stack)
@@ -103,7 +106,7 @@ bool enabled()
     return on;
 }
 
-void record(const char* method, const char* target)
+void record(const char* method, const char* target, unsigned long long bytes)
 {
     void* stack[kDepth + 1];
     const int depth = backtrace(stack, kDepth + 1);
@@ -129,6 +132,7 @@ void record(const char* method, const char* target)
     }
     Path& p = s.paths[it->second];
     ++p.calls;
+    p.bytes += bytes;
     if (p.frames.empty() || p.frames.back().first != s.frame)
         p.frames.emplace_back(s.frame, 0);
     ++p.frames.back().second;

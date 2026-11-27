@@ -6,7 +6,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
 
 ## Tasks
 
-- [ ] **M2.1 World census.** Before porting anything, find out what draws a map. Load Dalian Plant
+- [x] **M2.1 World census.** Done: see the notes below. Before porting anything, find out what draws a map. Load Dalian Plant
   single player on the Vulkan flavour with the census on (and the D3D9 flavour for comparison),
   stand and fly over the map, and record every world draw path (owner, technique, calls per frame,
   target), every vertex/index buffer creation and lock, and every texture load with its caller.
@@ -22,7 +22,10 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   A trivial tonemap writes the scene into the UNORM swapchain, and the menu and HUD draw over it in
   gamma space. The world function in `BF2Render.cpp` (the render-scene path that calls
   `renderQueuesFlushWorldPass`) calls the ported passes in its existing order; unported passes in
-  it are logged and skipped.
+  it are logged and skipped. Revised by the census: the skipped passes include the shadow-map
+  pass (`LightManager::renderShadowMaps`, about 30 draws a frame; M4), the `RSMTZOnly` queue
+  (bundled-mesh depth only; M3) and the queues after the opaque pass (water, transparency, first
+  person; M3), and the terrain's screen-size light target goes with retail's terrain passes (M2.9).
 - [ ] **M2.4 Geometry pools.** A few large GPU buffers (vertices, indices) with sub-allocation,
   uploads through transient staging, freeing on map unload. Shaders read vertices through the
   bindless table (vertex pulling, helpers in `bindless.slang`), so there are no fixed vertex
@@ -31,23 +34,43 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   index from our own DDS reader, replacing `TextureManager`'s loading in the Vulkan build; no CPU
   copy is kept (decision 3). Engine code keeps its `EngineTexture` handles. The texture bridge stays
   for what still creates its own D3D9 textures (Swiff, fonts, video). Memory and load time are
-  measured against the bridge.
+  measured against the bridge. Revised by the census: every map texture comes through
+  `TextureManager::loadTextureFromFile` (from the sweep's `reupload`, `refreshFileSuffix` and
+  `getTexture`), and nothing reads one back. The menu's own `TextureManager` textures (the font
+  pages, `Renderer::initialize`'s) go the same way and are drawn by M1's halves through the bridge,
+  so the new path keeps those drawing. Baseline in the notes.
 - [ ] **M2.6 Mesh load half.** The buffer creation in `StaticMeshTemplate`/`MeshTemplate` moves into
   an `.inc` (a pure move, objects compared, D3D9 build unchanged); the Vulkan version fills the
-  geometry pools and keeps no D3D9 buffers.
+  geometry pools and keeps no D3D9 buffers. Revised by the census: the sites are
+  `StaticMeshTemplate::buildVertexBuffers` (in `StaticMeshMaterial.cpp`) and
+  `MeshTemplate::buildIndexBuffer`, which builds the index buffers of every mesh type (static,
+  bundled, skinned); the task decides whether bundled and skinned index buffers move now (their
+  draws are skipped until M3) or keep D3D9 buffers. The sky dome's geometry is a
+  `StaticMeshTemplate`, so M2.10 draws from these pools.
 - [ ] **M2.7 Material system and queue.** Our own queue and material system (decision 1): the
   technique names mesh files carry map to feature sets, material records live in a bindless
   buffer, the queue sorts by key and draws. `StaticMesh::drawVanilla` keeps its LOD, light
   gathering and culling and fills our queue instead of `RenderQueueEntry`. `RenderQueue` and
-  `RaShader` leave the Vulkan build for meshes.
+  `RaShader` leave the Vulkan build for meshes. Revised by the census: static meshes include trees
+  (`RaShaderLeaf`, `RaShaderTrunkSTMDetail` materials), and a few static meshes are flushed in the
+  transparency queue after the sky, so the queue has an alpha-blended bucket. The static-mesh
+  feature bits seen: base, detail, ndetail, dirt, crack, parallax detail, lightmap, alpha test,
+  shadow, point light.
 - [ ] **M2.8 Lighting inputs.** Base colour times baked lightmap, one directional sun and a
   hemisphere ambient from `LightManager`'s colours, alpha test (decision 4). One Slang shader for
   static meshes. The light colours the world function writes into the Ra constant table
-  (`raShaderConstantsAt`) move into our frame constants.
+  (`raShaderConstantsAt`) move into our frame constants. Point lights (the `pointlight`
+  permutations and terrain passes 1 and 13) are outside the scope, with shadows (M4).
 - [ ] **M2.9 Terrain.** Terrain's buffer creation and draw half move the same way (`Terrain.cpp`,
   `TerrainDraw.cpp`). One shader for the colour map, detail textures and lightmap, not retail's
   passes; the surrounding patches out to the horizon. CPU LOD and culling stay. Water is M3.
+  Revised by the census: the buffer sites and retail's passes are listed in the notes; retail
+  draws the terrain twice (lighting into a screen-size target, then the colour passes), which one
+  pass replaces. No surrounding patch drew on the ground-level walk; M2.2's fly-over checks them.
 - [ ] **M2.10 Sky dome.** `SkyDome`'s draw half: the dome and its clouds, after the opaque pass.
+  Revised by the census: Dalian Plant draws the dome without clouds (`SkyDomeNV3xNoClouds`), so
+  the cloud layer is checked on a map that has one (M3). The sun flare (`SkyDomeSunFlare` and its
+  occlusion query) moves to M4 with glow.
 - [ ] **M2.11 Close.** The scripted fly-over validation-clean with synchronization validation; in a
   Release build with validation off, no frame on the path above 16.7 ms at 1280x800; screenshots
   beside the D3D9 flavour's (to show nothing listed is missing, not for parity); a map unload and
@@ -85,6 +108,107 @@ new layer and does not work around retail structures where the boundary allows i
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M2.1 done
+
+What draws Dalian Plant, and where its buffers and textures come from, from a census of the
+Vulkan flavour.
+
+- Census, extended (`D3D9Off/Census.{h,cpp}`, `D3D9Off.cpp`): the stand-in now also records
+  `CreateTexture`, `CreateCubeTexture`, `CreateVolumeTexture`, `CreateVertexBuffer`,
+  `CreateIndexBuffer` and every `Lock`, `LockRect` and `LockBox`, with the resource's kind, format,
+  pool, usage and lock flags as the target, and the bytes created or locked per path. Stacks are
+  18 frames deep, enough to reach the content owner through the texture manager and D3DX.
+  `tools/rendvk/census.py` gained a bytes column, `--methods` (filter), `--skip` (more
+  pass-through files, to name a load's owner), `--effects` (names each effect from the effect
+  cache's request files: the `#line` file, the generated Ra shader's name, or for the few Ra files
+  without either, matched by hand against `Shaders_client.zip`), and splits queued draws by the
+  `renderFrame` line that flushed their queue. A discard lock counts the whole buffer, so the bytes
+  of dynamic locks are an upper bound.
+- Walk: `tools/rendvk/map-census.txt`, `--skip-intros --singleplayer-map Dalian_plant` (without
+  `--skip-intros` the map does not load), 1280x800, copied profile state, warm effect cache. Loaded
+  screen, JOIN GAME, the spawn screen (the world draws behind it), a Special Forces soldier at
+  Construction Site, out of the building, five seconds still, a full turn in eight steps, sky,
+  ground, a six-second sprint, `quit`. 7244 presents, 1038 paths. The same script on the D3D9
+  flavour gave the captures in [m2/census-walk.jpg](m2/census-walk.jpg) (the Vulkan flavour's
+  in-game frames are black: every in-game path is skipped). Not covered: flying, vehicles,
+  another map. The "ground" view ended near level (mouse acceleration) and `quit` came before the
+  run's capture, so the script now waits a second before quitting.
+
+Draw paths per frame, summed per owner, in three phases (still: 500 frames, turn: 1125, run: 675;
+run looks mostly at the ground and a wall). Queue rows are `RaShader::draw` from the
+`renderFrame` line named; the effect name tells the geometry type (`rashaderstm*` static mesh,
+`bm` bundled, `sm` skinned).
+
+| Owner | Technique (effect) | Target | Still | Turn | Run | Task |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| `LightManager::renderShadowMaps`: `StaticMesh`, `BundledMesh`, `SkinnedMesh::drawShadowMap` | `DrawShadowMap` | 1024x1024 R16F shadow map | 29.9 | 45.9 | 4.7 | M4 (skipped, M2.3) |
+| Queue `RSMTZOnly` (`BF2Render.cpp:2610`) | `RaShaderBMZOnly` | back buffer | 1 | 1 | 1 | M3 |
+| `Terrain::drawMain`: `QuadPatch::draw`, `drawGatheredNodes`, `drawShadow` | `Hi_Terrain` p0 ZFillLightmap, p1 and p13 point lights, p7 shadows | 1280x800 A8R8G8B8 light target | 96 | 82 | 54 | M2.9 (replaced) |
+| Overgrowth, then the world queue (`renderQueuesFlushWorldPass`, `:2670`): static meshes | `rashaderstm*` (13 permutations) | back buffer | 99 | 90 | 12 | M2.7, M2.8 |
+| World queue: trees | `RaShaderLeaf` (with `OVERGROWTH`), `RaShaderTrunkOG`, `RaShaderTrunkSTMDetail` | back buffer | 17 | 16 | 5 | M2.7 (static-mesh trees); M3 (overgrowth) |
+| World queue: bundled meshes | `rashaderbm*` (35 permutations) | back buffer | 8 | 11 | 0 | M3 |
+| World queue: skinned meshes | `rashadersm*` | back buffer | 10 | 9 | 0 | M3 |
+| `UndergrowthSystem::render` | `Undergrowth.fx` `t0_l0`-`l4`, `_ds` | back buffer | 13 | 13 | 7 | M3 |
+| `Terrain::drawFinal`: `QuadPatch::drawFinal` | `Hi_Terrain` p3 LowDiffuse, p4 FullDetail, p5 FullDetailMounten, p14 underWater | back buffer | 101 | 87 | 66 | M2.9 |
+| `roadQueuePass` (`:2227`), `RoadCompiled::draw`, `RoadCompiledRenderer::drawAll` | `RaShaderRoad`, `roadcompiledFull` | back buffer | 6 | 7 | 6 | M3 |
+| `SkyDome::onRenderPathNotification` | `SkyDomeNV3xNoClouds` | back buffer | 1 | 1 | 1 | M2.10 |
+| Queue `RSMTWater` (`:2753`) | `RaShaderWaterBase` (3) | back buffer | 8 | 8 | 4 | M3 |
+| Queue transparency (`:2758`) | static meshes, trees, bundled, skinned | back buffer | 2 | 3 | 0 | M2.7 (static), M3 |
+| Queues first person (`:2796`, `:2806`) | `rashadersm*`, `rashaderbm*` | back buffer | 4 | 4 | 4 | M3 |
+| Particles (`psmDrawSortedParticles`, `psmDrawAdditiveParticles`, trails, `MeshParticleMesh`) | `Particles.fx`, `Trail.fx`, `MeshParticleMesh.fx` | back buffer | 1 | 4 | 1 | M3 |
+| `DecalRenderer::drawBatch` | `Decals.fx` | back buffer | 0 | 0 | 0 | M3 (14 frames in all) |
+| `SkyDome::submitFlarePass` | `SkyDomeSunFlare`, `SkyDomeFlareOcclude`, `...OccludeCheck` | back buffer | 2 | 2 | 2 | M4 |
+| `NameTagRenderer::drawNames`, `drawIcons`, `drawArmorBarsAndVehicleIcons` | `Nametag.fx` | back buffer | 8 | 8 | 5 | M5 |
+| `QuadDrawer::flush` (HUD) | `PortedMenuShader` `QuadWithTexture` | back buffer | 19 | 22 | 24 | M5 |
+
+About 430 draws a frame standing still. Also per frame: two clears and the render-target
+changes of `renderFrame` (back buffer and its 1280x800 D24S8 depth), the shadow map's 2.7 target
+changes and clears (R16F colour, D16 depth), `Terrain::drawMain`'s light-target change and clear, and the
+dynamic-buffer locks below. No glow, post-production, fog pass (`RSMTFogPass`), lens flare
+or delta-transparency draw was reached, and no `StretchRect` after the start-up probe. The
+stand-in answers occlusion queries with zero pixels (15531 issued in the run, through
+`QueryManager` and the flare check in `SkyDome.cpp`); the census does not record queries, so which
+paths act on the zero answers is checked in M2.3.
+
+Load side: the call sites that create the world's buffers and textures, by content owner (the
+first frame outside `BufferManager`, `TextureManager`, `Texture.cpp`, D3DX and
+`RaStreamDataEditable`). All are managed-pool, write-only, filled once by a lock, unless noted.
+
+| Site | Creates | Count | MB | Task |
+| --- | --- | ---: | ---: | --- |
+| `TextureManager::loadTextureFromFile` from `sweepPass2` → `reupload` (in `ResourceManager::postLoadLevel`'s `textureManagerSweep`) | map textures: DXT1, DXT5, DXT3, R5G6B5, A8R8G8B8, a volume, two cubes | 638 | 280 | M2.5 |
+| `TextureManager::loadTextureFromFile` from `refreshFileSuffix` (`postLoadLevel`, `GSManagedTextures`) | map textures | about 10 | 14 | M2.5 |
+| `TextureManager::loadTextureFromFile` from `getTexture` (start-up and menu: fonts, `common/textures/*`, `Renderer::initialize`) | textures | 53 | 10 | M2.5 (keep drawing through M1's halves) |
+| `textureAtlasLoadTAI` | two atlas pages (start-up) | 2 | 8 | M2.5 |
+| `StaticMeshTemplate::buildVertexBuffers` (`StaticMeshMaterial.cpp`) | vertex buffers | 717 | 23.9 | M2.6 |
+| `MeshTemplate::buildIndexBuffer` | index buffers of all mesh types | 411 | 6.2 | M2.6 |
+| `MeshTemplate::buildVertexBuffers` | vertex buffers (the types without their own: skinned, to be checked) | 36 | 5.2 | M3 |
+| `BundledMeshTemplate::buildVertexBuffers` | vertex buffers | 194 | 20.1 | M3 |
+| `QuadPatch::load` | terrain patch vertex buffers | 64 | 25.6 | M2.9 |
+| `QuadPatchDetailLayer::load` | terrain detail-layer index buffers | 197 | 16.1 | M2.9 |
+| `Terrain::loadLodTablesAndBaseGrid` | base grid index buffer | 1 | 0.8 | M2.9 |
+| `Terrain::load` (dynamic, default pool), refilled by `Terrain::lockDynamicIndexBuffer` once a frame with `DISCARD` | index buffer | 1 | 0.1 | M2.9 |
+| `SurroundingPatch::load`; `Terrain::buildSurroundingGeometry`, `uploadSurroundingVertices`, `uploadSurroundingIndices` | surrounding ring buffers | 6; 3 + 2 | 1.1; 1.2 | M2.9 |
+| `Terrain::drawWaterCell` (at first draw) | water cell buffers | 2 | 0.1 | M3 |
+| `OverGrowthCellMesh` (`RaStreamDataEditable`), relocked by `OverGrowth::buildCell`, `updateCell`, `OverGrowthCell::lock` while playing | cell buffers | 200 + 200 | 23.5 | M3 |
+| `UndergrowthSystem::load`, relocked by `UndergrowthSystem::buildPatch` while playing | patch buffers | 53 + 53 | 4.1 | M3 |
+| `RoadCompiled::loadMesh` | road buffers | 17 + 17 | 2.0 | M3 |
+| `ParticleSystemManager`, `DecalRenderer`, `QuadDrawer`, `FontRenderer` | dynamic vertex buffers, refilled every frame (`DISCARD`/`NOOVERWRITE`) | few | - | M3, M5 |
+| `XpLightManager` (`createSmallLightTextures`, `fillNormalCubeMip`, `fillPowerLut`, `createShadowResourcesBody`) | lookup textures, shadow map | 15 | 15 | stay on the bridge; shadows M4 |
+
+- No map texture or mesh buffer is read back: the only read-only locks are Swiff's and the fonts'
+  own textures (D3DX filtering), the light manager's start-up textures, the M1 font half's vertex
+  readback and the frame captures. Decision 3 (no CPU copy) holds.
+- Baseline for M2.5, this run: the Vulkan flavour (bridge: each texture and buffer on the CPU, plus
+  a GPU copy of each texture) peaked at 1384 MB RSS against 2120 MB for the D3D9 flavour (DXVK);
+  from the level's renderer start to the end of the texture sweep took 6.9 s against 5.7 s. Both
+  with a warm effect cache.
+- Changes to the tasks (marked "Revised by the census" above): M2.3 names the passes it skips, M2.5
+  its sites and the menu textures it must keep drawing, M2.6 the shared index-buffer site and the
+  sky dome, M2.7 trees and the transparent bucket, M2.8 point lights out of scope, M2.9 its sites and
+  the two-pass terrain, M2.10 no clouds on Dalian Plant and the flare to M4. No path outside the
+  plan's list turned up; nothing was added.
 
 ### 2026-11-27 — M2 plan
 

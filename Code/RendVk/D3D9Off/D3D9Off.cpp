@@ -295,6 +295,15 @@ std::vector<Image> makeChain(D3DFORMAT format, unsigned width, unsigned height, 
     return chain;
 }
 
+// Bytes of a mip chain, for the census.
+unsigned long long chainBytes(D3DFORMAT format, unsigned width, unsigned height, unsigned depth, unsigned levels)
+{
+    unsigned long long total = 0;
+    for (const Image& image : makeChain(format, width, height, depth, levels))
+        total += image.size();
+    return total;
+}
+
 class Device;
 
 // ------------------------------------------------------------------------- GPU copies (M1.3)
@@ -358,6 +367,53 @@ struct ResourceInfo
     DWORD priority = 0;
 };
 
+// Census description of a resource for creation and lock records: kind, format, pool, usage and,
+// for a lock, its flags ("tex2D DXT1 managed", "vb default dynamic+writeonly lock discard").
+std::string resourceText(const char* kind, D3DFORMAT format, DWORD usage, D3DPOOL pool, bool lock = false,
+                         DWORD lockFlags = 0)
+{
+    std::string text = kind;
+    const unsigned f = static_cast<unsigned>(format);
+    char name[16];
+    if (format == D3DFMT_INDEX16)
+        text += " i16";
+    else if (format == D3DFMT_INDEX32)
+        text += " i32";
+    else if (f > 0xFFFF)
+    {
+        std::snprintf(name, sizeof(name), " %c%c%c%c", static_cast<char>(f), static_cast<char>(f >> 8),
+                      static_cast<char>(f >> 16), static_cast<char>(f >> 24));
+        text += name;
+    }
+    else if (f)
+    {
+        std::snprintf(name, sizeof(name), " fmt%u", f);
+        text += name;
+    }
+    text += pool == D3DPOOL_DEFAULT ? " default" : pool == D3DPOOL_MANAGED ? " managed"
+            : pool == D3DPOOL_SYSTEMMEM ? " sysmem" : " scratch";
+    std::string flags;
+    const auto flag = [&flags](bool on, const char* n) {
+        if (on)
+            flags += flags.empty() ? n : (std::string("+") + n);
+    };
+    flag(usage & D3DUSAGE_DYNAMIC, "dynamic");
+    flag(usage & D3DUSAGE_WRITEONLY, "writeonly");
+    flag(usage & D3DUSAGE_RENDERTARGET, "rt");
+    flag(usage & D3DUSAGE_DEPTHSTENCIL, "ds");
+    flag(usage & D3DUSAGE_AUTOGENMIPMAP, "autogen");
+    if (!flags.empty())
+        text += " " + flags;
+    if (lock)
+    {
+        text += lockFlags & D3DLOCK_READONLY      ? " lock ro"
+                : lockFlags & D3DLOCK_DISCARD     ? " lock discard"
+                : lockFlags & D3DLOCK_NOOVERWRITE ? " lock nooverwrite"
+                                                  : " lock";
+    }
+    return text;
+}
+
 HRESULT getDevice(Device* device, IDirect3DDevice9** out);
 class Surface;
 // Destroys a surface's GPU texture, if it has one (defined after Device).
@@ -420,6 +476,11 @@ public:
 
     HRESULT STDMETHODCALLTYPE LockRect(D3DLOCKED_RECT* locked, const RECT* rect, DWORD flags) override
     {
+        if (census::enabled())
+            census::record("LockRect",
+                           resourceText(isTextureLevel() ? "texlevel" : "surface", image_->format, info_.usage,
+                                        info_.pool, true, flags).c_str(),
+                           image_->size());
         beforeLock(info_.device, this);
         const HRESULT hr = image_->lock(locked, rect);
         if (SUCCEEDED(hr) && mirror_)
@@ -530,6 +591,10 @@ public:
     {
         if (level >= levels_.size())
             return D3DERR_INVALIDCALL;
+        if (census::enabled())
+            census::record("LockRect", resourceText("tex2D", levels_[level].format, info_.usage, info_.pool, true,
+                                                    flags).c_str(),
+                           levels_[level].size());
         const HRESULT hr = levels_[level].lock(locked, rect);
         if (SUCCEEDED(hr))
             mirror_.lock(level, flags);
@@ -635,6 +700,10 @@ public:
     {
         if (static_cast<unsigned>(face) >= 6 || level >= levels_)
             return D3DERR_INVALIDCALL;
+        if (census::enabled())
+            census::record("LockRect", resourceText("cube", faces_[face][level].format, info_.usage, info_.pool,
+                                                    true, flags).c_str(),
+                           faces_[face][level].size());
         const HRESULT hr = faces_[face][level].lock(locked, rect);
         if (SUCCEEDED(hr))
             mirror_.lock(face * levels_ + level, flags);
@@ -733,6 +802,10 @@ public:
         Image& image = levels_[level];
         if (image.size() == 0)
             return D3DERR_INVALIDCALL;
+        if (census::enabled())
+            census::record("LockBox", resourceText("volume", image.format, info_.usage, info_.pool, true,
+                                                   flags).c_str(),
+                           image.size());
         unsigned char* base = image.data();
         if (box)
             base += box->Front * image.slicePitch() + image.offset(box->Left, box->Top);
@@ -769,14 +842,22 @@ template <class Derived, template <class> class Gen, class Desc, D3DRESOURCETYPE
 class BufferBase : public Gen<Derived>
 {
 public:
-    BufferBase(const ResourceInfo& info, UINT length) : info_(info), bytes_(length) {}
+    BufferBase(const ResourceInfo& info, UINT length, D3DFORMAT format = D3DFMT_UNKNOWN)
+        : info_(info), bytes_(length), indexFormat_(format)
+    {
+    }
 
     RENDVK_RESOURCE_COMMON(Type)
 
-    HRESULT STDMETHODCALLTYPE Lock(UINT offset, UINT size, void** data, DWORD) override
+    HRESULT STDMETHODCALLTYPE Lock(UINT offset, UINT size, void** data, DWORD flags) override
     {
         if (!data || offset > bytes_.size() || (size && offset + size > bytes_.size()))
             return D3DERR_INVALIDCALL;
+        if (census::enabled())
+            census::record("Lock",
+                           resourceText(Type == D3DRTYPE_VERTEXBUFFER ? "vb" : "ib", indexFormat_, info_.usage,
+                                        info_.pool, true, flags).c_str(),
+                           size ? size : bytes_.size() - offset);
         *data = bytes_.data() + offset;
         return D3D_OK;
     }
@@ -793,6 +874,7 @@ protected:
 
     ResourceInfo info_;
     std::vector<unsigned char> bytes_;
+    D3DFORMAT indexFormat_;   // for the census; D3DFMT_UNKNOWN for vertex buffers
 };
 
 class VertexBuffer final
@@ -820,7 +902,10 @@ class IndexBuffer final
     : public BufferBase<IndexBuffer, Gen_IDirect3DIndexBuffer9, D3DINDEXBUFFER_DESC, D3DRTYPE_INDEXBUFFER>
 {
 public:
-    IndexBuffer(const ResourceInfo& info, UINT length, D3DFORMAT format) : BufferBase(info, length), format_(format) {}
+    IndexBuffer(const ResourceInfo& info, UINT length, D3DFORMAT format)
+        : BufferBase(info, length, format), format_(format)
+    {
+    }
     ~IndexBuffer() {}
 
     HRESULT STDMETHODCALLTYPE GetDesc(D3DINDEXBUFFER_DESC* desc) override
@@ -1380,6 +1465,9 @@ public:
         else if (levels == 0)
             levels = fullChain(width, height);
         Texture* texture = new Texture(info(usage, pool), format, width, height, levels);
+        if (census::enabled())
+            census::record("CreateTexture", resourceText("tex2D", format, usage, pool).c_str(),
+                           chainBytes(format, width, height, 1, levels));
         attachMirror(texture->mirror(), gfx::TextureType::tex2D, format, width, height, 1, usage, pool);
         *out = texture;
         return D3D_OK;
@@ -1393,6 +1481,9 @@ public:
         if (levels == 0)
             levels = fullChain(width, height, depth);
         VolumeTexture* texture = new VolumeTexture(info(usage, pool), format, width, height, depth, levels);
+        if (census::enabled())
+            census::record("CreateVolumeTexture", resourceText("volume", format, usage, pool).c_str(),
+                           chainBytes(format, width, height, depth, levels));
         attachMirror(texture->mirror(), gfx::TextureType::tex3D, format, width, height, depth, usage, pool);
         *out = texture;
         return D3D_OK;
@@ -1407,6 +1498,9 @@ public:
         else if (levels == 0)
             levels = fullChain(edge, edge);
         CubeTexture* texture = new CubeTexture(info(usage, pool), format, edge, levels);
+        if (census::enabled())
+            census::record("CreateCubeTexture", resourceText("cube", format, usage, pool).c_str(),
+                           6 * chainBytes(format, edge, edge, 1, levels));
         attachMirror(texture->mirror(), gfx::TextureType::cube, format, edge, edge, 1, usage, pool);
         *out = texture;
         return D3D_OK;
@@ -1417,6 +1511,8 @@ public:
         if (!out || !length)
             return D3DERR_INVALIDCALL;
         *out = new VertexBuffer(info(usage, pool), length, fvf);
+        if (census::enabled())
+            census::record("CreateVertexBuffer", resourceText("vb", D3DFMT_UNKNOWN, usage, pool).c_str(), length);
         return D3D_OK;
     }
     HRESULT STDMETHODCALLTYPE CreateIndexBuffer(UINT length, DWORD usage, D3DFORMAT format, D3DPOOL pool,
@@ -1425,6 +1521,8 @@ public:
         if (!out || !length)
             return D3DERR_INVALIDCALL;
         *out = new IndexBuffer(info(usage, pool), length, format);
+        if (census::enabled())
+            census::record("CreateIndexBuffer", resourceText("ib", format, usage, pool).c_str(), length);
         return D3D_OK;
     }
     HRESULT STDMETHODCALLTYPE CreateRenderTarget(UINT width, UINT height, D3DFORMAT format,
