@@ -5,6 +5,7 @@
 // blocks are reused from the start. A frame that needs more than its blocks hold gets another
 // block, which the slot keeps; the blocks therefore settle at the most one frame has needed.
 #include "DeviceImpl.h"
+#include "Timing.h"
 
 #include <algorithm>
 
@@ -23,8 +24,14 @@ bool Device::Impl::openFrame()
     if (frameOpen)
         return true;
     Frame& f = frames[frameIndex];
-    if (f.serial && !waitFor(f.serial))
-        return false;
+    if (f.serial)
+    {
+        TimerWait wait(timer);
+        if (!waitFor(f.serial))
+            return false;
+    }
+    if (timer)
+        timer->collect(device, frameIndex);
     f.transientBlock = 0;
     f.transientUsed = 0;
     f.transientBytes = 0;

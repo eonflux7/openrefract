@@ -107,6 +107,11 @@ logged as `[host] focus key=<0|1> active=<0|1> fullscreen=<0|1>`.
 | `pointer X Y`, `hud-click X Y [button]`, `pointer-scale K` | the in-game HUD pointer: homed to the top-left by a large relative move, then moved by X/K, Y/K counts (K = 1.2 HUD pixels per count, measured with the shipped `Controls.con` and `hudManager.setPointerMouseSensitivity 40`) |
 | `capture LABEL` | writes the next presented frame as `present_<n>_<LABEL>.png` (needs `BF2_PRESENT_PNG`) |
 | `log TEXT`, `quit`, `end` | report line; request quit (as the close button); stop |
+| `exec LINE` | runs one console line through the main console directly (`BF2Engine.cpp`), no key presses; reports its output |
+| `phase NAME` | report line `phase NAME` (as `log phase NAME`), and NAME labels the frames from now on in the rend-rewrite frame timing (`BF2_REND_VK_TIMING`) |
+| `camera X Y Z YAW PITCH` | the scripted camera, on from now: `BF2Render::render` (`Game/Main/BF2Render.cpp`) sets it as the render view's matrix after the player's or demo's view, in every renderer flavour. Metres; yaw in degrees from +z towards +x, pitch in degrees, positive up |
+| `fly X Y Z YAW PITCH FRAMES` | moves the scripted camera from its pose to this one over FRAMES pumps, one step a pump, linearly in each value (so the path's frames do not depend on the frame rate) |
+| `camera-fov DEG`, `camera-off` | the scripted camera's field of view in degrees, passed to `IRenderView::setAdjustedFov` as the player's is (vertical at 16:10; without it the view keeps its own); back to the player's view |
 
 Reports go to stderr as `[TEMP] [INPUT-SCRIPT] t=<s> frame=<n> ...`.
 

@@ -13,7 +13,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   Result: a table of draw paths and a list of the load-side call sites that M2.5, M2.6 and M2.9 move,
   each assigned to a task below. The census extends to buffer creation and texture loads if it does
   not see them yet. Tasks after M2.2 are revised if the census finds paths that are not listed here.
-- [ ] **M2.2 Camera path and timing.** A scripted fly-over of Dalian Plant for repeatable runs
+- [x] **M2.2 Camera path and timing.** Done: see the notes below; manual flying was not built (notes). A scripted fly-over of Dalian Plant for repeatable runs
   (screenshots, validation, frame times), driven through the input script or a small debug camera
   hook in the Vulkan build, plus manual flying in single player. GPU timestamps per pass, and CPU
   frame time, logged and summarised per run (worst frame, percentiles).
@@ -108,6 +108,44 @@ new layer and does not work around retail structures where the boundary allows i
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M2.2 done
+
+- Camera: the input script's `camera`, `fly`, `camera-fov` and `camera-off`
+  (`Platform/InputScript`, [docs/macos-c-input-script.md](../../macos-c-input-script.md)), applied
+  in `BF2Render::render` (`Game/Main/BF2Render.cpp`) through `IRenderView::setViewMatrix` after
+  the player's or demo's view. It lives in the engine, in the `[TEMP]` script tool, not as a
+  `BF2_REND_VK` hook in the renderer, because M2.11 needs both flavours on the same path. The
+  matrix drives culling as well as drawing: the render view rebuilds its frustum lazily from it
+  (`getFrustumPtr`, dirtied by `setViewMatrix`), `getRenderViewDup` is the same object, the
+  streaming scan, `QuadPatch`, `SurroundingPatch` and `TerrainDraw` read the same view, and
+  `renderFrame` copies it into the Ra camera constants. `fly` moves one step per script pump, so
+  the views fall in the same frames on every run and flavour. `exec LINE` runs a console line
+  directly (here `renderer.drawHud 0`); the script's `console` command types into the console and
+  fails on Linux (`no key produces U+0072`). `phase NAME` names the frames for timing and census.
+- Path: `tools/rendvk/flyover.txt`, from the spawn screen (no soldier, so no first-person model or
+  random spawn point) with the HUD off: a pass over the plant, out to sea, back towards the plant,
+  an overview, the four map edges looking out, down to the power plant, a still view and a full
+  turn; ten held views with captures, about 5500 frames. D3D9 flavour:
+  [m2/flyover-d3d9.jpg](m2/flyover-d3d9.jpg). Nametag and flag icons still draw with the HUD off
+  (`NameTagRenderer`, M5).
+- Timing: `BF2_REND_VK_TIMING=<file>` (`Gfx/Timing.{h,cpp}`): timestamp queries around each
+  command buffer and each pass (pool per frame slot, read when the slot is reused), CPU interval
+  and the time blocked in the device (slot wait, acquire, present, `finish`), the script's phase as
+  the label (`openbf2InputScriptPhase`). `tools/rendvk/frametimes.py` summarises per phase and run.
+- First run, Vulkan flavour, validation on, RelWithDebInfo, RTX 2060, 1280x800: the game holds
+  itself to 100 fps, so the interval is 10.0 ms at the median, 10.5 at p95 and 10.9 at p99 over
+  the 5540 path frames; GPU time 0.07 to 0.12 ms (only clears and the light target's pass run; the
+  world is skipped). The 15 frames near 95 ms are the captures (PNG readback and encoding in the
+  frame of the capture), not the renderer; a timing run without captures leaves the `capture`
+  lines out. Real numbers start with M2.3; M2.11's frame-time check needs the cap off (`exec game.lockFps 0`; `BF2Engine::lockFPS` starts at 100).
+- Fly-over census (same run, `census.py --log`): the surrounding terrain draws,
+  `Terrain::drawSurrounding` with `Shared_SurroundingTerrain`, one draw a frame in 2245 frames, in
+  the sea, edge and descend phases; never over the plant or at ground level, which is why the M2.1
+  walk saw none. Nothing outside the plan's list was reached (no first-person queues: no soldier).
+- Not built: manual flying. A free camera would need the local player's input routed to it in
+  shared engine code (the demo spectator camera is driven through `PlayerInput` during demo
+  playback only). Left for when a task needs it; the script camera covers the repeatable checks.
 
 ### 2026-11-27 — M2.1 done
 

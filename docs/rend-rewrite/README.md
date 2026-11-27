@@ -125,6 +125,38 @@ BF2_REND_VK_CENSUS=$PWD/census.txt BF2_INPUT_SCRIPT=$PWD/tools/rendvk/menu-walk.
     --purpose census --seconds 200
 ```
 
+### Fly-over and frame timing
+
+`tools/rendvk/flyover.txt` flies a scripted camera over Dalian Plant: from the spawn screen with
+the HUD off, over the plant, out to sea, an overview, the four map edges looking out at the
+surrounding terrain, and a still view and a full turn at ground level, with a capture at each
+held view. The camera is the input script's (`camera`, `fly`, `camera-fov`;
+[docs/macos-c-input-script.md](../macos-c-input-script.md)). It lives in the engine, not the
+renderer: `BF2Render::render` (`Game/Main/BF2Render.cpp`) sets the script's pose through
+`IRenderView::setViewMatrix`, so both flavours fly the same path, and every `fly` step moves once
+per pump, so a run draws the same views in the same frames whatever the frame rate. The render
+view builds its culling frustum, the terrain's camera position and the shader camera constants
+from that matrix. The script's `phase` lines name the frames.
+
+`BF2_REND_VK_TIMING=<file>` makes the graphics layer write one line per presented frame
+(`Gfx/Timing.h`): the interval from the last present, the CPU time (the interval less the time
+blocked in the device: the frame slot's wait, image acquisition and the present), the GPU time of
+the frame's commands and of each pass by name, from timestamp queries, and the script's phase.
+`tools/rendvk/frametimes.py <file>` prints the median, 95th and 99th percentiles and maximum per
+phase and for the run, the frames over 16.7 ms and the worst frames with their passes; `--skip`
+leaves phases such as `loading` out of the run totals. The present mode follows `renderer.vsync`
+(the display mode's vsync flag); with it on, the interval cannot drop below the display's refresh,
+so CPU and GPU times are the measures to read. The game also holds itself to 100 fps unless the
+script runs `exec game.lockFps 0`.
+
+```sh
+BF2_INPUT_SCRIPT=$PWD/tools/rendvk/flyover.txt BF2_REND_VK_TIMING=$PWD/timing.txt \
+    python3 tools/linux/client.py out/build/rend-vk/bin_linux/bf2_client --skip-intros \
+    --singleplayer-map Dalian_plant --content ~/games/openbf2/bf2 \
+    --state <copy of the profile state> --output-root <runs> --purpose flyover --seconds 300
+tools/rendvk/frametimes.py timing.txt --skip loading,loaded
+```
+
 ### Texture bridge
 
 Every texture the stand-in creates in the default or managed pool gets a GPU copy

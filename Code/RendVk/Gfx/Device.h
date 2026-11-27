@@ -59,6 +59,13 @@ public:
     // A different mode rebuilds the swapchain before the next image is acquired.
     void setPresentMode(PresentMode mode);
 
+    // Frame timing: when the environment variable BF2_REND_VK_TIMING names a file, each presented
+    // frame gets a line there with its CPU frame time, the time the CPU was blocked in the device,
+    // and the GPU time of its commands and of each pass by name (Gfx/Timing.h). The label is
+    // written with every frame presented from now on, until it changes; null clears it. Does
+    // nothing while timing is off.
+    void setTimingLabel(const char* label);
+
     // Starts the frame being built, or returns it if it has started: the frame's command list,
     // with nothing recorded yet. Returns null only on a device error, which is logged.
     //

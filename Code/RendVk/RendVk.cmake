@@ -49,6 +49,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
         "${BF2_REND_VK_DIR}/Gfx/Resources.cpp"
         "${BF2_REND_VK_DIR}/Gfx/Transient.cpp"
         "${BF2_REND_VK_DIR}/Gfx/ShaderPack.cpp"
+        "${BF2_REND_VK_DIR}/Gfx/Timing.cpp"
         "${BF2_REND_VK_DIR}/Gfx/Vma.cpp")
     target_compile_features(bf2_rendvk_gfx PRIVATE cxx_std_17)
     # VMA, vendored and pinned (External/vma/README.md). A system include, so its header does not

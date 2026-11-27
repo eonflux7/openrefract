@@ -21,6 +21,7 @@
 namespace rendvk {
 namespace gfx {
 
+class FrameTimer;
 class ShaderPack;
 
 // Logs one "[rend-vk] gfx: ..." line to stderr and flushes it.
@@ -255,6 +256,7 @@ struct Device::Impl
     bool frameOpen = false;  // frames[frameIndex] has been waited for and may be written
     uint64_t presented = 0;
     uint64_t transientPeak = 0;  // most transient bytes one frame used
+    FrameTimer* timer = nullptr;  // BF2_REND_VK_TIMING (Timing.h); null while timing is off
 
     // The frame being recorded (Frame.cpp).
     bool recording = false;              // frames[frameIndex].cmd is open

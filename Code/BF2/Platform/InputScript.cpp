@@ -131,6 +131,8 @@ const int kHoldFrames = 3;                  // ... and over this many pumps (inp
 
 namespace { ScriptQueryFn s_scriptQuery = nullptr; }
 void setScriptQuery(ScriptQueryFn fn) { s_scriptQuery = fn; }
+namespace { ScriptExecFn s_scriptExec = nullptr; }
+void setScriptExec(ScriptExecFn fn) { s_scriptExec = fn; }
 
 InputScript& inputScript()
 {
@@ -315,6 +317,26 @@ bool InputScript::parseLine(const std::string& raw, int number)
     else if (cmd == "wheel") { s.op = OpWheel; args >> s.a; m_steps.push_back(s); }
     else if (cmd == "capture") { s.op = OpCapture; s.text = restArgument(rest); m_steps.push_back(s); }
     else if (cmd == "log") { s.op = OpLog; s.text = restArgument(rest); m_steps.push_back(s); }
+    else if (cmd == "exec") { s.op = OpExec; s.text = restArgument(rest); m_steps.push_back(s); }
+    else if (cmd == "phase") { s.op = OpPhase; s.text = restArgument(rest); m_steps.push_back(s); }
+    else if (cmd == "camera" || cmd == "fly")
+    {
+        // camera X Y Z YAW PITCH: the scripted camera, on from now. fly X Y Z YAW PITCH FRAMES:
+        // from the current scripted pose to this one over FRAMES pumps, linearly in each value.
+        for (float& v : s.pose)
+            args >> v;
+        if (cmd == "fly")
+            args >> s.a;
+        if (!args || (cmd == "fly" && s.a <= 0))
+        {
+            report("line %d: %s needs X Y Z YAW PITCH%s", number, cmd.c_str(), cmd == "fly" ? " FRAMES" : "");
+            return false;
+        }
+        s.op = cmd == "camera" ? OpCamera : OpFly;
+        m_steps.push_back(s);
+    }
+    else if (cmd == "camera-fov") { s.op = OpCameraFov; args >> s.x; m_steps.push_back(s); }
+    else if (cmd == "camera-off") { s.op = OpCameraOff; m_steps.push_back(s); }
     else if (cmd == "quit") { s.op = OpQuit; m_steps.push_back(s); }
     else if (cmd == "end") { s.op = OpEnd; m_steps.push_back(s); }
     else
@@ -403,6 +425,24 @@ bool InputScript::logContains(const std::string& needle)
 void InputScript::requestCapture(const std::string& label)
 {
     m_captures.push_back(label.empty() ? std::string("capture") : label);
+}
+
+bool InputScript::camera(float transform[16], float& fovRadians) const
+{
+    if (!m_active || !m_cameraOn)
+        return false;
+    // Left-handed, y up: yaw turns from +z towards +x, positive pitch looks up.
+    const float yaw = m_camera[3] * 3.14159265f / 180.0f;
+    const float pitch = m_camera[4] * 3.14159265f / 180.0f;
+    const float sy = std::sin(yaw), cy = std::cos(yaw), sp = std::sin(pitch), cp = std::cos(pitch);
+    const float rows[16] = {
+        cy,       0.0f, -sy,      0.0f,   // right
+        -sp * sy, cp,   -sp * cy, 0.0f,   // up
+        cp * sy,  sp,   cp * cy,  0.0f,   // forward
+        m_camera[0], m_camera[1], m_camera[2], 1.0f};
+    std::memcpy(transform, rows, sizeof(rows));
+    fovRadians = m_cameraFov;
+    return true;
 }
 
 bool InputScript::takeCaptureRequest(std::string& label)
@@ -551,6 +591,58 @@ void InputScript::tick(IInputScriptSink& sink)
         case OpLog:
             report("line %d: %s", s.line, s.text.c_str());
             break;
+        case OpExec:
+        {
+            std::string out;
+            if (s_scriptExec && s_scriptExec(s.text.c_str(), out))
+                report("line %d: exec %s -> %s", s.line, s.text.c_str(), out.empty() ? "(no output)" : out.c_str());
+            else
+                report("line %d: exec %s: no console; step skipped", s.line, s.text.c_str());
+            break;
+        }
+        case OpPhase:
+            // Reported as `log phase NAME` is, so tools/rendvk/census.py --log splits on either.
+            m_phase = s.text;
+            report("line %d: phase %s", s.line, s.text.c_str());
+            break;
+        case OpCamera:
+            std::memcpy(m_camera, s.pose, sizeof(m_camera));
+            m_cameraOn = true;
+            report("line %d: camera %.1f %.1f %.1f yaw %.1f pitch %.1f", s.line, m_camera[0], m_camera[1],
+                   m_camera[2], m_camera[3], m_camera[4]);
+            break;
+        case OpFly:
+        {
+            if (!m_cameraOn)
+            {
+                report("line %d: fly without a camera; step skipped", s.line);
+                break;
+            }
+            if (!m_waiting)
+            {
+                m_waiting = true;
+                m_waitFrame = m_frame;
+                std::memcpy(m_flyFrom, m_camera, sizeof(m_flyFrom));
+            }
+            // One step a pump, the last one landing on the target: the path's frames do not depend
+            // on the frame rate.
+            const unsigned long done = m_frame - m_waitFrame + 1;
+            const float k = done >= static_cast<unsigned long>(s.a) ? 1.0f : static_cast<float>(done) / s.a;
+            for (int i = 0; i < 5; ++i)
+                m_camera[i] = m_flyFrom[i] + (s.pose[i] - m_flyFrom[i]) * k;
+            if (k < 1.0f)
+                return;
+            m_waiting = false;
+            break;
+        }
+        case OpCameraFov:
+            m_cameraFov = s.x > 0 ? s.x * 3.14159265f / 180.0f : -1.0f;
+            report("line %d: camera-fov %.1f", s.line, s.x);
+            break;
+        case OpCameraOff:
+            m_cameraOn = false;
+            report("line %d: camera-off", s.line);
+            break;
         case OpQuit:
             report("line %d: quit", s.line);
             ++m_pc;
@@ -665,6 +757,19 @@ extern "C" bool openbf2InputScriptTakeCapture(char* label, unsigned long size)
             if (!std::isalnum(static_cast<unsigned char>(*c)) && *c != '-' && *c != '_')
                 *c = '_';
     }
+    return true;
+}
+
+extern "C" bool openbf2InputScriptPhase(char* label, unsigned long size)
+{
+    const dice::hfe::inputscript::InputScript& script = dice::hfe::inputscript::inputScript();
+    if (!script.active() || script.phase().empty() || !label || !size)
+        return false;
+    std::strncpy(label, script.phase().c_str(), size - 1);
+    label[size - 1] = 0;
+    for (char* c = label; *c; ++c)
+        if (!std::isalnum(static_cast<unsigned char>(*c)) && *c != '-' && *c != '_')
+            *c = '_';
     return true;
 }
 

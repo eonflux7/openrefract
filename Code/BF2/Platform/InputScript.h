@@ -50,6 +50,11 @@ protected:
 typedef bool (*ScriptQueryFn)(const char* target, float viewPos[3], float viewFwd[3], float targetPos[3]);
 void setScriptQuery(ScriptQueryFn fn);
 
+// [TEMP] The game side of exec (BF2Engine.cpp): runs one console line through the main console, as
+// a .con file line would run, and fills `out` with its output. False when there is no console.
+typedef bool (*ScriptExecFn)(const char* line, std::string& out);
+void setScriptExec(ScriptExecFn fn);
+
 class InputScript
 {
 public:
@@ -65,12 +70,22 @@ public:
     // Queues a capture for the renderer. A request is not proof that an image has been saved.
     void requestCapture(const std::string& label);
 
+    // The scripted camera (camera / fly / camera-off), read by BF2Render::render, which then uses
+    // it in place of the player's view. Fills `transform` with the camera's transformation as
+    // ICameraObject::getTransformation returns it (rows right, up, forward, position) and
+    // `fovRadians` with the camera-fov value, negative when the script set none. Returns false
+    // while no scripted camera is on.
+    bool camera(float transform[16], float& fovRadians) const;
+    // The name of the last `phase` step; empty before the first.
+    const std::string& phase() const { return m_phase; }
+
 private:
     enum Op
     {
         OpWaitFrames, OpWaitMs, OpWaitLog, OpKeyDown, OpKeyUp, OpText, OpMoveTo, OpMoveBy,
         OpButtonDown, OpButtonUp, OpWheel, OpCapture, OpLog, OpQuit, OpTimeout, OpEnd,
-        OpAim, OpFace, OpWalkTo, OpWaitLogElse, OpLabel
+        OpAim, OpFace, OpWalkTo, OpWaitLogElse, OpLabel,
+        OpPhase, OpCamera, OpFly, OpCameraFov, OpCameraOff, OpExec
     };
     struct Step
     {
@@ -81,6 +96,7 @@ private:
         std::string text;
         std::string label;          // wait-log-else: the label to jump to on timeout
         std::u16string chars;
+        float pose[5];              // camera, fly: x, y, z, yaw and pitch (degrees)
     };
 
     bool parse(const std::string& path);
@@ -121,6 +137,13 @@ private:
     bool m_haveLast = false;
     bool m_walkKeyDown = false;
     unsigned long m_steerFrame = 0;
+    // The scripted camera: x, y, z, yaw (degrees, 0 looks along +z, 90 along +x) and pitch
+    // (degrees, positive looks up); fly interpolates from m_flyFrom.
+    bool m_cameraOn = false;
+    float m_camera[5] = {};
+    float m_flyFrom[5] = {};
+    float m_cameraFov = -1.0f;           // radians; negative leaves the render view's own
+    std::string m_phase;
 };
 
 InputScript& inputScript();
@@ -147,5 +170,9 @@ unsigned short w();              // walk-to's forward key
 // Polled by MetalBridge's present capture (BF2_PRESENT_PNG); a weak default there answers false
 // in images without the script.
 extern "C" bool openbf2InputScriptTakeCapture(char* label, unsigned long size);
+
+// The current phase (the last `phase` step) as a file-name-safe label, for frame timing
+// (rend-rewrite, BF2_REND_VK_TIMING). False while no script runs or before its first phase.
+extern "C" bool openbf2InputScriptPhase(char* label, unsigned long size);
 
 #endif // PLATFORM_INPUTSCRIPT_H

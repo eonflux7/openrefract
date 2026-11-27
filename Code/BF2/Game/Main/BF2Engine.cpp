@@ -563,6 +563,15 @@ bool scriptQuery(const char* target, float viewPos[3], float viewFwd[3], float t
     return found;
 }
 const bool s_scriptQueryRegistered = (inputscript::setScriptQuery(&scriptQuery), true);
+// The input script's exec: one console line, run directly (no console key presses).
+bool scriptExec(const char* line, std::string& out)
+{
+    if (!io::mainConsole)
+        return false;
+    io::mainConsole->executeLine(line, out, false, false, false, false, false);
+    return true;
+}
+const bool s_scriptExecRegistered = (inputscript::setScriptExec(&scriptExec), true);
 #endif
 bool s_menuMusicHold        = true;    // byte_96E340: activateMenu skips the menu-music start once
 bool s_cursorShown          = true;    // byte_96E3A3: mainLoop hides the cursor once, when a movie starts

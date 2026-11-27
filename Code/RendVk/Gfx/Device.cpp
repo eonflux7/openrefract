@@ -1,5 +1,6 @@
 // rend-rewrite: see Device.h. Buffers, textures and uploads are in Resources.cpp.
 #include "DeviceImpl.h"
+#include "Timing.h"
 
 #include "ShaderPack.h"
 
@@ -696,6 +697,14 @@ void Device::Impl::destroy()
     if (device)
     {
         vkDeviceWaitIdle(device);
+        if (timer)
+        {
+            for (uint32_t i = 0; i < kFramesInFlight; ++i)
+                timer->collect(device, (frameIndex + i) % kFramesInFlight);
+            timer->destroy(device);
+            delete timer;
+            timer = nullptr;
+        }
         destroySwapchain(VK_NULL_HANDLE);
         destroyPipelines();
         for (Frame& f : frames)
@@ -774,6 +783,9 @@ std::unique_ptr<Device> Device::create(const DeviceDesc& desc)
     if (!device->impl_->createCheckResources(*device) || !device->impl_->checkPasses(*device) ||
         !device->impl_->checkSwizzles(*device))
         return nullptr;  // the destructor logs and cleans up
+    // After the checks, so their frames are not timed.
+    Impl& d = *device->impl_;
+    d.timer = FrameTimer::create(d.device, d.gpu, d.queueFamily, kFramesInFlight);
     return device;
 }
 
@@ -800,6 +812,12 @@ Device::~Device()
          static_cast<unsigned long long>(impl_->presented), transientBlocks,
          static_cast<unsigned long long>(impl_->transientPeak), g_validationErrors.load(),
          g_validationWarnings.load());
+}
+
+void Device::setTimingLabel(const char* label)
+{
+    if (impl_->timer)
+        impl_->timer->setLabel(label);
 }
 
 void Device::setPresentMode(PresentMode mode)

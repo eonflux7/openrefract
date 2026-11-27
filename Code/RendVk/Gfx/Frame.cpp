@@ -6,6 +6,7 @@
 // per texture (TextureRecord::layout) and changed with conservative barriers at pass and copy
 // boundaries.
 #include "DeviceImpl.h"
+#include "Timing.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -114,8 +115,12 @@ bool Device::Impl::acquire()
         return false;
     }
     uint32_t index = 0;
-    const VkResult r = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, frames[frameIndex].acquired,
-                                             VK_NULL_HANDLE, &index);
+    VkResult r;
+    {
+        TimerWait wait(timer);
+        r = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, frames[frameIndex].acquired, VK_NULL_HANDLE,
+                                  &index);
+    }
     if (r == VK_ERROR_OUT_OF_DATE_KHR)
     {
         rebuild = true;
@@ -144,6 +149,8 @@ CommandList* Device::beginFrame()
     if (!check(vkBeginCommandBuffer(f.cmd, &begin), "vkBeginCommandBuffer"))
         return nullptr;
     d.bindTable(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS);
+    if (d.timer)
+        d.timer->beginCommands(f.cmd, d.frameIndex, true);
     d.recording = true;
     d.image = UINT32_MAX;
     d.acquireTried = false;
@@ -160,6 +167,8 @@ void Device::Impl::endPass()
     if (!pass.skipped)
     {
         vkCmdEndRendering(f.cmd);
+        if (timer)
+            timer->endPass(f.cmd, frameIndex);
         // Sampled targets go back to the shader-read layout, so any later draw can sample them.
         for (uint32_t i = 0; i < pass.colourCount; ++i)
             if (!pass.colourIsSwapchain[i])
@@ -176,6 +185,8 @@ void Device::Impl::endPass()
 uint64_t Device::Impl::submitFrame(bool present)
 {
     Frame& f = frames[frameIndex];
+    if (timer)
+        timer->endCommands(f.cmd, frameIndex);
     if (!check(vkEndCommandBuffer(f.cmd), "vkEndCommandBuffer"))
         return 0;
     // Uploads recorded since the last submission go first, so this one sees them.
@@ -251,6 +262,7 @@ bool Device::present()
     if (show)
         d.swapchainTransition(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     d.recording = false;
+    const uint32_t slot = d.frameIndex;
     const uint64_t serial = d.submitFrame(show);
     if (!serial)
         return false;
@@ -259,7 +271,11 @@ bool Device::present()
     d.collect();
 
     if (!show)
+    {
+        if (d.timer)
+            d.timer->presented(slot);
         return true;
+    }
     const uint32_t image = d.image;
     d.image = UINT32_MAX;
     VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
@@ -268,7 +284,13 @@ bool Device::present()
     present.swapchainCount = 1;
     present.pSwapchains = &d.swapchain;
     present.pImageIndices = &image;
-    const VkResult r = vkQueuePresentKHR(d.queue, &present);
+    VkResult r;
+    {
+        TimerWait wait(d.timer);
+        r = vkQueuePresentKHR(d.queue, &present);
+    }
+    if (d.timer)
+        d.timer->presented(slot);
     if (r == VK_ERROR_OUT_OF_DATE_KHR)
     {
         d.rebuild = true;
@@ -292,8 +314,13 @@ bool Device::finish()
     }
     d.endPass();
     const uint64_t serial = d.submitFrame(false);
-    if (!serial || !d.waitFor(serial))
+    if (!serial)
         return false;
+    {
+        TimerWait wait(d.timer);
+        if (!d.waitFor(serial))
+            return false;
+    }
     d.collect();
     // Recording goes on in the same slot: its command buffer is done, so it can be reset.
     Impl::Frame& f = d.frames[d.frameIndex];
@@ -306,6 +333,8 @@ bool Device::finish()
         return false;
     }
     d.bindTable(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS);
+    if (d.timer)
+        d.timer->beginCommands(f.cmd, d.frameIndex, false);
     return true;
 }
 
@@ -456,6 +485,8 @@ bool CommandList::beginPass(const PassDesc& desc)
     rendering.pColorAttachments = colourInfo;
     rendering.pDepthAttachment = depth ? &depthInfo : nullptr;
     rendering.pStencilAttachment = stencil ? &stencilInfo : nullptr;
+    if (d.timer)
+        d.timer->beginPass(cmd, d.frameIndex, name);
     vkCmdBeginRendering(cmd, &rendering);
 
     d.pass.open = true;

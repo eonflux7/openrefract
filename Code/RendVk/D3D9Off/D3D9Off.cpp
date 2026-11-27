@@ -30,6 +30,8 @@ IDirect3DBaseTexture9* Real_IDirect3DBaseTexture9(sub::IDirect3DBaseTexture9* p)
 
 // The renderer image's 2D helper makes its pipelines here, once the device exists (Draw2D.cpp).
 extern "C" __attribute__((weak)) void rendvk_prepare_pipelines();
+// The input script's phase (Platform/InputScript.h), in the client binary only.
+extern "C" __attribute__((weak)) bool openbf2InputScriptPhase(char* label, unsigned long size);
 
 namespace rendvk {
 namespace d3d9off {
@@ -1407,6 +1409,10 @@ public:
         flushAll();
         if (checkUploads_)
             verifyUploads();
+        // Frame timing (BF2_REND_VK_TIMING) labels each frame with the input script's phase.
+        char phase[128];
+        gfx_->setTimingLabel(openbf2InputScriptPhase && openbf2InputScriptPhase(phase, sizeof(phase)) ? phase
+                                                                                                       : nullptr);
         return gfx_->present() ? D3D_OK : D3DERR_DEVICELOST;
     }
     // BeginScene starts the Vulkan frame; EndScene ends its open pass. The frame itself ends at

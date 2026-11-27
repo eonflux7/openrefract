@@ -1,0 +1,81 @@
+# rend-rewrite fly-over (M2.2): Dalian Plant single player from the loaded-map screen, a scripted
+# camera over the plant, out to sea, an overview, the four map edges looking out at the surrounding
+# terrain, then a still view and a full turn at ground level. 1280x800 window. Run with
+# --skip-intros and --singleplayer-map Dalian_plant (without --skip-intros the map does not load).
+# Format: docs/macos-c-input-script.md (camera, fly, camera-fov, phase).
+#
+# The camera flies from the spawn screen (no soldier: no first-person model, no random spawn
+# point) with renderer.drawHud 0, so captures show the world only. Every fly step moves once per
+# pump, so a run draws the same views in the same frames on both renderer flavours, whatever the
+# frame rate. Each view is held for 30 pumps before its capture. Phases name the frames in the
+# frame timing file (BF2_REND_VK_TIMING; tools/rendvk/frametimes.py) and in the census
+# (tools/rendvk/census.py --log).
+#
+# Positions are metres: the primary terrain is 2048 m square around the origin (x east, z north,
+# y up; the plant stands at about y 153, mountains reach 416 m in the west, the sea is east), and
+# the surrounding terrain goes on to 3072 m. Yaw 0 looks along +z, 90 along +x; positive pitch
+# looks up. The far plane is the level's view distance.
+timeout 300
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME (Escape sometimes goes to the main menu instead).
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+exec renderer.drawHud 0
+camera-fov 60
+camera -300 230 -150 90 -15
+wait-frames 30
+capture plant-west
+
+phase pass
+fly 150 230 -150 90 -15 600
+phase sea
+fly 420 160 -150 90 0 300
+wait-frames 30
+capture sea-east
+phase turn-back
+fly 420 160 -150 270 -5 240
+wait-frames 30
+capture plant-from-sea
+
+phase climb
+fly 300 450 200 230 -40 480
+wait-frames 30
+capture overview
+
+# The map edges, looking out at the surrounding terrain.
+phase edge-east
+fly 950 300 0 90 -5 480
+wait-frames 30
+capture edge-east
+phase edge-north
+fly 0 450 950 0 -5 600
+wait-frames 30
+capture edge-north
+phase edge-west
+fly -950 420 0 -90 -12 600
+wait-frames 30
+capture edge-west
+phase edge-south
+fly 0 450 -950 -180 -5 600
+wait-frames 30
+capture edge-south
+
+# Down to the power plant's spawn area at eye height.
+phase descend
+fly -100 158 -270 -360 0 600
+phase ground-still
+wait-frames 300
+capture ground
+phase ground-turn
+fly -100 158 -270 0 0 480
+wait-frames 30
+capture ground-turned
+
+phase done
+wait-ms 1000
+quit
+end

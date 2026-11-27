@@ -35,6 +35,7 @@
 #include "../Objects/IPlayer.h"                  // getCamera (+0x17C) and getFov (+0x8C)
 #include "../../Physics/LatencyCompensation.h"   // the two frame-telemetry words render publishes
 #include "../../Physics/CollisionManager.h"
+#include "../../Platform/InputScript.h"           // [TEMP] the script camera (BF2_INPUT_SCRIPT)
 
 #include <algorithm>                              // std::find - listScreenModes' discarded search
 #include <cassert>
@@ -342,6 +343,20 @@ bool BF2Render::render(double frameTime, DemoRecorder* recorder)
             m_renderer->getRenderView()->setViewMatrix(transform.m);// +0x60
         }
     }
+#if defined(_WIN32) || defined(__APPLE__) || defined(BF2_LINUX_CLIENT)
+    // [TEMP] [CHOSEN, not recovered] [RETIRE-WHEN: client-test-automation-replaced] The input
+    // script's camera (camera / fly) replaces the view chosen above, in every renderer flavour.
+    {
+        float scripted[16];
+        float fov = -1.0f;
+        if (inputscript::inputScript().camera(scripted, fov))
+        {
+            if (fov > 0.0f)
+                m_renderer->getRenderView()->setAdjustedFov(fov);
+            m_renderer->getRenderView()->setViewMatrix(scripted);
+        }
+    }
+#endif
 
     // : the far plane, reached on every path - including the two that set no view at all.
     const int         viewDistanceDefault = 500;                    // 0x1F4
