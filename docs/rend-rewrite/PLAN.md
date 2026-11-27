@@ -25,13 +25,15 @@ shows, and the intro videos play or are skipped cleanly.
 
 Tasks: [progress/m1-menu.md](progress/m1-menu.md)
 
-## M2: A map renders (planned)
+## M2: A map renders (active)
 
 Goal: fly over Dalian Plant.
 
 Done when: a map loads and draws with the camera from `IRenderView`: terrain, static meshes, sky
 and lightmaps. Rough but correct, at a usable frame rate. Unported geometry types stop visibly or
 draw placeholders.
+
+Tasks: [progress/m2-map.md](progress/m2-map.md)
 
 ## M3: World complete (planned)
 

@@ -229,3 +229,12 @@ Newest last. A decision that replaces an earlier one says so.
   decision, M1).
 - 2026-11-27: The swapchain stays UNORM and the menu is drawn in gamma space, as authored. A linear
   HDR target under it comes with the 3D scene (M2 or M4) (owner decision, M1).
+- 2026-11-27: Static meshes go through our own queue and material system; `RenderQueue` and
+  `RaShader` are not used for them in the Vulkan build (owner decision, M2).
+- 2026-11-27: Geometry loads straight into pooled GPU buffers read through the bindless table;
+  there is no buffer bridge, and the D3D9 stand-in leaves the geometry path (owner decision, M2).
+- 2026-11-27: `TextureManager`'s loading is replaced for map content: map textures load straight
+  into `gfx::Texture`. The texture bridge stays for Swiff, fonts and video. Settles the open
+  question of the M1 texture-bridge decision (owner decision, M2).
+- 2026-11-27: The 3D scene draws into a linear RGBA16F target with D32F reverse-Z depth and is
+  tonemapped into the UNORM swapchain; the UI draws over it in gamma space (owner decision, M2).
