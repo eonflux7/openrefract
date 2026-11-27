@@ -54,7 +54,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   bundled, skinned); the task decides whether bundled and skinned index buffers move now (their
   draws are skipped until M3) or keep D3D9 buffers. The sky dome's geometry is a
   `StaticMeshTemplate`, so M2.10 draws from these pools.
-- [ ] **M2.7 Material system and queue.** Our own queue and material system (decision 1): the
+- [x] **M2.7 Material system and queue.** Done: see the notes below; the tree arms were not reached on Dalian Plant (notes). Our own queue and material system (decision 1): the
   technique names mesh files carry map to feature sets, material records live in a bindless
   buffer, the queue sorts by key and draws. `StaticMesh::drawVanilla` keeps its LOD, light
   gathering and culling and fills our queue instead of `RenderQueueEntry`. `RenderQueue` and
@@ -124,6 +124,64 @@ new layer and does not work around retail structures where the boundary allows i
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M2.7 done
+
+- Move: `StaticMesh::draw` and `drawVanilla` are now `Geom/StaticMeshDraw.inc`, included in place in
+  `StaticMesh.cpp`. D3D9 flavour objects (`StaticMesh`, `StaticMeshTemplate` in `bf2_renddx9_static`
+  and `bf2_client_objects`) compared before and after the whole change, with code and relocations,
+  symbols, `.rodata`, `.data`, `.bss` and every non-debug section size: identical. The D3D9
+  flavour builds.
+- Vulkan draw half (`Code/RendVk/Mesh/StaticMeshDraw.inc`): the D3D9 file with the gate testing
+  `m_gpuGeometry.indices` in place of `m_vertexStream` and step 7's arms replaced; the walk's CPU
+  work is unchanged. The ordinary arm computes the technique key exactly as retail does before its
+  `staticMeshFindShaderBits` (quality mask and `materialShaderBits`, or the leaf `0xF0`, trunk `0xF9`
+  and `0xFA` keys) and queues the material (`Mesh/StaticMeshQueue.cpp`). The water and road arms
+  (M3), the point-light pass (M4) and the expansion pack's dispatcher arm are logged once. The
+  lighting values the retail arms write into each entry (sun, tree and sky colours, lightmap,
+  wind for leaves) are left to M2.8; nothing reads them in this build.
+- Queue (`Code/RendVk/Queue/`): a draw names its geometry (`mesh::Geometry`), a material record
+  index and its transform source (a pointer to the world matrix, copied when added), plus index
+  range, base vertex, list or strip, opacity and camera distance. Material, geometry and transform
+  records are shared by draws that name the same one and are rebuilt every frame from the walk;
+  the records and the bucket's draw records go into one transient allocation, read by
+  `Shaders/mesh.slang` through the bindless table with the offsets in push constants. Opaque draws
+  are sorted by pipeline, material, geometry; transparent ones back to front. Eight pipelines
+  (opaque or blended, culled or two-sided, list or strip), made with the scene's. The geometry
+  record now carries the decode scales (`positionScale`, `texcoordScale`, set by the Vulkan
+  `buildVertexBuffers`); the shader finds attributes by usage and set, so it is the same for every
+  mesh type.
+- Materials: feature bits from the key, as `RaShaderSTM` draws them: base, detail (also for
+  parallax detail), dirt, crack only with a per-pixel feature, alpha test for alpha modes 1 and 2 at
+  127, alpha from the textures unless a detail map is drawn without the alpha-test permutation.
+  Textures through `texture::of` from the `ShaderMaterial`'s slots 1 to 4; uv sets 0 and
+  `m_streamIndexA/B/C + 1`. Layers are multiplied in gamma space as authored, then converted to
+  linear. Normal, crack-normal and specular maps are not read (M4).
+- Load: static-mesh templates keep their technique bits and build no `RaShader`
+  (`StaticMeshTemplate.cpp`: the permutation builder skips `getShader` for the static technique map,
+  `staticMeshRegisterTechnique` for the fixed ones). The builder is shared with bundled and skinned
+  meshes (`meshBuildTechniqueMasks`), which keep their shaders until M3; the first run nulled theirs
+  too and crashed in `BundledMesh::draw`, hence the test of the map. No other caller requests an STM
+  permutation or the leaf and trunk techniques by name; `Default` is still built for bundled
+  meshes.
+- Runs (RelWithDebInfo, validation on, copied profile state, warm effect cache): the fly-over, 6716
+  frames, exit 0, no validation messages, twice (once with the census: no `RaShader` draw reaches
+  the stand-in); the M2.1 ground walk (`map-census.txt`), 5292 frames, exit 0, no validation
+  messages. Static meshes draw with their layers, cull correctly and alpha test (railings, crane
+  cables): [m2/static-meshes.jpg](m2/static-meshes.jpg) (plant, ground, overview, inside the
+  construction site). Unlit and without terrain or sky, as planned.
+- CPU cost of the walk (`cpu:` items, game capped at 100 fps): fly-over, `static mesh walk` (the
+  static meshes' `draw` calls) p50 0.07 ms, p99 0.14, max 0.26; the whole `ObjectDrawer` call p50
+  0.01, p99 0.92, max 1.62. Ground walk with a soldier: static mesh walk p50 0.11, p99 0.21, max
+  0.77; `ObjectDrawer` p50 1.75, p95 4.35, p99 6.29, max 15.9 (culling and the bundled and skinned
+  walks, which still fill Ra queues). GPU scene pass 0.03 to 0.14 ms. The static walk is not near
+  the 16.7 ms budget; the `ObjectDrawer` maximum is worth watching in M2.11.
+- Not reached: no vegetation instance entered the static-mesh draw on either walk (checked with
+  temporary logging, removed), although the tree templates load; so the leaf and trunk arms ran on
+  no data. M2.1's table lists `RaShaderTrunkSTMDetail` draws in the world queue, which only this
+  draw selects; where they came from is open (the census's effect naming, or instances drawn under
+  a renderer setting this run did not have). Also not reached: the transparent bucket with data
+  (nothing faded out on these paths), triangle strips, a map unload with queued records.
 
 ### 2026-11-27 — Decision: the per-frame CPU walk and a GPU scene
 

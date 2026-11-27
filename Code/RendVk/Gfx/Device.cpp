@@ -825,6 +825,12 @@ void Device::setTimingLabel(const char* label)
         impl_->timer->setLabel(label);
 }
 
+void Device::addCpuTime(const char* name, double ms)
+{
+    if (impl_->timer)
+        impl_->timer->addCpu(name, ms);
+}
+
 void Device::setPresentMode(PresentMode mode)
 {
     if (impl_->presentMode == mode)

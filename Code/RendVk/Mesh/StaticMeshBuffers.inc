@@ -200,6 +200,10 @@ void StaticMeshTemplate::buildVertexBuffers()
                     compress ? packedNormal : gfx::VertexElement::float3,
                     static_cast<uint8_t>(t * (compress ? 4u : 12u)));
     gpu.vertexCount = m_vertexCount;
+    gpu.positionScale[0] = m_decompressScale.x;
+    gpu.positionScale[1] = m_decompressScale.y;
+    gpu.positionScale[2] = m_decompressScale.z;
+    gpu.texcoordScale = m_uvDecompress;
 
     // the streams' memory in place of the locks
     std::vector<char> staging(static_cast<size_t>(vertexBytes));

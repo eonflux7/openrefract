@@ -94,6 +94,7 @@
 #include "../AI/AIDLL/AI/Main/BF2AI.h"    // ai::IAI - the "AI" singleton's isInitialized
 #if defined(BF2_REND_VK)
 #include "../../RendVk/Scene/Scene.h"     // rend-rewrite: the scene frame (RendVk/Scene/BF2RenderWorld.inc)
+#include "../../RendVk/Queue/Queue.h"     // rend-rewrite: the world's draw queue (M2.7)
 #endif
 
 #include <cstdlib>

@@ -63,7 +63,7 @@ FrameTimer* FrameTimer::create(VkDevice device, VkPhysicalDevice gpu, uint32_t q
     }
     std::fprintf(file,
                  "# rend-vk frame timing 1: %s, timestamp period %.3f ns\n"
-                 "# frame\tlabel\tinterval_ms\tcpu_ms\twait_ms\tgpu_ms\tcomplete\tpass=ms/count...\n",
+                 "# frame\tlabel\tinterval_ms\tcpu_ms\twait_ms\tgpu_ms\tcomplete\tpass=ms/count...\tcpu:part=ms/count...\n",
                  props.deviceName, props.limits.timestampPeriod);
     std::fflush(file);
     logf("timing: writing frame times to %s", path);
@@ -145,6 +145,18 @@ void FrameTimer::waitEnd()
         waitMs_ += std::chrono::duration<double, std::milli>(Clock::now() - waitStart_).count();
 }
 
+void FrameTimer::addCpu(const char* name, double ms)
+{
+    for (auto& c : cpu_)
+        if (c.first == name)
+        {
+            c.second.first += ms;
+            ++c.second.second;
+            return;
+        }
+    cpu_.emplace_back(name, std::make_pair(ms, 1u));
+}
+
 void FrameTimer::presented(uint32_t slot)
 {
     const Clock::time_point now = Clock::now();
@@ -153,6 +165,8 @@ void FrameTimer::presented(uint32_t slot)
     s.intervalMs = haveLastPresent_ ? std::chrono::duration<double, std::milli>(now - lastPresent_).count() : 0.0;
     s.waitMs = waitMs_;
     s.label = label_;
+    s.cpu.swap(cpu_);
+    cpu_.clear();
     s.pending = true;
     lastPresent_ = now;
     haveLastPresent_ = true;
@@ -225,6 +239,8 @@ void FrameTimer::collect(VkDevice device, uint32_t slot)
         const auto& p = passes[name];
         std::fprintf(file_, "\t%s=%.3f/%u", name.c_str(), p.first, p.second);
     }
+    for (const auto& c : s.cpu)
+        std::fprintf(file_, "\tcpu:%s=%.3f/%u", c.first.c_str(), c.second.first, c.second.second);
     std::fputc('\n', file_);
     // Every line: a run ended by the window's close button never destroys the device.
     std::fflush(file_);

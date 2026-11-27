@@ -3,10 +3,11 @@
 
 Each line of the file is one presented frame: its number, label (the input script's phase),
 interval (present to present, ms), CPU time (the interval less the time blocked in the device),
-time blocked, GPU time of the frame's commands, whether every pass was timed, and the GPU time of
-each pass by name. This prints, for the whole run and for each label, the frame count and the
-median, 95th and 99th percentiles and maximum of each time, the frames over the budget, and the
-worst frames with their passes, then the passes' GPU times.
+time blocked, GPU time of the frame's commands, whether every pass was timed, the GPU time of
+each pass by name, and the CPU time of parts the renderer times ("cpu:<name>", such as the queue
+fill). This prints, for the whole run and for each label, the frame count and the median, 95th and
+99th percentiles and maximum of each time, the frames over the budget, and the worst frames with
+their passes, then the passes' GPU times and the CPU parts.
 
     tools/rendvk/frametimes.py timing.txt [--budget 16.7] [--skip loading,loaded] [--worst 5]
 """
@@ -25,13 +26,17 @@ def parse(path):
             cols = line.rstrip("\n").split("\t")
             if len(cols) < 7:
                 continue
-            passes = {}
+            passes, parts = {}, {}
             for item in cols[7:]:
                 name, _, value = item.rpartition("=")
                 ms, _, count = value.partition("/")
-                passes[name] = (float(ms), int(count or 1))
+                if name.startswith("cpu:"):
+                    parts[name[4:]] = (float(ms), int(count or 1))
+                else:
+                    passes[name] = (float(ms), int(count or 1))
             frames.append(dict(frame=int(cols[0]), label=cols[1], interval=float(cols[2]), cpu=float(cols[3]),
-                               wait=float(cols[4]), gpu=float(cols[5]), complete=cols[6] == "1", passes=passes))
+                               wait=float(cols[4]), gpu=float(cols[5]), complete=cols[6] == "1", passes=passes,
+                               parts=parts))
     return frames
 
 
@@ -110,6 +115,28 @@ def main():
         for n in names:
             v = [f["passes"][n][0] for f in run if n in f["passes"]]
             print("  %-24s %6d  %s" % (n, len(v), stats(v)))
+
+    parts = []
+    for f in run:
+        for n in f["parts"]:
+            if n not in parts:
+                parts.append(n)
+    if parts:
+        print()
+        print("CPU parts in the run totals (ms per frame, calls; frames without the part not counted)")
+        print("  %-24s %6s  %-31s  %s" % ("", "frames", "p50 p95 p99 max", "calls p50 max"))
+        for n in parts:
+            v = [f["parts"][n][0] for f in run if n in f["parts"]]
+            c = [f["parts"][n][1] for f in run if n in f["parts"]]
+            print("  %-24s %6d  %-31s  %d %d" % (n, len(v), stats(v), pct(c, 50), max(c)))
+        for label in order:
+            fs = [f for f in by_label[label] if f["parts"]]
+            if not fs:
+                continue
+            print("  %-16s %s" % (label, ", ".join("%s p50 %.2f max %.2f" % (
+                n, pct([f["parts"][n][0] for f in fs if n in f["parts"]], 50),
+                max(f["parts"][n][0] for f in fs if n in f["parts"])) for n in parts
+                if any(n in f["parts"] for f in fs))))
 
 
 if __name__ == "__main__":

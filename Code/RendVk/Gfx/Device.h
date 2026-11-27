@@ -67,6 +67,10 @@ public:
     // nothing while timing is off.
     void setTimingLabel(const char* label);
 
+    // Adds `ms` of CPU time under `name` to the frame being built; the timing file's line for the
+    // frame lists each name as "cpu:<name>=<ms>/<calls>" (M2.7). Does nothing while timing is off.
+    void addCpuTime(const char* name, double ms);
+
     // Starts the frame being built, or returns it if it has started: the frame's command list,
     // with nothing recorded yet. Returns null only on a device error, which is logged.
     //

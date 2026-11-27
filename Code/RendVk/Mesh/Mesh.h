@@ -77,6 +77,10 @@ struct Geometry
     Stream streams[kMaxStreams];
     uint32_t vertexCount = 0;
     uint32_t indexCount = 0;
+    // What a shader multiplies decoded positions (x, y, z) and texture coordinates by: a static
+    // template's decompress scale and uv scale (M2.7), 1 for uncompressed data.
+    float positionScale[3] = {1.0f, 1.0f, 1.0f};
+    float texcoordScale = 1.0f;
 };
 
 // The static mesh's stream slots (Geometry).

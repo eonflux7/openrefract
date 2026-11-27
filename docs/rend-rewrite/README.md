@@ -141,9 +141,11 @@ from that matrix. The script's `phase` lines name the frames.
 `BF2_REND_VK_TIMING=<file>` makes the graphics layer write one line per presented frame
 (`Gfx/Timing.h`): the interval from the last present, the CPU time (the interval less the time
 blocked in the device: the frame slot's wait, image acquisition and the present), the GPU time of
-the frame's commands and of each pass by name, from timestamp queries, and the script's phase.
-`tools/rendvk/frametimes.py <file>` prints the median, 95th and 99th percentiles and maximum per
-phase and for the run, the frames over 16.7 ms and the worst frames with their passes; `--skip`
+the frame's commands and of each pass by name, from timestamp queries, the script's phase, and
+the CPU time of parts the renderer times itself (`Device::addCpuTime`, written as `cpu:<name>`;
+the queue fill since M2.7). `tools/rendvk/frametimes.py <file>` prints the median, 95th and 99th
+percentiles and maximum per phase and for the run, the frames over 16.7 ms, the worst frames with
+their passes, and the CPU parts per phase; `--skip`
 leaves phases such as `loading` out of the run totals. The present mode follows `renderer.vsync`
 (the display mode's vsync flag); with it on, the interval cannot drop below the display's refresh,
 so CPU and GPU times are the measures to read. The game also holds itself to 100 fps unless the
@@ -184,10 +186,33 @@ template's `m_gpuGeometry` (`Mesh/Mesh.h`) holds them with each stream's offset,
 elements (usage, set and `VertexElement` type), and they go back to the pool when the template is
 destroyed. The record is the same for every mesh type, so bundled and skinned meshes fill it in M3. The template has no
 D3D9 buffers: `m_vertexStream`, `m_uvStreams`, `m_tangentStream` and `m_indexBuffer` stay null, so
-the D3D9 draw paths that test them (`StaticMesh::drawVanilla`, `drawShadowMap`) return early until
-M2.7 gives static meshes their own queue. Each load logs a `StaticMesh:` line in the renderer log
+the D3D9 draw paths that test them (`drawShadowMap`, the expansion pack's draw) return early; the
+Vulkan `drawVanilla` tests `m_gpuGeometry` instead (Queue and materials below). Each load logs a `StaticMesh:` line in the renderer log
 with the running totals and the pool's state. Bundled and skinned meshes keep their D3D9 vertex
 and index buffers (`MeshTemplate::buildIndexBuffer` is unchanged) until M3 ports them.
+
+### Queue and materials
+
+Since M2.7 static meshes are drawn through our own queue (`Code/RendVk/Queue/Queue.h`), not
+`RenderQueue` and `RaShader`. The Vulkan `StaticMesh::draw` and `drawVanilla`
+(`Code/RendVk/Mesh/StaticMeshDraw.inc`) are the D3D9 bodies with their queue fill replaced: the
+walk's CPU work (early outs, lod, lightmap load, object parameters, point-light gather, material
+culling, statistics) is unchanged, and each visible material becomes a draw
+(`Mesh/StaticMeshQueue.cpp`) naming its geometry (`mesh::Geometry`), a material record and its
+transform source, for any mesh type. The material record is built from the technique key retail
+looks its `RaShader` up by (the `RaShaderSTM` feature bits under the quality mask, or the fixed
+leaf and trunk keys): feature bits (base, detail, dirt, crack, alpha test, texture alpha, two-sided),
+a bindless texture per layer and the texture-coordinate set each layer reads. Records are rebuilt
+every frame and shared by the draws that name the same material, geometry or transform. The world
+half draws the opaque bucket where retail flushes its world queues and the transparent bucket
+(instances fading out) where it flushes its transparency queue, both with `Shaders/mesh.slang`:
+vertices pulled through the bindless table, the layers composited in gamma space as authored and
+converted to linear, unlit (lighting is M2.8). Static-mesh templates keep their technique bits
+but build no `RaShader`, so no static-mesh effect is loaded (`StaticMeshTemplate.cpp`; bundled and
+skinned meshes, which share the mask builder, keep theirs until M3). Water and road materials (M3),
+the point-light pass (M4) and the expansion pack's static-mesh draw are logged once and not drawn.
+The timing file's `cpu:` items time the walk: `object drawer` (the whole `ObjectDrawer` call) and
+`static mesh walk` (the static meshes' draw calls in it).
 
 ### Texture bridge
 
@@ -222,14 +247,17 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   (M1.6) and `GeomMisc/MenuRend/FSMoviePlayerDraw.inc` (M1.8). The world half of
   `Renderer::renderFrame` moved the same way, into `RendDX9/BF2RenderWorld.inc`, included inside
   the function's body (M2.3). Load halves move the same way: `RendDX9/TextureManagerLoad.inc`
-  (M2.5), `Geom/StaticMeshBuffers.inc` (M2.6). Check the move by compiling the unit before and after and comparing
-  the objects (when functions change order, their instructions, symbols and `.rodata`).
-- A draw half keeps everything but the draw call: the effect's `Begin` and passes, the state it
-  sets through the state manager, its statistics. Before each draw it calls
+  (M2.5), `Geom/StaticMeshBuffers.inc` (M2.6), and so do the queued draw halves:
+  `Geom/StaticMeshDraw.inc` (M2.7). Check the move by compiling the unit before and after and
+  comparing the objects (when functions change order, their instructions, symbols and `.rodata`).
+- A 2D or immediate draw half keeps everything but the draw call: the effect's `Begin` and
+  passes, the state it sets through the state manager, its statistics. Before each draw it calls
   `stateManagerPreDrawApply` as the renderer's draw wrappers do, so the deferred states reach the
   stand-in, and then records the draw through `Code/RendVk/Draw2D/` (2D) with the D3D9 states the
   stand-in holds (`bridge::DrawState`). Parameters the shader needs are read back from the effect,
-  and vertices that sit in a D3D9 vertex buffer are read back through a read-only lock.
+  and vertices that sit in a D3D9 vertex buffer are read back through a read-only lock. A queued
+  draw half (M2.7) keeps its walk's CPU work and adds draws to our queue instead of render queue
+  entries; no effect, state manager or D3D9 resource takes part.
 - `Code/RendVk/Scene/` is the 3D scene's frame (M2.3). `Scene.h` owns the scene targets (linear
   RGBA16F colour, D32F reverse-Z depth: cleared to 0, tested with `greaterEqual`), builds the
   frame's camera from `IRenderView` (`makeView`: its world-to-view matrix, and its projection
@@ -253,7 +281,11 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
 - `Code/RendVk/Mesh/` is mesh geometry in the pool (M2.6, Mesh geometry above):
   `StaticMeshBuffers.inc` (the Vulkan `StaticMeshTemplate::buildVertexBuffers` and
   `buildIndexBuffer`, included by `Geom/StaticMeshMaterial.cpp`) and `Mesh.{h,cpp}` (the template's
-  `Geometry`, uploading into and releasing from the pool, the load totals).
+  `Geometry`, uploading into and releasing from the pool, the load totals); and the static meshes'
+  draw half (M2.7): `StaticMeshDraw.inc` (the Vulkan `StaticMesh::draw` and `drawVanilla`,
+  included by `Geom/StaticMesh.cpp`) and `StaticMeshQueue.cpp` (material records and draws).
+- `Code/RendVk/Queue/` is the world's draw queue and material records (M2.7, Queue and materials
+  above), drawn with `Shaders/mesh.slang`.
 - `Code/RendVk/Draw2D/` is the 2D draw helper (menu, HUD, fonts): one vertex format, one shader
   (`Shaders/ui.slang`), D3D9 clip space and pixel centres, the D3D9 blend, stencil, cull and
   alpha-test states. Its pipelines for the menu are made when the device is created.
@@ -295,7 +327,9 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   `Geom/StaticMeshMaterial.cpp` (the buffers' include), `Geom/StaticMeshTemplate.h`
   (`m_gpuGeometry`), `Geom/StaticMeshTemplate.cpp` (releasing it, and no preload of the D3D9 index
   buffer the template no longer has) and `RendDX9/BF2Render.cpp` (sky pass 2, the sun flare, is
-  skipped: its mesh has no D3D9 buffers).
+  skipped: its mesh has no D3D9 buffers). Since M2.7: `Geom/StaticMesh.cpp` (the draw half's
+  include, `Geom/StaticMeshDraw.inc` moved out of it), `Geom/StaticMeshTemplate.cpp` (no `RaShader`
+  for the static-mesh techniques) and `RendDX9/BF2Render.cpp` (`Queue.h`).
 
 ## How this is tracked
 

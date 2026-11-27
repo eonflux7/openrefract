@@ -65,8 +65,9 @@ FrameRef frame();
 // nothing if begin() did not open the scene this frame.
 void end();
 
-// Makes the scene's pipelines (the tonemap, and the debug grid with BF2_REND_VK_SCENE_GRID). Called
-// when the D3D9 stand-in has made its device, with the menu's pipelines; later calls do nothing.
+// Makes the scene's pipelines (the tonemap, the debug grid with BF2_REND_VK_SCENE_GRID, and the
+// queue's: queue::prepare). Called when the D3D9 stand-in has made its device, with the menu's
+// pipelines; later calls do nothing.
 void prepare();
 
 // Logs, once per name, that a world pass is not drawn by this renderer yet and which task ports

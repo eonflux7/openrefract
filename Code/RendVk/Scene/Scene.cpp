@@ -2,6 +2,7 @@
 #include "Scene.h"
 
 #include "../D3D9Off/Bridge.h"
+#include "../Queue/Queue.h"
 
 #include <algorithm>
 #include <cmath>
@@ -362,6 +363,7 @@ void skip(const char* pass, const char* task)
 void prepare()
 {
     preparePipelines();
+    queue::prepare();
 }
 
 } // namespace scene
