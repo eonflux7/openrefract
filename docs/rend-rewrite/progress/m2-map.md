@@ -86,7 +86,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   Revised by the census: the buffer sites and retail's passes are listed in the notes; retail
   draws the terrain twice (lighting into a screen-size target, then the colour passes), which one
   pass replaces. No surrounding patch drew on the ground-level walk; M2.2's fly-over checks them.
-- [ ] **M2.10 Sky dome.** `SkyDome`'s draw half: the dome and its clouds, after the opaque pass.
+- [x] **M2.10 Sky dome.** Done: see the notes below; only the no-cloud technique was reached on Dalian Plant (notes). `SkyDome`'s draw half: the dome and its clouds, after the opaque pass.
   Revised by the census: Dalian Plant draws the dome without clouds (`SkyDomeNV3xNoClouds`), so
   the cloud layer is checked on a map that has one (M3). The sun flare (`SkyDomeSunFlare` and its
   occlusion query) moves to M4 with glow.
@@ -127,6 +127,49 @@ new layer and does not work around retail structures where the boundary allows i
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M2.10 done
+
+- Move (pure, D3D9 build unchanged): `SkyDome::onRenderPathNotification` is `Geom/SkyDomeDraw.inc`
+  (in `SkyDome.cpp`, in place). D3D9 flavour objects (`SkyDome` in `bf2_renddx9_static` and
+  `bf2_client_objects`) compared before and after: code and relocations, symbols, `.rodata`,
+  `.data`, `.bss` and every non-debug section size identical. The D3D9 flavour builds.
+- Draw (`Code/RendVk/Sky/`): the Vulkan `onRenderPathNotification` (`SkyDomeDraw.inc`) makes the
+  D3D9 body's choices and hands them to `sky::draw` (`Sky.{h,cpp}`): the technique as a mode of
+  `Shaders/sky.slang` (no clouds, one or two cloud layers, the lit variants, under water), the
+  world matrix before the projection (dome rotation, scale and position, then the camera's rotation
+  only, `rotMult`), the cloud offsets, lerp factors and fade distances, the lighting blend and colour,
+  and the fog colour from the Ra table (written by `postProductionUpdateFog`, which the world half
+  still runs). The geometry is the `skydome` template's pool geometry (M2.6: 667 uncompressed
+  vertices, 3360 indices), drawn from index 0 with the material's primitive count in the
+  template's primitive type, as the D3D9 body draws it. The world half calls the listener and the
+  flare's pass 0 (which returns for a mode of 0) in their retail place, after the roads.
+- Shader: retail's `SkyDome.fx` formulas (the game loads `mods/bf2/shaders/skydome.fx`, which has
+  the lit techniques the expansion pack's copy lacks): the no-cloud technique places the dome with
+  w = 10 (`vsSkyDomeNoClouds`); the clouds scroll by their offsets, fade by the object-space distance
+  and vanish below the equator; the lit variants add the lighting colour times the sky's alpha
+  times the blend; under water draws the fog colour. Element 15 of the dome-to-clip matrix is set
+  to 1 as retail sets it in its WorldViewProjection. Gamma content converted to linear.
+- Depth, a deliberate change: retail projects the dome with a far plane of 2500
+  (`kSkyFarPlane`) and tests it `LESSEQUAL` against the world's depth, writing it. Here the clip z
+  is 0, the far plane in reverse-Z: tested `greaterEqual` against the cleared depth, not written,
+  both faces drawn. The dome covers exactly the pixels nothing drew, whatever its scale. Not taken
+  over: the profiler, the technique selection on the effect and the temporary far plane. Without a
+  heightmap cluster the camera counts as above water (the D3D9 body compares against an
+  uninitialised water level); a primitive type other than a list or strip is logged and skipped.
+- Runs (RelWithDebInfo, validation on, copied profile state, warm effect cache): the fly-over, 6701
+  frames, exit 0, no validation messages; the ground walk (`map-census.txt`), 5280 frames, exit 0,
+  no validation messages. The sky matches `flyover-d3d9.jpg`: the same clouds in the same places
+  over the sea, at the edges and above the plant, the horizon where the D3D9 flavour has it:
+  [m2/sky-flyover.jpg](m2/sky-flyover.jpg), same views. Looking straight up (the walk's `sky` view)
+  the zenith draws without a seam. The D3D9 flavour's fog over the far terrain and the sea are M4
+  and M3. Frame times (game capped at 100 fps): fly-over GPU scene pass p50 0.20, p95 0.54, max
+  0.58 ms (M2.9: p50 0.16, max 0.59); ground walk scene pass p50 0.50, max 0.68; frames over
+  16.7 ms are the capture frames and loading.
+- Not reached: the cloud techniques (Dalian Plant sets `hasCloudLayer 0`; checked on a map with
+  clouds in M3), the lit variants (no lighting blend set), under water (the camera never went
+  below the sea level: no water is drawn yet), a triangle-strip dome, a map unload. Not drawn: the
+  sun flare, passes 1 and 2 with its occlusion query (M4).
 
 ### 2026-11-27 — M2.9 done
 

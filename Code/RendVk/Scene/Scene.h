@@ -1,4 +1,4 @@
-// rend-rewrite M2.3, M2.8, M2.9: the 3D scene's frame.
+// rend-rewrite M2.3, M2.8, M2.9, M2.10: the 3D scene's frame.
 //
 // The world draws into a linear RGBA16F colour target with a D32F reverse-Z depth target (cleared
 // to 0, tested with greaterEqual), both the size of the swapchain. When the world is done, a
@@ -83,6 +83,10 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting);
 // The constants of the scene begun last (frame.slang).
 FrameRef frame();
 
+// The camera of the scene begun last, for a pass that builds its own matrices from the scene's
+// projection (the sky dome, M2.10).
+const View& view();
+
 // The frame's command list with the scene pass open, for a pass drawn from inside a geometry
 // renderer (the terrain's world pass, M2.9); null when begin() did not open the scene this frame.
 gfx::CommandList* commands();
@@ -92,7 +96,7 @@ gfx::CommandList* commands();
 void end();
 
 // Makes the scene's pipelines (the tonemap, the debug grid with BF2_REND_VK_SCENE_GRID, the
-// queue's: queue::prepare, and the terrain's: terrain::prepare). Called when the D3D9 stand-in has made its device, with the menu's
+// queue's: queue::prepare, the terrain's: terrain::prepare, and the sky's: sky::prepare). Called when the D3D9 stand-in has made its device, with the menu's
 // pipelines; later calls do nothing.
 void prepare();
 

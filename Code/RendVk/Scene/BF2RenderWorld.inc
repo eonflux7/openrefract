@@ -1,4 +1,4 @@
-// rend-rewrite M2.3, M2.8, M2.9: the Vulkan world half of Renderer::renderFrame. Included by
+// rend-rewrite M2.3, M2.8, M2.9, M2.10: the Vulkan world half of Renderer::renderFrame. Included by
 // Code/BF2/RendDX9/BF2Render.cpp inside renderFrame's scene bracket in place of
 // RendDX9/BF2RenderWorld.inc, so it sees that function's locals (time, timeF). Not a translation
 // unit of its own.
@@ -12,9 +12,10 @@
 // queue (Queue/Queue.h, M2.7): its opaque bucket is drawn where retail flushes the world queues,
 // its transparent bucket where retail flushes the transparency queue. The terrain draws through its
 // own world pass (Terrain/TerrainWorldPass.inc, M2.9) in retail's two places: the patches in one
-// pass at the first, the surrounding patches at the second. After the tonemap the back buffer's
-// depth and stencil are cleared, as the D3D9 half's frame clear does, for the overlays drawn after
-// this half.
+// pass at the first, the surrounding patches at the second. The sky dome draws after the world
+// queues and the roads, in retail's place (Sky/SkyDomeDraw.inc, M2.10). After the tonemap the
+// back buffer's depth and stencil are cleared, as the D3D9 half's frame clear does, for the
+// overlays drawn after this half.
 //
 // The Ra constant table is not written (M2.8): no RaShader draws in this build, and the light the
 // queue's shader needs is in the scene's frame constants. Left out: the global time, the light
@@ -100,8 +101,15 @@
                 ::rendvk::scene::skip("roads (roadQueuePass, RoadCompiledRenderer, RoadEditableRenderer)",
                                       "M3");
 
+            // The sky dome (M2.10) into the pixels nothing drew, then the flare's pass 0, which draws
+            // nothing (SkyDome::drawFlare returns for a mode of 0 or less).
             if (sw(1714) && geom::g_SkyDome)
-                ::rendvk::scene::skip("SkyDome (dome pass 0)", "M2.10");
+            {
+                RenderPathListener* const skyListener = static_cast<geom::SkyDome*>(geom::g_SkyDome);
+                skyListener->onRenderPathNotification(0);
+                if (sw(1715))
+                    static_cast<geom::SkyDome*>(geom::g_SkyDome)->drawFlare(0);
+            }
 
             ::rendvk::scene::skip("queue RSMTFogPass", "M3");
             if (sw(1696) && geom::g_DecalManager)

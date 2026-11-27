@@ -3,6 +3,7 @@
 
 #include "../D3D9Off/Bridge.h"
 #include "../Queue/Queue.h"
+#include "../Sky/Sky.h"
 #include "../Terrain/Terrain.h"
 
 #include <algorithm>
@@ -53,7 +54,8 @@ struct Push
     float height;
 };
 
-// The scene's clear colour (linear): what shows where nothing is drawn, until the sky dome (M2.10).
+// The scene's clear colour (linear): what shows where nothing is drawn, the sky dome included
+// (a map without one, or a frame before it loads).
 const gfx::Colour kClearColour{0.10f, 0.13f, 0.18f, 1.0f};
 
 struct State
@@ -68,6 +70,7 @@ struct State
     float gridHeight = 0.0f;
     bool open = false;  // begin() opened the scene pass this frame
     FrameRef frame;
+    View view;
 };
 
 State& state()
@@ -322,6 +325,7 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     std::memcpy(constants.data, &f, sizeof(f));
     s.frame.buffer = device->descriptor(constants.buffer);
     s.frame.offset = static_cast<uint32_t>(constants.offset);
+    s.view = view;
 
     gfx::PassDesc pass;
     pass.name = "scene";
@@ -345,6 +349,11 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
 FrameRef frame()
 {
     return state().frame;
+}
+
+const View& view()
+{
+    return state().view;
 }
 
 gfx::CommandList* commands()
@@ -396,6 +405,7 @@ void prepare()
     preparePipelines();
     queue::prepare();
     terrain::prepare();
+    sky::prepare();
 }
 
 } // namespace scene

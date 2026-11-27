@@ -260,6 +260,20 @@ Not drawn: the water and its constants, and the underwater tint and layer (M3); 
 dynamic shadows, fog and the environment-mapped layers' reflection (M4). The timing file's
 `cpu:terrain walk` item times the draw lists' fill.
 
+### Sky
+
+Since M2.10 the sky dome draws into the scene where retail draws it, after the world queues and the
+roads. `SkyDome::onRenderPathNotification` moved unchanged into `Geom/SkyDomeDraw.inc`; the Vulkan
+version (`Code/RendVk/Sky/SkyDomeDraw.inc`) makes the D3D9 body's choices: the technique becomes a
+mode of `Shaders/sky.slang` (no clouds, one or two cloud layers, the lit variants, under water),
+and the cloud offsets, lerp factors, fade distances and lighting go into the shader's record
+(`sky::Frame`, `Sky/Sky.h`). The dome is the sky template's static-mesh pool geometry, placed as
+retail places it (its rotation, scale and position, then the camera's rotation only) and projected
+with the scene's projection. Depth is the one deliberate change: retail projects the dome with a
+far plane of 2500 and tests it against the world's depth; here it sits on the far plane (depth 0 in
+reverse-Z), tested and not written, so it fills exactly the pixels the world left empty. The sun
+flare (`drawFlare` passes 1 and 2, with its occlusion query) is M4.
+
 ### Texture bridge
 
 Every texture the stand-in creates in the default or managed pool gets a GPU copy
@@ -296,8 +310,9 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   (M2.5), `Geom/StaticMeshBuffers.inc` (M2.6), and so do the queued draw halves:
   `Geom/StaticMeshDraw.inc` (M2.7). The terrain's (M2.9): `Geom/TerrainBaseGrid.inc`,
   `TerrainSurroundingGeometry.inc`, `QuadPatchLoad.inc`, `SurroundingPatchLoad.inc` and
-  `TerrainWorldPass.inc`. Check the move by compiling the unit before and after and
-  comparing the objects (when functions change order, their instructions, symbols and `.rodata`).
+  `TerrainWorldPass.inc`. The sky's (M2.10): `Geom/SkyDomeDraw.inc`. Check the move by compiling
+  the unit before and after and comparing the objects (when functions change order, their
+  instructions, symbols and `.rodata`).
 - A 2D or immediate draw half keeps everything but the draw call: the effect's `Begin` and
   passes, the state it sets through the state manager, its statistics. Before each draw it calls
   `stateManagerPreDrawApply` as the renderer's draw wrappers do, so the deferred states reach the
@@ -338,6 +353,9 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   `Geom/SurroundingPatch.cpp`), the world pass (`TerrainWorldPass.inc`, by `Geom/TerrainDraw.cpp`),
   the draw lists (`TerrainWalk.cpp`) and the geometry records, pipelines and draws (`Terrain.{h,cpp}`),
   drawn with `Shaders/terrain.slang`.
+- `Code/RendVk/Sky/` is the sky dome (M2.10, Sky above): the Vulkan
+  `SkyDome::onRenderPathNotification` (`SkyDomeDraw.inc`, included by `Geom/SkyDome.cpp`) and the
+  record, pipelines and draw (`Sky.{h,cpp}`), drawn with `Shaders/sky.slang`.
 - `Code/RendVk/Queue/` is the world's draw queue and material records (M2.7, Queue and materials
   above), drawn with `Shaders/mesh.slang`.
 - `Code/RendVk/Draw2D/` is the 2D draw helper (menu, HUD, fonts): one vertex format, one shader
@@ -386,7 +404,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   for the static-mesh techniques) and `RendDX9/BF2Render.cpp` (`Queue.h`). Since M2.9: the five
   terrain includes above, `Geom/Terrain.h` and `Geom/QuadPatch.h` (`m_gpuGeometry` of `Terrain`,
   `QuadPatch` and `SurroundingPatch`), `Geom/Terrain.cpp` (`~Terrain` gives the ranges back, and
-  `load` makes no shadow-range index buffer).
+  `load` makes no shadow-range index buffer). Since M2.10: `Geom/SkyDome.cpp` (the dome draw's
+  include and the sky headers).
 
 ## How this is tracked
 
