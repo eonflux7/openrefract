@@ -46,7 +46,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   technique map, colour transforms and masks. Menu shapes and bitmaps draw. The census reached
   `Shape`, `ShapeTextureWrap`, `ShapeTextureClamp` and `Line` (masks through the stencil);
   `TS0`-`TS3` were not reached and stay logged and skipped until something draws with them.
-- [ ] **M1.6 Fonts.** `FontRenderer` (`SwiffFont.cpp`) draws all menu text with
+- [x] **M1.6 Fonts.** Done: see the notes below. `FontRenderer` (`SwiffFont.cpp`) draws all menu text with
   `mods/xpack/Shaders/Font` and its techniques `Regular`, `RegularScaled` (above unit scale, so
   everything at 1280x800) and `SelectionQuad`; this draw half moves to the helper. Menu text
   draws, including edit fields and selection. Revised by the census: no glyph-cache copy
@@ -104,6 +104,54 @@ Owner decisions, 2026-11-27 (1 and 2 also in the README's decisions):
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M1.6 done
+
+Menu text, edit fields and the selection highlight draw through Vulkan; nothing in the menu is
+skipped any more.
+
+- Move: `FontRenderer::flush` and `FontRenderer::drawSelection`, the only font functions that
+  draw, moved unchanged into `GeomMisc/FontSystem/FontRendererDraw.inc`, included by
+  `SwiffFont.cpp` after the class. The renderer-image object of `SwiffFont.cpp` before and after
+  has the same instructions, symbols and `.rodata`; it is not byte-identical, because `flush` now
+  sits before `init` instead of after `setTechnique`, which moves branch offsets and changes the
+  alignment padding (`nop` forms) inside other functions. `FontSystem.cpp` draws nothing.
+- Vulkan half (`Code/RendVk/Font/FontRendererDraw.inc`): the shipped bodies, with the pass
+  recorded through the helper after `stateManagerPreDrawApply`. The technique, the texture and
+  `TRANSFORM`/`DIFFUSE` are read back from the effect. `Regular` and `RegularScaled` are
+  `PSRegular(Scaled)` from `Font.fx` (texture times vertex colour, clamped, point or linear, no
+  mips; positions as they are); `SelectionQuad` is the position through `WorldView` in the
+  effect's `DIFFUSE` (fixed function). Other techniques are logged once and skipped; none was
+  reached.
+- The vertices are read back from the vertex buffer the draw would have used, through a
+  read-only lock (`vertexBufferLock`, `D3DLOCK_READONLY`), not taken from the current lock: a
+  text object drawn at the same place as before only advances the counters
+  (`SwiffFontObject::drawRun`), so a run can be made of vertices written frames earlier. The
+  stand-in's buffers keep their contents across locks, so this reads what D3D9 would draw.
+  `FontVertex` is the helper's vertex (checked by a `static_assert`) and is passed as it is.
+- Font.fx puts the glyphs at depth 0.5; the helper always draws at depth 0. It only matters with
+  a depth test, which no menu draw had (the captures match).
+
+Checked, 1280x800, `--skip-intros`, copied profile state, warm effect cache:
+
+- Full walk with Escape, Escape, Quit, YES from the loaded map, synchronization validation and
+  `BF2_REND_VK_TEXTURE_CHECK=1`: 8921 presents, 0 validation errors and 0 warnings, 7566 uploads
+  read back identical, 353293 bindings all with a GPU copy. The 9195 `DrawPrimitive` and 83210
+  `DrawIndexedPrimitive` still skipped all come from the game after the first Escape (3D scene
+  and HUD, M2 and M5): a menu-only run skips none.
+- The 19 captures against the D3D9 flavour's from the same script: login, main, the three
+  multiplayer pages, single player and the loaded-map screen differ in no pixel (by more than 24
+  levels); the rest differ only where the background movie, the credits scroll or the load
+  progress is at another frame. Text matches everywhere.
+- Selection and typing (`walk-select`: drag over the Create Local page's server name, type into
+  the password field, Shift+Left three times, then quit): the three captures match the D3D9
+  flavour's to within one level in the field area; `SelectionQuad` draws.
+- 800x600 (`--width 800 --height 600`, unit scale, so `Regular` with point sampling): login,
+  main and single player match the D3D9 flavour's in every pixel.
+- The D3D9 flavour (`out/build/linux-client`) builds.
+
+Not checked: a glyph-cache copy (`UpdateSurface`/`StretchRect` in `FontSystem.cpp`; still none
+in any walk), the hi-DPI font texture at other window sizes, and text in the in-game HUD.
 
 ### 2026-11-27 — M1.4 and M1.5 done
 

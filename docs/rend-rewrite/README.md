@@ -150,13 +150,15 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   one to `BF2_REND_VK_SOURCES`. Where the draw functions use types private to their translation
   unit, they move into an `.inc` file that the unit includes in place, and the Vulkan build
   includes its own `.inc` from `Code/RendVk/` instead (an `#if defined(BF2_REND_VK)` hook); the
-  first was `Geom/SwiffRenderDraw.inc` (M1.5). Check the move by compiling the unit before and
-  after and comparing the objects.
+  first was `Geom/SwiffRenderDraw.inc` (M1.5), then `GeomMisc/FontSystem/FontRendererDraw.inc`
+  (M1.6). Check the move by compiling the unit before and after and comparing the objects (when
+  functions change order, their instructions, symbols and `.rodata`).
 - A draw half keeps everything but the draw call: the effect's `Begin` and passes, the state it
   sets through the state manager, its statistics. Before each draw it calls
   `stateManagerPreDrawApply` as the renderer's draw wrappers do, so the deferred states reach the
   stand-in, and then records the draw through `Code/RendVk/Draw2D/` (2D) with the D3D9 states the
-  stand-in holds (`bridge::DrawState`). Parameters the shader needs are read back from the effect.
+  stand-in holds (`bridge::DrawState`). Parameters the shader needs are read back from the effect,
+  and vertices that sit in a D3D9 vertex buffer are read back through a read-only lock.
 - `Code/RendVk/Draw2D/` is the 2D draw helper (menu, HUD, fonts): one vertex format, one shader
   (`Shaders/ui.slang`), D3D9 clip space and pixel centres, the D3D9 blend, stencil, cull and
   alpha-test states. Its pipelines for the menu are made when the device is created.
