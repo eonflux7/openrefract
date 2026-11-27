@@ -1,6 +1,11 @@
 // rend-rewrite M1.2, M1.3: the pass and swizzle checks, run once when the device is created
 // (Device::create).
 //
+// M2.4: the pool check allocates and frees ranges of the geometry pool, checking alignment, the
+// merging of free ranges, that a range freed while a frame is recorded is reused only after the
+// frame, and that an extra empty block is released; then it draws quads whose vertices are pulled
+// from the pool, one element of each VertexElement type, and reads the decoded values back.
+//
 // The pass check draws through the public frame and pipeline API into two 16x16 offscreen targets
 // and reads the result back, so a broken pass, layout, barrier, stencil, blend, clear or vertex
 // format path stops the device at start-up instead of drawing wrongly later. The swizzle check
@@ -8,6 +13,8 @@
 // its size and reads that back. Shaders/check.slang.
 #include "DeviceImpl.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -25,6 +32,10 @@ struct CheckPush
     uint32_t texture;
     uint32_t sampler;
     uint32_t pad[2];
+    uint32_t poolBuffer;  // the pool check's vertices
+    uint32_t poolOffset;
+    uint32_t poolStride;
+    uint32_t pad2;
 };
 
 struct CheckVertex
@@ -377,6 +388,222 @@ bool Device::Impl::checkSwizzles(Device& owner)
     if (ok)
         logf("swizzle check: X8R8G8B8, L8, A8L8, A8 and A4R4G4B4 swizzles and a scaled blit read back as expected");
     cleanUp();
+    return ok;
+}
+
+namespace {
+
+// One pool check case: an element of `type` stored in `bytes`, and the float4 it decodes to.
+struct PoolCase
+{
+    VertexElement type;
+    uint32_t bytes[4];
+    float want[4];
+};
+
+uint32_t pack16(uint32_t low, uint32_t high)
+{
+    return (low & 0xFFFF) | (high << 16);
+}
+
+uint32_t pack10(int32_t x, int32_t y, int32_t z)
+{
+    return (uint32_t(x) & 0x3FF) | ((uint32_t(y) & 0x3FF) << 10) | ((uint32_t(z) & 0x3FF) << 20);
+}
+
+uint32_t floatBits(float f)
+{
+    uint32_t u;
+    std::memcpy(&u, &f, 4);
+    return u;
+}
+
+// A pool check vertex (Shaders/check.slang, vsPulled): position, element type, element. 28 bytes,
+// so vertices do not start at 16-byte boundaries.
+struct PoolVertex
+{
+    float x, y;
+    uint32_t type;
+    uint32_t bytes[4];
+};
+static_assert(sizeof(PoolVertex) == 28, "pool check vertex stride");
+
+} // namespace
+
+bool Device::Impl::checkPool(Device& owner)
+{
+    // The allocator, on the empty pool the device starts with.
+    bool ok = owner.poolStats().blocks == 0;
+    const PoolRange a = owner.allocate(100);
+    const PoolRange b = owner.allocate(1000, 256);
+    const PoolRange c = owner.allocate(64);
+    ok = ok && a && b && c && a.size == 100 && a.offset % 16 == 0 && b.offset % 256 == 0 && c.offset % 16 == 0 &&
+         a.buffer.index == b.buffer.index && b.buffer.index == c.buffer.index &&
+         (a.offset + 112 <= b.offset || b.offset + 1008 <= a.offset) && (b.offset + 1008 <= c.offset || c.offset + 64 <= b.offset) &&
+         (a.offset + 112 <= c.offset || c.offset + 64 <= a.offset) && owner.poolStats().ranges == 3;
+    owner.free(a);
+    owner.free(b);
+    owner.free(c);
+    owner.waitIdle();
+    // The three ranges merged back: the whole block fits at its start.
+    const PoolStats empty = owner.poolStats();
+    const PoolRange whole = owner.allocate(empty.blockBytes);
+    ok = ok && empty.blocks == 1 && empty.ranges == 0 && empty.usedBytes == 0 && whole && whole.offset == 0 &&
+         owner.poolStats().blocks == 1;
+    owner.free(whole);
+    // A range larger than a block gets a block of its own, released when it is freed.
+    const PoolRange large = owner.allocate(empty.blockBytes + (1u << 20));
+    ok = ok && large && large.offset == 0 && owner.poolStats().blocks == 2;
+    owner.free(large);
+    owner.waitIdle();
+    ok = ok && owner.poolStats().blocks == 1 && owner.poolStats().usedBytes == 0;
+    if (!ok)
+    {
+        logf("pool check: allocation, alignment, merging or block release is wrong");
+        return false;
+    }
+
+    // Vertex pulling: one quad per element type.
+    const PoolCase cases[] = {
+        {VertexElement::float1, {floatBits(1.5f)}, {1.5f, 0, 0, 1}},
+        {VertexElement::float2, {floatBits(-2.0f), floatBits(3.25f)}, {-2.0f, 3.25f, 0, 1}},
+        {VertexElement::float3, {floatBits(1), floatBits(2), floatBits(3)}, {1, 2, 3, 1}},
+        {VertexElement::float4, {floatBits(4), floatBits(5), floatBits(6), floatBits(-7)}, {4, 5, 6, -7}},
+        {VertexElement::colour, {0x80FF4020u}, {1.0f, 64 / 255.0f, 32 / 255.0f, 128 / 255.0f}},
+        {VertexElement::ubyte4, {0xFA030201u}, {1, 2, 3, 250}},
+        {VertexElement::short2, {pack16(uint32_t(-3), 1000)}, {-3, 1000, 0, 1}},
+        {VertexElement::short4, {pack16(0x8000, 32767), pack16(5, uint32_t(-5))}, {-32768, 32767, 5, -5}},
+        {VertexElement::ubyte4n, {0x6633FF00u}, {0, 1, 0.2f, 0.4f}},
+        {VertexElement::short2n, {pack16(0x8000, 16384)}, {-1, 16384 / 32767.0f, 0, 1}},
+        {VertexElement::short4n, {pack16(32767, uint32_t(-32767)), pack16(0, uint32_t(-100))}, {1, -1, 0, -100 / 32767.0f}},
+        {VertexElement::ushort2n, {pack16(65535, 0)}, {1, 0, 0, 1}},
+        {VertexElement::ushort4n, {pack16(1, 65535), pack16(32768, 0)}, {1 / 65535.0f, 1, 32768 / 65535.0f, 0}},
+        {VertexElement::udec3, {pack10(1023, 5, 512)}, {1023, 5, 512, 1}},
+        {VertexElement::dec3n, {pack10(-512, 511, -1)}, {-1, 1, -1 / 511.0f, 1}},
+        {VertexElement::half2, {pack16(0x3C00, 0xC000)}, {1, -2, 0, 1}},
+        {VertexElement::half4, {pack16(0x3800, 0x7BFF), pack16(0x0000, 0xBC00)}, {0.5f, 65504, 0, -1}},
+        {VertexElement::unused, {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu}, {0, 0, 0, 1}},
+    };
+    constexpr uint32_t kCases = sizeof(cases) / sizeof(cases[0]);
+
+    PoolVertex vertices[kCases * 4];
+    for (uint32_t i = 0; i < kCases; ++i)
+    {
+        const float x0 = -1.0f + 2.0f * i / kCases;
+        const float x1 = -1.0f + 2.0f * (i + 1) / kCases;
+        const float corners[4][2] = {{x0, -1.0f}, {x1, -1.0f}, {x0, 1.0f}, {x1, 1.0f}};
+        for (uint32_t k = 0; k < 4; ++k)
+        {
+            PoolVertex& v = vertices[i * 4 + k];
+            v.x = corners[k][0];
+            v.y = corners[k][1];
+            v.type = static_cast<uint32_t>(cases[i].type);
+            std::memcpy(v.bytes, cases[i].bytes, sizeof(v.bytes));
+        }
+    }
+    // Three indices that are never drawn, then one quad; each case draws from index 3 with its own
+    // vertex offset.
+    const uint16_t indices[9] = {0xFFFF, 0xFFFF, 0xFFFF, 0, 1, 2, 2, 1, 3};
+
+    const PoolRange spacer = owner.allocate(48);  // so the vertices do not start at offset 0
+    const PoolRange vertexRange = owner.allocate(sizeof(vertices));
+    const PoolRange indexRange = owner.allocate(sizeof(indices));
+    TextureDesc td;
+    td.format = Format::rgba32Float;
+    td.width = kCases;
+    td.height = 1;
+    td.usage = TextureUsage::colorTarget | TextureUsage::copySource;
+    td.name = "pool check: target";
+    const Texture target = owner.createTexture(td);
+    BufferDesc bd;
+    bd.size = kCases * 16;
+    bd.memory = Memory::readback;
+    bd.name = "pool check: readback";
+    const Buffer readback = owner.createBuffer(bd);
+    PipelineDesc pd;
+    pd.name = "check: pulled";
+    pd.module = "check";
+    pd.vertexEntry = "vsPulled";
+    pd.fragmentEntry = "psPulled";
+    pd.colourCount = 1;
+    pd.colourFormats[0] = Format::rgba32Float;
+    const Pipeline pulled = owner.createPipeline(pd);
+    auto cleanUp = [&] {
+        owner.free(spacer);
+        owner.free(vertexRange);
+        owner.free(indexRange);
+        owner.destroy(target);
+        owner.destroy(readback);
+    };
+    ok = spacer && vertexRange && indexRange && target && readback && pulled &&
+         owner.upload(vertexRange, 0, vertices, sizeof(vertices)) && owner.upload(indexRange, 0, indices, sizeof(indices));
+    CommandList* cmd = ok ? owner.beginFrame() : nullptr;
+    if (!cmd)
+    {
+        logf("pool check: resources could not be made");
+        cleanUp();
+        return false;
+    }
+
+    CheckPush push{};
+    push.poolBuffer = vertexRange.descriptor;
+    push.poolOffset = static_cast<uint32_t>(vertexRange.offset);
+    push.poolStride = sizeof(PoolVertex);
+    PassDesc pass;
+    pass.name = "pool check";
+    pass.colourCount = 1;
+    pass.colour[0].texture = target;
+    pass.colour[0].load = LoadOp::clear;
+    ok = cmd->beginPass(pass);
+    cmd->setPipeline(pulled);
+    cmd->pushConstants(&push, sizeof(push));
+    cmd->setIndexBuffer(indexRange.buffer, indexRange.offset, IndexType::uint16);
+    for (uint32_t i = 0; i < kCases; ++i)
+        cmd->drawIndexed(6, 1, 3, static_cast<int32_t>(i * 4));
+    cmd->endPass();
+    ok = cmd->copyToBuffer(target, 0, 0, readback) && ok;
+
+    // Freed while the frame that reads them is recorded: still held until it has run.
+    const uint64_t used = owner.poolStats().usedBytes;
+    owner.free(spacer);
+    owner.free(vertexRange);
+    owner.free(indexRange);
+    const bool held = owner.poolStats().usedBytes == used && owner.poolStats().ranges == 0;
+    ok = owner.present() && ok;
+    owner.waitIdle();
+    if (!held || owner.poolStats().usedBytes != 0)
+    {
+        logf("pool check: ranges freed during a frame were %s", held ? "not returned after it" : "returned before it ran");
+        ok = false;
+    }
+
+    if (ok)
+    {
+        const float* texels = static_cast<const float*>(owner.mapped(readback));
+        for (uint32_t i = 0; i < kCases && ok; ++i)
+            for (int k = 0; k < 4; ++k)
+            {
+                const float want = cases[i].want[k];
+                const float got = texels[i * 4 + k];
+                if (std::fabs(got - want) > 1e-5f * std::max(1.0f, std::fabs(want)))
+                {
+                    logf("pool check: element type %u reads %g,%g,%g,%g; expected %g,%g,%g,%g",
+                         static_cast<uint32_t>(cases[i].type), texels[i * 4], texels[i * 4 + 1], texels[i * 4 + 2],
+                         texels[i * 4 + 3], cases[i].want[0], cases[i].want[1], cases[i].want[2], cases[i].want[3]);
+                    ok = false;
+                    break;
+                }
+            }
+    }
+    else
+        logf("pool check: recording or submitting failed");
+    if (ok)
+        logf("pool check: allocation, merging, deferred reuse, block release and vertex pulling of %u element "
+             "types read back as expected",
+             kCases);
+    owner.destroy(target);
+    owner.destroy(readback);
+    poolPeakBytes = poolUsedBytes;  // the statistics count the renderer's geometry, not the check's
     return ok;
 }
 

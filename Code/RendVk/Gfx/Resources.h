@@ -234,6 +234,55 @@ inline bool operator==(const SamplerDesc& a, const SamplerDesc& b)
            a.minLod == b.minLod;
 }
 
+// A range of the device's geometry pool (Device::allocate): vertices or indices that live as long
+// as their owner, in one of a few large gpu buffers. Shaders read it through the bindless table
+// (`descriptor`, `offset`; Shaders/bindless.slang, vertex pulling); index data is bound with
+// CommandList::setIndexBuffer(buffer, offset, ...). The default value is the null range.
+struct PoolRange
+{
+    Buffer buffer;            // the pool block holding the range
+    uint32_t descriptor = 0;  // the block's index in the table's buffer binding
+    uint64_t offset = 0;      // where the range starts in the block
+    uint64_t size = 0;        // the bytes asked for
+    explicit operator bool() const { return static_cast<bool>(buffer); }
+};
+
+// The geometry pool's state (Device::poolStats).
+struct PoolStats
+{
+    uint32_t blocks = 0;      // gpu buffers the pool holds
+    uint64_t blockBytes = 0;  // their size
+    uint32_t ranges = 0;      // ranges allocated and not freed
+    uint64_t usedBytes = 0;   // bytes those ranges and freed ranges the GPU may still read occupy
+    uint64_t peakBytes = 0;   // the most usedBytes has been
+};
+
+// How a vertex element is stored, for the vertex-pulling helpers in Shaders/bindless.slang
+// (loadElement). The values are the ones mesh files store for their vertex elements (D3D9's
+// D3DDECLTYPE), so a file's element type is passed to a shader unchanged. Every type decodes to a
+// float4 whose missing components are 0, 0, 0, 1.
+enum class VertexElement : uint8_t
+{
+    float1 = 0,
+    float2 = 1,
+    float3 = 2,
+    float4 = 3,
+    colour = 4,     // D3DCOLOR: bytes blue, green, red, alpha; read as red, green, blue, alpha in 0..1
+    ubyte4 = 5,     // four unsigned bytes, not normalised
+    short2 = 6,     // signed 16-bit, not normalised
+    short4 = 7,
+    ubyte4n = 8,    // four unsigned bytes in 0..1
+    short2n = 9,    // signed 16-bit in -1..1 (divided by 32767)
+    short4n = 10,
+    ushort2n = 11,  // unsigned 16-bit in 0..1
+    ushort4n = 12,
+    udec3 = 13,     // three unsigned 10-bit fields (x in the low bits), not normalised
+    dec3n = 14,     // three signed 10-bit fields in -1..1 (divided by 511)
+    half2 = 15,     // two 16-bit floats
+    half4 = 16,
+    unused = 17,    // no data: reads as 0, 0, 0, 1
+};
+
 // Memory for the frame being built (Device::transient).
 struct TransientAllocation
 {

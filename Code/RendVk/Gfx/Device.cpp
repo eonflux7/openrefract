@@ -785,7 +785,7 @@ std::unique_ptr<Device> Device::create(const DeviceDesc& desc)
     impl->rebuild = false;
     std::unique_ptr<Device> device(new Device(std::move(impl)));
     if (!device->impl_->createCheckResources(*device) || !device->impl_->checkPasses(*device) ||
-        !device->impl_->checkSwizzles(*device))
+        !device->impl_->checkSwizzles(*device) || !device->impl_->checkPool(*device))
         return nullptr;  // the destructor logs and cleans up
     // After the checks, so their frames are not timed.
     Impl& d = *device->impl_;
@@ -802,6 +802,7 @@ Device::~Device()
     impl_->recording = false;
     destroy(impl_->checkVertices);
     destroy(impl_->checkTexture);
+    impl_->destroyPool();
     size_t transientBlocks = 0;
     for (Impl::Frame& f : impl_->frames)
     {

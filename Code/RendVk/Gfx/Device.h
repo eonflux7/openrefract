@@ -43,8 +43,9 @@ public:
     // shader pack, which stays loaded for createPipeline, and checks the upload path and the pass
     // path once, each by reading results back: an upload round trip (M0.6), two offscreen passes
     // with a stencil mask, an in-pass clear, a scissored blend and a sampled render target (M1.2),
-    // and textures sampled through swizzles and blitted (M1.3; Gfx/Check.cpp). Validation is on unless the build is a release build; the
-    // environment variable BF2_REND_VK_VALIDATION=0 or 1 overrides that. Returns null, after
+    // textures sampled through swizzles and blitted (M1.3), and the geometry pool's allocator and
+    // vertex pulling (M2.4; Gfx/Check.cpp). Validation is on unless the build is a release build;
+    // the environment variable BF2_REND_VK_VALIDATION=0 or 1 overrides that. Returns null, after
     // logging why, if any step fails.
     static std::unique_ptr<Device> create(const DeviceDesc& desc);
 
@@ -154,6 +155,28 @@ public:
     // slices for a tex3D. Rows of blocks are `rowPitch` bytes apart in `data`, 0 meaning tightly
     // packed; slices follow each other. Recorded and run like a buffer upload.
     bool upload(Texture texture, uint32_t mip, uint32_t layer, const void* data, uint32_t rowPitch = 0);
+
+    // The geometry pool (M2.4): vertices and indices of loaded geometry, cut from a few 64 MB gpu
+    // buffers that are storage buffers in the bindless table and can be bound as index data.
+    //
+    // allocate reserves `size` bytes at a multiple of `alignment` (a power of two from 16 to 256)
+    // and returns the null range, after logging why, for a bad size or alignment, a size over
+    // 128 MB (the storage-buffer range every GPU offers), or when memory runs out. The range is
+    // not cleared: fill it with upload before the GPU reads it.
+    PoolRange allocate(uint64_t size, uint32_t alignment = 16);
+
+    // Gives a range back. Its bytes are reused once the GPU has finished every submission that may
+    // read them, as with destroy; the range must not be read or uploaded to after this. A block
+    // that becomes empty is kept while it is the pool's only empty one and is destroyed otherwise,
+    // so the pool shrinks again when a map's geometry goes. Freeing the null range does nothing; a
+    // range that is not allocated (freed twice, or not from allocate) is logged and ignored.
+    void free(const PoolRange& range);
+
+    // Copies `size` bytes into a range at `offset` from its start, as upload(Buffer, ...) does.
+    // Returns false, after logging why, for a range that is not allocated or bytes outside it.
+    bool upload(const PoolRange& range, uint64_t offset, const void* data, uint64_t size);
+
+    PoolStats poolStats() const;
 
     // Submits the uploads recorded so far without waiting for them. present() does this first.
     void flushUploads();

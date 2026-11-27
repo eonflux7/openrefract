@@ -174,6 +174,22 @@ struct Garbage
     uint32_t textureDescriptor = 0;
     uint32_t textureBinding = 0;
     uint32_t bufferDescriptor = 0;
+    // A freed geometry-pool range (Pool.cpp), returned to its block's free list.
+    Buffer poolBlock;
+    uint64_t poolOffset = 0;
+    uint64_t poolBytes = 0;
+};
+
+// One gpu buffer of the geometry pool (Pool.cpp). Ranges are kept by offset; free ranges next to
+// each other are merged.
+struct PoolBlock
+{
+    Buffer buffer;
+    uint32_t descriptor = 0;
+    uint64_t size = 0;
+    std::map<uint64_t, uint64_t> free;  // offset -> bytes
+    std::map<uint64_t, uint64_t> used;  // allocated ranges: offset -> bytes, rounded up
+    uint64_t usedBytes = 0;             // allocated, or freed and not yet returned
 };
 
 // Host-visible memory that uploads are copied through. Chunks are filled front to back while their
@@ -324,6 +340,12 @@ struct Device::Impl
     uint64_t retiredStagingBytes = 0;
     uint64_t uploadedBytes = 0;                // total ever staged, for the log
 
+    // The geometry pool (Pool.cpp).
+    std::vector<PoolBlock> poolBlocks;
+    uint32_t poolRanges = 0;
+    uint64_t poolUsedBytes = 0;
+    uint64_t poolPeakBytes = 0;
+
     // Device.cpp
     bool createInstance(bool validation);
     bool pickGpu();
@@ -377,6 +399,14 @@ struct Device::Impl
     bool stage(uint64_t size, VkBuffer& buffer, uint64_t& offset, uint8_t*& ptr);
     void nameObject(VkObjectType type, uint64_t handle, const char* name);
     void releaseGarbage(const Garbage& g);
+    // Moves a live buffer to the garbage list without collecting, for callers inside collect().
+    void retire(Buffer buffer);
+
+    // Pool.cpp
+    PoolBlock* poolBlock(Buffer buffer);
+    void returnPoolRange(Buffer block, uint64_t offset, uint64_t bytes);  // from releaseGarbage
+    void destroyPool();  // at device destruction: logs ranges still allocated, destroys the blocks
+    bool checkPool(Device& owner);  // Check.cpp
 
     // Bindless.cpp
     bool createTable();     // after createResourceState: the table, its placeholders, the pipeline layout

@@ -294,6 +294,8 @@ bool Device::Impl::waitFor(uint64_t serial)
 
 void Device::Impl::releaseGarbage(const Garbage& g)
 {
+    if (g.poolBlock)
+        returnPoolRange(g.poolBlock, g.poolOffset, g.poolBytes);
     if (g.textureDescriptor)
         removeTexture(g.textureDescriptor, g.textureBinding);
     if (g.bufferDescriptor)
@@ -538,24 +540,29 @@ Buffer Device::createBuffer(const BufferDesc& desc)
     return d.buffers.add<Buffer>(r);
 }
 
+void Device::Impl::retire(Buffer buffer)
+{
+    const BufferRecord* r = buffers.get(buffer);
+    Garbage g;
+    g.serial = lastUseSerial();
+    g.buffer = r->buffer;
+    g.allocation = r->allocation;
+    g.bufferDescriptor = r->descriptor;
+    garbage.push_back(g);
+    buffers.remove(buffer);
+}
+
 void Device::destroy(Buffer buffer)
 {
     Impl& d = *impl_;
     if (!buffer)
         return;
-    BufferRecord* r = d.buffers.get(buffer);
-    if (!r)
+    if (!d.buffers.get(buffer))
     {
         logf("destroy: stale buffer handle %u/%u", buffer.index, buffer.generation);
         return;
     }
-    Garbage g;
-    g.serial = d.lastUseSerial();
-    g.buffer = r->buffer;
-    g.allocation = r->allocation;
-    g.bufferDescriptor = r->descriptor;
-    d.garbage.push_back(g);
-    d.buffers.remove(buffer);
+    d.retire(buffer);
     d.collect();
 }
 

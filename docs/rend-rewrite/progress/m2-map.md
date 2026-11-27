@@ -26,7 +26,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   pass (`LightManager::renderShadowMaps`, about 30 draws a frame; M4), the `RSMTZOnly` queue
   (bundled-mesh depth only; M3) and the queues after the opaque pass (water, transparency, first
   person; M3), and the terrain's screen-size light target goes with retail's terrain passes (M2.9).
-- [ ] **M2.4 Geometry pools.** A few large GPU buffers (vertices, indices) with sub-allocation,
+- [x] **M2.4 Geometry pools.** Done: see the notes below. A few large GPU buffers (vertices, indices) with sub-allocation,
   uploads through transient staging, freeing on map unload. Shaders read vertices through the
   bindless table (vertex pulling, helpers in `bindless.slang`), so there are no fixed vertex
   layouts in the pipelines (decision 2).
@@ -108,6 +108,52 @@ new layer and does not work around retail structures where the boundary allows i
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M2.4 done
+
+- Pool (`Gfx/Pool.cpp`, in the graphics layer, `Device::allocate`, `free`, `upload(PoolRange, ...)`,
+  `poolStats`): 64 MB gpu buffers, each a storage buffer in the bindless table and usable as index
+  (and vertex) data, so one range can hold either. Ranges are cut best-fit at 16-byte granularity
+  (alignment up to 256) and merged with their free neighbours when they come back. A range over a
+  block's size gets a block of its own; 128 MB is the most one range can be (the storage-buffer
+  range every GPU offers, so the table entry reaches every byte). The pool lives in the layer
+  rather than the renderer image because a freed range must wait for the GPU like a destroyed
+  buffer: `free` puts it on the device's garbage list (`Garbage::poolBlock`), and its bytes are
+  reused only once the timeline passes every submission recorded before the free, including the
+  frame being recorded.
+- Freeing on map unload: geometry belongs to its owner (template, terrain), which frees its ranges
+  when the engine destroys it. For mesh templates that is `GeometryTemplateManager::loadUsedTemplates`
+  at the next level load, which erases the templates the new level does not use (unless
+  `GSKeepTemplates`), as the D3D9 buffers go today. A block that becomes empty is destroyed unless it
+  is the pool's only empty default-size block, which is kept for the next map, so the pool shrinks
+  back to one block when a map's geometry goes. No renderer hook is needed for that; M2.6 logs the
+  pool's state after a level's geometry loads.
+- Uploads go through the device's existing staging chunks (`Device::upload`), submitted before the
+  next frame; nothing new was needed there.
+- Vertex pulling (`Shaders/bindless.slang`): `VertexStream` (buffer index, byte offset, stride),
+  `vertexAddress`, `loadFloat1` to `loadFloat4`, and `loadElement(buffer, address, type)`, which
+  decodes every D3D9 declaration type the mesh files store (`VertexElement` in `Gfx/Resources.h`,
+  the same values) to a float4 with D3D9's defaults for missing components. Halves are unpacked
+  from 32-bit words (`unpackHalf2x16ToFloat`, GLSL.std.450 `UnpackHalf2x16`): Slang's `f16tof32`
+  lowers through 16-bit types and would need `shaderFloat16` and `shaderInt16`.
+- Vertex index: Slang lowers `SV_VertexID` to `VertexIndex - BaseVertex` (checked in the SPIR-V),
+  so it leaves out `drawIndexed`'s vertex offset; `SV_VulkanVertexID` is `VertexIndex` and includes
+  it. Pulling shaders use `SV_VulkanVertexID` so that D3D9's base vertex maps to the vertex offset.
+- Check (`Gfx/Check.cpp`, `checkPool`, at device creation after the swizzle check): alignment and
+  disjoint ranges, the three freed ranges merging back so a whole block fits at offset 0, a 65 MB
+  range in a block of its own that is released when freed, ranges freed while a frame is recorded
+  held until it has run; then 18 quads, one per element type, pulled from a range at a non-zero
+  offset with a 28-byte stride, drawn with `drawIndexed` from index 3 with a vertex offset of 4 per
+  quad into an RGBA32F target and read back against the expected values. Passes on the RTX 2060.
+  The check leaves one empty 64 MB block, the pool's spare.
+- Runs (RelWithDebInfo, validation on, copied profile state): the fly-over (6755 frames) without
+  validation messages; a menu run that quits through Quit (`click 1082 17`) and the confirmation
+  this profile asks for (YES, `click 692 406` at 1280x800) destroys the device with the
+  pool's one block, nothing left alive, 0 validation errors and 0 warnings. No frame-path code
+  changed, so no timing run. The D3D9 flavour does not build the graphics layer and no file under
+  `Code/BF2/` changed.
+- Not exercised: ranges still allocated at device destruction (logged, then destroyed with their
+  blocks), and the pool under real load, which starts with M2.6.
 
 ### 2026-11-27 — M2.3 done
 

@@ -47,6 +47,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
         "${BF2_REND_VK_DIR}/Gfx/Device.cpp"
         "${BF2_REND_VK_DIR}/Gfx/Frame.cpp"
         "${BF2_REND_VK_DIR}/Gfx/Pipelines.cpp"
+        "${BF2_REND_VK_DIR}/Gfx/Pool.cpp"
         "${BF2_REND_VK_DIR}/Gfx/Resources.cpp"
         "${BF2_REND_VK_DIR}/Gfx/Transient.cpp"
         "${BF2_REND_VK_DIR}/Gfx/ShaderPack.cpp"

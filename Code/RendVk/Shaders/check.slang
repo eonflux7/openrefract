@@ -1,6 +1,7 @@
 // rend-rewrite M1.2: the pass check's shaders (Gfx/Check.cpp). Run once when the device is created:
 // quads from a vertex buffer with a D3DCOLOR attribute, drawn in solid colour through a stencil
 // mask and with alpha blending, and one that samples a render target through the bindless table.
+// M2.4: the pool check's quads, pulled from the geometry pool with one vertex element of each type.
 // Nothing here is drawn on screen.
 import bindless;
 
@@ -12,6 +13,10 @@ struct Push
     uint sampler;
     uint pad0;
     uint pad1;
+    uint poolBuffer;  // the pool check's vertices: table index, byte offset, stride
+    uint poolOffset;
+    uint poolStride;
+    uint pad2;
 };
 
 [[vk::push_constant]] ConstantBuffer<Push> push;
@@ -51,4 +56,32 @@ float4 psSolid(VsOut i) : SV_Target0
 float4 psTextured(VsOut i) : SV_Target0
 {
     return g_textures2D[push.texture].Sample(g_samplers[push.sampler], i.uv) * i.colour * push.colour;
+}
+
+struct PulledOut
+{
+    float4 position : SV_Position;
+    nointerpolation float4 value : TEXCOORD0;
+};
+
+// A pool check vertex: a float2 position at byte 0, an element type at byte 8 and an element of
+// that type at byte 12. Its four vertices share the type and the element.
+[shader("vertex")]
+PulledOut vsPulled(uint id : SV_VulkanVertexID)
+{
+    VertexStream s;
+    s.buffer = push.poolBuffer;
+    s.offset = push.poolOffset;
+    s.stride = push.poolStride;
+    PulledOut o;
+    o.position = float4(loadFloat2(s.buffer, vertexAddress(s, id, 0)), 0.5, 1.0);
+    const uint type = g_buffers[s.buffer].Load(vertexAddress(s, id, 8));
+    o.value = loadElement(s.buffer, vertexAddress(s, id, 12), type);
+    return o;
+}
+
+[shader("fragment")]
+float4 psPulled(PulledOut i) : SV_Target0
+{
+    return i.value;
 }

@@ -222,9 +222,14 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   pipeline descriptions in `Gfx/Commands.h`, the device, frame and command list in
   `Gfx/Device.h`; `Gfx/DeviceImpl.h` is the Vulkan state shared by the layer's own files only.
   A frame is recorded from `Device::beginFrame` to `Device::present`; passes, layouts and their
-  barriers are the layer's business. When the device is created it checks uploads and passes by
-  reading results back (`Gfx/Check.cpp`, `Shaders/check.slang`) and refuses to start if either
-  is wrong.
+  barriers are the layer's business. Loaded geometry goes into the device's geometry pool (M2.4,
+  `Gfx/Pool.cpp`): `Device::allocate` cuts a range from a few 64 MB gpu buffers, `upload` fills it
+  through staging, and `free` gives it back once the GPU is done with it; shaders read the
+  vertices through the bindless table with the vertex-pulling helpers in `bindless.slang`
+  (`loadElement` decodes the element types mesh files store), and index data is bound from the
+  same buffers. When the device is created it checks uploads and passes by
+  reading results back (`Gfx/Check.cpp`, `Shaders/check.slang`), likewise the geometry pool and
+  vertex pulling, and refuses to start if any is wrong.
 - `Code/RendVk/External/` holds vendored third-party code: VMA (`External/vma/README.md` names
   the release and checksums).
 - `Code/RendVk/Shaders/` holds the Slang sources. `bindless.slang` declares the bindless table
