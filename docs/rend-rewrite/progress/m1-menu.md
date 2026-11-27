@@ -34,12 +34,12 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   (decision 1, with its known limits). The graphics layer gets per-view component swizzles for
   X8R8G8B8 (alpha forced to one), L8, A8L8 and A8. The lookup unwraps the forwarding layer's
   wrapper object to reach the stand-in's texture.
-- [ ] **M1.4 2D draw helper.** The shared dynamic-geometry helper from the README, sized for the
+- [x] **M1.4 2D draw helper.** Done: see the notes below. The shared dynamic-geometry helper from the README, sized for the
   menu: vertices and indices from transient memory, a small set of pipelines (solid colour,
   textured with wrap or clamp and a texture matrix, alpha-only texture, glyphs, lines), the D3D9
   blend modes the menu sets, colour transform (multiply + add), and stencil masking. Shaders in
   `Shaders/ui.slang`, written from scratch.
-- [ ] **M1.5 Swiff draw half.** Move SwiffRender's draw functions (style state, strip flush, fills,
+- [x] **M1.5 Swiff draw half.** Done: see the notes below. Move SwiffRender's draw functions (style state, strip flush, fills,
   line strips, masks, begin/end display) into their own `Code/BF2/` file, a pure move with the D3D9
   build unchanged. Then write the Vulkan version on the helper: the `Shape`,
   `ShapeTextureWrap`, `ShapeTextureClamp`, `Line` and `TS0`-`TS3` technique paths, the per-texture
@@ -104,6 +104,46 @@ Owner decisions, 2026-11-27 (1 and 2 also in the README's decisions):
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M1.4 and M1.5 done
+
+Menu shapes, lines, textured fills, map previews, the background movie and masks draw through
+Vulkan; text does not yet (M1.6).
+
+- M1.4, helper (`Code/RendVk/Draw2D/`, `Shaders/ui.slang`): one vertex format (the font vertex:
+  float3 position, D3DCOLOR, float2 UV), one shader with flags (vertex or constant colour,
+  texture, texgen from the position, Swiff's selector mix), a D3D9 matrix with the move to
+  Vulkan clip space and D3D9 pixel centres folded in, and D3D9's alpha test, all in 128 bytes of
+  push constants. Blend, colour writes, depth/stencil (two-sided too), cull, blend factor and alpha
+  test come from the D3D9 render states the stand-in holds (`bridge::DrawState`), normalised so
+  equal behaviour gives equal pipelines. The menu's 12 pipelines are made when the device is
+  created (`rendvk_prepare_pipelines`, a weak hook the stand-in calls). The plan's separate
+  colour-transform term is not needed: Swiff bakes its cxform into the colours on the CPU. Alpha-only
+  and luminance textures come from the M1.3 swizzles.
+- Stand-in: it now starts (and resets) with D3D9's default render states; it had zeros (colour
+  writes off, among others). `shaderDemoteToHelperInvocation` is enabled: Slang lowers `discard`
+  to it.
+- M1.5, move: `flushStrip` and `sr_drawLineStrip` (the only Swiff functions that draw) moved
+  unchanged into `Geom/SwiffRenderDraw.inc`, included by `SwiffRender.cpp` in place; they use the
+  unit's private types. The renderer-image object of `SwiffRender.cpp` compiled before and after
+  the move is identical (disassembly and `.rodata`). The Vulkan build includes
+  `Code/RendVk/Swiff/SwiffRenderDraw.inc` instead: the same bodies with each pass drawn by the
+  helper, after `stateManagerPreDrawApply` (without it the state manager's deferred states arrive a
+  draw late: masks failed and stale cull and depth states made extra pipelines), with the
+  technique and parameters read back from the effect. TS0-TS3 are logged once and skipped; none
+  was reached.
+- Found on the way: Direct3D 9's `CreateDevice` without `D3DCREATE_FPU_PRESERVE` sets the x87 to
+  single precision, and DXVK does too; the stand-in did not, so the Vulkan client computed at
+  extended precision (Swiff's viewport came out 799 rows high instead of 800, one of many such
+  results). The stand-in now sets the control word as D3D9 does.
+
+Checked: full walk with Escape, Escape, Quit, YES from the loaded map, synchronization
+validation on: 8913 presents, 0 errors, 0 warnings, no pipeline made after the first present.
+All 22 captures compared with the D3D9 flavour's: everything but text matches; edges sampled down
+three columns land on the same rows. The D3D9 flavour builds.
+
+Not checked: the renderer's draw-statistics counters (the Vulkan half does not count), TS0-TS3,
+the in-game HUD's Swiff beyond the Escape menu, point lists and fans in the helper.
 
 ### 2026-11-27 — M1.3 done
 

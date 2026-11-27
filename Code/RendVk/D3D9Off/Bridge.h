@@ -16,13 +16,40 @@ namespace bridge {
 // The graphics device, or null while no D3D9 device exists.
 gfx::Device* device();
 
+// The D3D9 render states a draw half follows, translated (M1.4), and what it needs to know about
+// the open pass. States that are off are given their default values, so equal behaviour gives
+// equal pipeline descriptions.
+struct DrawState
+{
+    gfx::BlendState blend;                // blending and colour writes of render target 0
+    gfx::DepthStencilState depthStencil;  // off when the pass has no depth surface
+    gfx::CullMode cull = gfx::CullMode::none;
+    gfx::FrontFace frontFace = gfx::FrontFace::clockwise;
+    uint8_t stencilRef = 0;
+    uint8_t stencilReadMask = 0xFF;
+    uint8_t stencilWriteMask = 0xFF;
+    gfx::Colour blendConstant{1.0f, 1.0f, 1.0f, 1.0f};
+    bool alphaTest = false;               // D3DRS_ALPHATESTENABLE: alpha * 255 compared with alphaRef
+    gfx::CompareOp alphaCompare = gfx::CompareOp::always;
+    uint8_t alphaRef = 0;
+    gfx::Format colourFormat = gfx::Format::undefined;  // the pass's targets, for pipelines
+    gfx::Format depthFormat = gfx::Format::undefined;
+    uint32_t viewportWidth = 0;           // the D3D9 viewport, for D3D9's pixel centres
+    uint32_t viewportHeight = 0;
+};
+
 // The frame's command list with a pass open on the D3D9 render target 0 and depth surface bound
 // now, started if needed, with the viewport and scissor (if the scissor test is on) taken from the
-// D3D9 state. The pass stays open across calls until the targets change, a copy needs them, or
-// the frame ends at EndScene or Present. Returns null, after logging why once per reason, if no
-// device exists or the render target has no GPU texture. The pass can be a skipped one (the
-// window has no area): draws into it are dropped by the command list.
-gfx::CommandList* pass();
+// D3D9 state; with `state`, also the D3D9 draw state. The pass stays open across calls until the
+// targets change, a copy needs them, or the frame ends at EndScene or Present. Returns null, after
+// logging why once per reason, if no device exists or the render target has no GPU texture. The
+// pass can be a skipped one (the window has no area): draws into it are dropped by the command
+// list.
+gfx::CommandList* pass(DrawState* state = nullptr);
+
+// The formats of the back buffer and of the automatic depth surface (undefined without one), for
+// pipelines made before the first draw. False while no device exists.
+bool backBufferFormats(gfx::Format& colour, gfx::Format& depth);
 
 // The GPU texture behind one of the renderer's D3D9 textures (the IDirect3DBaseTexture9 pointer it
 // holds), with the images changed since their last upload uploaded now. Sample it through

@@ -152,6 +152,7 @@ struct Features
         v12.bufferDeviceAddress = VK_TRUE;
         v13.dynamicRendering = VK_TRUE;
         v13.synchronization2 = VK_TRUE;
+        v13.shaderDemoteToHelperInvocation = VK_TRUE;  // Slang lowers discard to demote
     }
 
     // Names the first required feature that `this` (as queried from a GPU) lacks, or null.
@@ -169,6 +170,7 @@ struct Features
         if (!v12.bufferDeviceAddress) return "bufferDeviceAddress";
         if (!v13.dynamicRendering) return "dynamicRendering";
         if (!v13.synchronization2) return "synchronization2";
+        if (!v13.shaderDemoteToHelperInvocation) return "shaderDemoteToHelperInvocation";
         return nullptr;
     }
 };

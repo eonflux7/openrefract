@@ -147,7 +147,19 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
 - Porting a geometry renderer: first move its draw functions out of the shared file into their
   own file under `Code/BF2/` (a pure move, same behaviour, D3D9 build unchanged). Then write the
   new draw half under `Code/RendVk/`, add the moved file to `BF2_REND_VK_REPLACED` and the new
-  one to `BF2_REND_VK_SOURCES`.
+  one to `BF2_REND_VK_SOURCES`. Where the draw functions use types private to their translation
+  unit, they move into an `.inc` file that the unit includes in place, and the Vulkan build
+  includes its own `.inc` from `Code/RendVk/` instead (an `#if defined(BF2_REND_VK)` hook); the
+  first was `Geom/SwiffRenderDraw.inc` (M1.5). Check the move by compiling the unit before and
+  after and comparing the objects.
+- A draw half keeps everything but the draw call: the effect's `Begin` and passes, the state it
+  sets through the state manager, its statistics. Before each draw it calls
+  `stateManagerPreDrawApply` as the renderer's draw wrappers do, so the deferred states reach the
+  stand-in, and then records the draw through `Code/RendVk/Draw2D/` (2D) with the D3D9 states the
+  stand-in holds (`bridge::DrawState`). Parameters the shader needs are read back from the effect.
+- `Code/RendVk/Draw2D/` is the 2D draw helper (menu, HUD, fonts): one vertex format, one shader
+  (`Shaders/ui.slang`), D3D9 clip space and pixel centres, the D3D9 blend, stencil, cull and
+  alpha-test states. Its pipelines for the menu are made when the device is created.
 - `Code/RendVk/Gfx/` is the graphics layer, built as `bf2_rendvk_gfx`. It includes Vulkan,
   SDL and VMA headers only, never D3D or engine headers, and its public headers expose none of
   their types. Its resource types (handles, formats, usages) are in `Gfx/Resources.h`, pass and
@@ -168,8 +180,10 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   from the renderer's own calls: `BeginScene` starts it, `Clear` clears in a pass on the bound
   targets, `Present` presents it. Its textures have GPU copies (see Texture bridge above).
   `D3D9Off/Bridge.h` is its D3D-free face for the renderer image: the graphics device, the
-  frame's command list with a pass open on the D3D9 targets bound now, and the GPU texture behind a
-  D3D9 texture pointer.
+  frame's command list with a pass open on the D3D9 targets bound now and the D3D9 draw state, and
+  the GPU texture behind a D3D9 texture pointer. Its `CreateDevice` sets the x87 control word as
+  Direct3D 9 does without `D3DCREATE_FPU_PRESERVE` (single precision), which the client's
+  arithmetic depends on (`Platform/X87Compat.h`).
 - Hooks in shared files are `#if defined(BF2_REND_VK)` blocks, kept to a line or two. The first
   is in `Code/RendDX9Abi/PluginEntry.cpp` (`initDll`).
 

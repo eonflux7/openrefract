@@ -28,6 +28,9 @@ namespace bf2fwd {
 IDirect3DBaseTexture9* Real_IDirect3DBaseTexture9(sub::IDirect3DBaseTexture9* p);
 }
 
+// The renderer image's 2D helper makes its pipelines here, once the device exists (Draw2D.cpp).
+extern "C" __attribute__((weak)) void rendvk_prepare_pipelines();
+
 namespace rendvk {
 namespace d3d9off {
 
@@ -1136,6 +1139,121 @@ void fillCaps(D3DCAPS9* caps)
 
 class Direct3D;
 
+// ------------------------------------------------------------------ draw state (M1.4, Bridge.h)
+
+gfx::BlendFactor blendFactor(DWORD b)
+{
+    switch (b)
+    {
+    case D3DBLEND_ZERO: return gfx::BlendFactor::zero;
+    case D3DBLEND_SRCCOLOR: return gfx::BlendFactor::srcColour;
+    case D3DBLEND_INVSRCCOLOR: return gfx::BlendFactor::invSrcColour;
+    case D3DBLEND_SRCALPHA: return gfx::BlendFactor::srcAlpha;
+    case D3DBLEND_INVSRCALPHA: return gfx::BlendFactor::invSrcAlpha;
+    case D3DBLEND_DESTALPHA: return gfx::BlendFactor::dstAlpha;
+    case D3DBLEND_INVDESTALPHA: return gfx::BlendFactor::invDstAlpha;
+    case D3DBLEND_DESTCOLOR: return gfx::BlendFactor::dstColour;
+    case D3DBLEND_INVDESTCOLOR: return gfx::BlendFactor::invDstColour;
+    case D3DBLEND_SRCALPHASAT: return gfx::BlendFactor::srcAlphaSaturate;
+    case D3DBLEND_BLENDFACTOR: return gfx::BlendFactor::constant;
+    case D3DBLEND_INVBLENDFACTOR: return gfx::BlendFactor::invConstant;
+    default: return gfx::BlendFactor::one;  // D3DBLEND_ONE; BOTHSRCALPHA is handled by the caller
+    }
+}
+
+gfx::BlendOp blendOp(DWORD op)
+{
+    switch (op)
+    {
+    case D3DBLENDOP_SUBTRACT: return gfx::BlendOp::subtract;
+    case D3DBLENDOP_REVSUBTRACT: return gfx::BlendOp::reverseSubtract;
+    case D3DBLENDOP_MIN: return gfx::BlendOp::min;
+    case D3DBLENDOP_MAX: return gfx::BlendOp::max;
+    default: return gfx::BlendOp::add;
+    }
+}
+
+gfx::CompareOp compareOp(DWORD f)
+{
+    switch (f)
+    {
+    case D3DCMP_NEVER: return gfx::CompareOp::never;
+    case D3DCMP_LESS: return gfx::CompareOp::less;
+    case D3DCMP_EQUAL: return gfx::CompareOp::equal;
+    case D3DCMP_LESSEQUAL: return gfx::CompareOp::lessEqual;
+    case D3DCMP_GREATER: return gfx::CompareOp::greater;
+    case D3DCMP_NOTEQUAL: return gfx::CompareOp::notEqual;
+    case D3DCMP_GREATEREQUAL: return gfx::CompareOp::greaterEqual;
+    default: return gfx::CompareOp::always;
+    }
+}
+
+gfx::StencilOp stencilOp(DWORD op)
+{
+    switch (op)
+    {
+    case D3DSTENCILOP_ZERO: return gfx::StencilOp::zero;
+    case D3DSTENCILOP_REPLACE: return gfx::StencilOp::replace;
+    case D3DSTENCILOP_INCRSAT: return gfx::StencilOp::incrementClamp;
+    case D3DSTENCILOP_DECRSAT: return gfx::StencilOp::decrementClamp;
+    case D3DSTENCILOP_INVERT: return gfx::StencilOp::invert;
+    case D3DSTENCILOP_INCR: return gfx::StencilOp::incrementWrap;
+    case D3DSTENCILOP_DECR: return gfx::StencilOp::decrementWrap;
+    default: return gfx::StencilOp::keep;
+    }
+}
+
+gfx::Colour colourOf(DWORD c)
+{
+    return {((c >> 16) & 0xFF) / 255.0f, ((c >> 8) & 0xFF) / 255.0f, (c & 0xFF) / 255.0f, ((c >> 24) & 0xFF) / 255.0f};
+}
+
+// The render states a freshly created or reset D3D9 device has (the D3DRENDERSTATETYPE
+// documentation), as far as draws and their pipelines read them.
+void defaultRenderStates(DWORD* rs, bool autoDepth)
+{
+    std::memset(rs, 0, 256 * sizeof(DWORD));
+    rs[D3DRS_ZENABLE] = autoDepth ? D3DZB_TRUE : D3DZB_FALSE;
+    rs[D3DRS_FILLMODE] = D3DFILL_SOLID;
+    rs[D3DRS_SHADEMODE] = D3DSHADE_GOURAUD;
+    rs[D3DRS_ZWRITEENABLE] = TRUE;
+    rs[D3DRS_LASTPIXEL] = TRUE;
+    rs[D3DRS_SRCBLEND] = D3DBLEND_ONE;
+    rs[D3DRS_DESTBLEND] = D3DBLEND_ZERO;
+    rs[D3DRS_CULLMODE] = D3DCULL_CCW;
+    rs[D3DRS_ZFUNC] = D3DCMP_LESSEQUAL;
+    rs[D3DRS_ALPHAFUNC] = D3DCMP_ALWAYS;
+    rs[D3DRS_STENCILFAIL] = rs[D3DRS_STENCILZFAIL] = rs[D3DRS_STENCILPASS] = D3DSTENCILOP_KEEP;
+    rs[D3DRS_STENCILFUNC] = D3DCMP_ALWAYS;
+    rs[D3DRS_STENCILMASK] = rs[D3DRS_STENCILWRITEMASK] = 0xFFFFFFFF;
+    rs[D3DRS_TEXTUREFACTOR] = 0xFFFFFFFF;
+    rs[D3DRS_COLORWRITEENABLE] = rs[D3DRS_COLORWRITEENABLE1] = rs[D3DRS_COLORWRITEENABLE2] =
+        rs[D3DRS_COLORWRITEENABLE3] = 0xF;
+    rs[D3DRS_BLENDOP] = rs[D3DRS_BLENDOPALPHA] = D3DBLENDOP_ADD;
+    rs[D3DRS_SRCBLENDALPHA] = D3DBLEND_ONE;
+    rs[D3DRS_DESTBLENDALPHA] = D3DBLEND_ZERO;
+    rs[D3DRS_CCW_STENCILFAIL] = rs[D3DRS_CCW_STENCILZFAIL] = rs[D3DRS_CCW_STENCILPASS] = D3DSTENCILOP_KEEP;
+    rs[D3DRS_CCW_STENCILFUNC] = D3DCMP_ALWAYS;
+    rs[D3DRS_BLENDFACTOR] = 0xFFFFFFFF;
+    rs[D3DRS_POINTSIZE] = 0x3F800000;  // 1.0f
+    rs[D3DRS_POINTSIZE_MAX] = 0x46800000;  // 16384.0f
+    rs[D3DRS_POINTSCALE_A] = 0x3F800000;
+    rs[D3DRS_MULTISAMPLEANTIALIAS] = TRUE;
+    rs[D3DRS_MULTISAMPLEMASK] = 0xFFFFFFFF;
+    rs[D3DRS_DEBUGMONITORTOKEN] = D3DDMT_ENABLE;
+    rs[D3DRS_TWEENFACTOR] = 0;
+    rs[D3DRS_COLORVERTEX] = TRUE;
+    rs[D3DRS_LOCALVIEWER] = TRUE;
+    rs[D3DRS_DIFFUSEMATERIALSOURCE] = D3DMCS_COLOR1;
+    rs[D3DRS_SPECULARMATERIALSOURCE] = D3DMCS_COLOR2;
+    rs[D3DRS_CLIPPING] = TRUE;
+    rs[D3DRS_LIGHTING] = TRUE;
+    rs[D3DRS_FOGSTART] = 0;
+    rs[D3DRS_FOGEND] = 0x3F800000;
+    rs[D3DRS_FOGDENSITY] = 0x3F800000;
+    rs[D3DRS_MINTESSELLATIONLEVEL] = rs[D3DRS_MAXTESSELLATIONLEVEL] = 0x3F800000;
+}
+
 // ----------------------------------------------------------------------------------- device
 
 // D3DPRESENT_INTERVAL_IMMEDIATE asks not to wait for vertical blank; every other interval waits.
@@ -1188,6 +1306,7 @@ public:
         counter.hit();
         closePass();
         applyPresentParameters(*params);
+        defaultRenderStates(renderStates_, params_.EnableAutoDepthStencil != FALSE);
         gfx_->setPresentMode(presentMode(*params));
         return D3D_OK;
     }
@@ -2376,11 +2495,13 @@ public:
     }
 
     // bridge::pass (Bridge.h).
-    gfx::CommandList* bridgePass()
+    gfx::CommandList* bridgePass(bridge::DrawState* state)
     {
         gfx::CommandList* cmd = openPass(nullptr);
         if (!cmd)
             return nullptr;
+        if (state)
+            drawState(*state);
         gfx::Viewport v;
         v.x = static_cast<float>(viewport_.X);
         v.y = static_cast<float>(viewport_.Y);
@@ -2400,6 +2521,100 @@ public:
     }
 
     gfx::Device* graphics() { return gfx_.get(); }
+
+    // bridge::backBufferFormats.
+    void backBufferFormats(gfx::Format& colour, gfx::Format& depth)
+    {
+        colour = gfx_->swapchainFormat();
+        depth = params_.EnableAutoDepthStencil ? depthFormat(params_.AutoDepthStencilFormat) : gfx::Format::undefined;
+    }
+
+    // The D3D9 draw state for bridge::pass, for the pass openPass has open.
+    void drawState(bridge::DrawState& out)
+    {
+        const DWORD* rs = renderStates_;
+        out = bridge::DrawState();
+        gfx::BlendState& b = out.blend;
+        b.writeMask = static_cast<uint8_t>(rs[D3DRS_COLORWRITEENABLE] & 0xF);
+        if (rs[D3DRS_ALPHABLENDENABLE])
+        {
+            b.enable = true;
+            DWORD src = rs[D3DRS_SRCBLEND], dst = rs[D3DRS_DESTBLEND];
+            if (src == D3DBLEND_BOTHSRCALPHA)
+            {
+                src = D3DBLEND_SRCALPHA;
+                dst = D3DBLEND_INVSRCALPHA;
+            }
+            else if (src == D3DBLEND_BOTHINVSRCALPHA)
+            {
+                src = D3DBLEND_INVSRCALPHA;
+                dst = D3DBLEND_SRCALPHA;
+            }
+            b.srcColour = blendFactor(src);
+            b.dstColour = blendFactor(dst);
+            b.colourOp = blendOp(rs[D3DRS_BLENDOP]);
+            if (rs[D3DRS_SEPARATEALPHABLENDENABLE])
+            {
+                b.srcAlpha = blendFactor(rs[D3DRS_SRCBLENDALPHA]);
+                b.dstAlpha = blendFactor(rs[D3DRS_DESTBLENDALPHA]);
+                b.alphaOp = blendOp(rs[D3DRS_BLENDOPALPHA]);
+            }
+            else
+            {
+                b.srcAlpha = b.srcColour;
+                b.dstAlpha = b.dstColour;
+                b.alphaOp = b.colourOp;
+            }
+            out.blendConstant = colourOf(rs[D3DRS_BLENDFACTOR]);
+        }
+
+        out.colourFormat = passColourFormat_;
+        out.depthFormat = passDepthFormat_;
+        if (passDepthFormat_ != gfx::Format::undefined)
+        {
+            gfx::DepthStencilState& ds = out.depthStencil;
+            // A test that always passes and writes nothing is no test.
+            if (rs[D3DRS_ZENABLE] && (rs[D3DRS_ZWRITEENABLE] || rs[D3DRS_ZFUNC] != D3DCMP_ALWAYS))
+            {
+                ds.depthTest = true;
+                ds.depthWrite = rs[D3DRS_ZWRITEENABLE] != 0;
+                ds.depthCompare = compareOp(rs[D3DRS_ZFUNC]);
+            }
+            const bool hasStencil = passDepthFormat_ == gfx::Format::d24UnormS8 ||
+                                    passDepthFormat_ == gfx::Format::d32FloatS8;
+            if (hasStencil && rs[D3DRS_STENCILENABLE])
+            {
+                ds.stencilTest = true;
+                ds.front = gfx::StencilFace{stencilOp(rs[D3DRS_STENCILFAIL]), stencilOp(rs[D3DRS_STENCILZFAIL]),
+                                            stencilOp(rs[D3DRS_STENCILPASS]), compareOp(rs[D3DRS_STENCILFUNC])};
+                ds.back = rs[D3DRS_TWOSIDEDSTENCILMODE]
+                              ? gfx::StencilFace{stencilOp(rs[D3DRS_CCW_STENCILFAIL]),
+                                                 stencilOp(rs[D3DRS_CCW_STENCILZFAIL]),
+                                                 stencilOp(rs[D3DRS_CCW_STENCILPASS]),
+                                                 compareOp(rs[D3DRS_CCW_STENCILFUNC])}
+                              : ds.front;
+                out.stencilRef = static_cast<uint8_t>(rs[D3DRS_STENCILREF]);
+                out.stencilReadMask = static_cast<uint8_t>(rs[D3DRS_STENCILMASK]);
+                out.stencilWriteMask = static_cast<uint8_t>(rs[D3DRS_STENCILWRITEMASK]);
+            }
+        }
+
+        // D3D9 culls in screen space with clockwise front faces, as the graphics layer does.
+        switch (rs[D3DRS_CULLMODE])
+        {
+        case D3DCULL_CW: out.cull = gfx::CullMode::front; break;
+        case D3DCULL_CCW: out.cull = gfx::CullMode::back; break;
+        default: out.cull = gfx::CullMode::none; break;
+        }
+        if (rs[D3DRS_ALPHATESTENABLE] && rs[D3DRS_ALPHAFUNC] != D3DCMP_ALWAYS)
+        {
+            out.alphaTest = true;
+            out.alphaCompare = compareOp(rs[D3DRS_ALPHAFUNC]);
+            out.alphaRef = static_cast<uint8_t>(rs[D3DRS_ALPHAREF]);
+        }
+        out.viewportWidth = viewport_.Width;
+        out.viewportHeight = viewport_.Height;
+    }
 
 private:
     // Ends the open pass, if any. Called whenever the targets it was begun on change, at
@@ -2447,6 +2662,7 @@ private:
             pass.name = "back buffer";
             pass.colour[0].swapchain = true;
             gfx_->swapchainExtent(width, height);
+            passColourFormat_ = gfx_->swapchainFormat();
         }
         else if (!gpuSurface(target, g) || (static_cast<const Surface*>(target)->usage() & D3DUSAGE_DEPTHSTENCIL))
         {
@@ -2472,14 +2688,20 @@ private:
             pass.colour[0].texture = g.texture;
             width = g.width;
             height = g.height;
+            gfx::Swizzle unused;
+            gpuFormat(static_cast<const Surface*>(target)->image().format, passColourFormat_, unused);
         }
+        passDepthFormat_ = gfx::Format::undefined;
 
         Surface* depth = static_cast<Surface*>(depthStencil_);
         if (depth && gpuSurfaces_.count(depth))
         {
             const Image& image = depth->image();
             if (image.width >= width && image.height >= height)
+            {
                 pass.depth.texture = depth->gpu();
+                passDepthFormat_ = depthFormat(image.format);
+            }
             else
             {
                 static Counter counter("pass with a depth surface smaller than its target (depth dropped)",
@@ -2685,6 +2907,8 @@ private:
     IDirect3DSurface9* passTarget_ = nullptr;
     IDirect3DSurface9* passDepth_ = nullptr;
     gfx::Texture passColour_;            // the open pass's colour texture; null for the swapchain
+    gfx::Format passColourFormat_ = gfx::Format::undefined;  // the open pass's formats
+    gfx::Format passDepthFormat_ = gfx::Format::undefined;
 
     // Statistics, logged when the device is destroyed: textures created by format, and uploads.
     struct FormatStats
@@ -2809,6 +3033,23 @@ private:
     Device* device_;
 };
 
+// What Direct3D 9 does to the calling thread's x87 control word when a device is created without
+// D3DCREATE_FPU_PRESERVE, as DXVK reproduces it: single precision, round to nearest, all
+// exceptions masked. The client relies on it: its arithmetic is rounded to 24 bits from then on
+// (Platform/X87Compat.h), and results such as the Swiff viewport's height depend on it.
+void setupFpu()
+{
+#if defined(__i386__) || defined(__x86_64__)
+    uint16_t control = 0;
+    __asm__ __volatile__("fnstcw %0" : "=m"(control));
+    control = static_cast<uint16_t>((control & 0xF0C0u) | 0x003Fu);
+    __asm__ __volatile__("fldcw %0" : : "m"(control));
+    static Counter counter("CreateDevice set the x87 control word to single precision (no FPU_PRESERVE)",
+                           Kind::note);
+    counter.hit();
+#endif
+}
+
 class Direct3D final : public Gen_IDirect3D9<Direct3D>
 {
 public:
@@ -2915,6 +3156,10 @@ public:
             return D3DERR_NOTAVAILABLE;
         }
         *out = new Device(this, creation, *params, std::move(gfx));
+        if (!(flags & D3DCREATE_FPU_PRESERVE))
+            setupFpu();
+        if (rendvk_prepare_pipelines)
+            rendvk_prepare_pipelines();
         return D3D_OK;
     }
 };
@@ -2931,6 +3176,7 @@ Device::Device(Direct3D* d3d, const D3DDEVICE_CREATION_PARAMETERS& creation,
     checkUploads_ = check && std::strcmp(check, "0") != 0;
     D3DPRESENT_PARAMETERS copy = params;
     applyPresentParameters(copy);
+    defaultRenderStates(renderStates_, params_.EnableAutoDepthStencil != FALSE);
     g_device = this;
 }
 
@@ -3112,7 +3358,7 @@ gfx::Device* device()
     return d3d9off::g_device ? d3d9off::g_device->graphics() : nullptr;
 }
 
-gfx::CommandList* pass()
+gfx::CommandList* pass(DrawState* state)
 {
     if (!d3d9off::g_device)
     {
@@ -3120,7 +3366,15 @@ gfx::CommandList* pass()
         counter.hit();
         return nullptr;
     }
-    return d3d9off::g_device->bridgePass();
+    return d3d9off::g_device->bridgePass(state);
+}
+
+bool backBufferFormats(gfx::Format& colour, gfx::Format& depth)
+{
+    if (!d3d9off::g_device)
+        return false;
+    d3d9off::g_device->backBufferFormats(colour, depth);
+    return true;
 }
 
 gfx::Texture texture(const void* d3dTexture)
