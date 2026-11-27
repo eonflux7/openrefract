@@ -65,7 +65,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   the intro path is censused when this task starts.
 - ~~**M1.9 Loading screen.**~~ Dropped by the census: the loading and loaded-map screens drew only Swiff and font paths, and `LoadingScreen.cpp` drew nothing; M1.10's walk checks them. `LoadingScreen.cpp` and the HUD loading screen draw while a map loads,
   so M2 starts with a visible load. The map itself does not draw (M2).
-- [ ] **M1.10 Close.** A scripted walk through the menu (`tools/rendvk/menu-walk.txt`: every main
+- [x] **M1.10 Close.** Done: see the summary and notes below. A scripted walk through the menu (`tools/rendvk/menu-walk.txt`: every main
   menu page, options, the map list, credits, a single-player start to the loading and loaded-map
   screens, then quit through the Quit button), validation-clean with
   synchronization validation; screenshots of each page beside the D3D9 flavour's in the notes
@@ -101,9 +101,60 @@ Owner decisions, 2026-11-27 (1 and 2 also in the README's decisions):
    frame. Resolution changes from the video options menu, minimise and alt-tab stay unchecked until
    M5 ("video options work").
 
+## Summary
+
+M1 is done: the menu, its text, bitmaps, map previews and background movie, the loading and
+loaded-map screens and the intro movies draw through the Vulkan layer, validation-clean with
+synchronization validation, and nothing in them goes through D3D9.
+
+What was learned and what it changes:
+
+- The menu is three draw halves only: Swiff (`flushStrip`, `sr_drawLineStrip`), fonts
+  (`FontRenderer::flush`, `drawSelection`) and the intro movie (`FSMoviePlayer::drawFrame`). The
+  census (M1.1) dropped the menu quads, render targets and the loading screen (M1.7, M1.9); they
+  come back with the HUD in M5 if anything draws through them.
+- The porting pattern held for all three: a pure move into an `.inc` (object compared), then a
+  Vulkan `.inc` that keeps the body and swaps only the draw call, after `stateManagerPreDrawApply`,
+  with parameters read back from the effect. Two rules came out of it: the deferred states must be
+  applied before reading the draw state (M1.5), and vertices that live in a D3D9 vertex buffer are
+  read back from it, not from the current lock, because callers reuse vertices across frames (M1.6).
+- The texture bridge (decision 1) covered every texture the menu and the intros use, including the
+  per-frame Bink uploads, without touching the loaders. Its limits are unchanged and now matter
+  for M2: textures exist twice, and uploads happen before the frame.
+- Engine arithmetic depends on the x87 precision Direct3D 9 sets at device creation (M1.5); the
+  stand-in now sets it. Any future replacement of the stand-in must keep doing so.
+- The 2D helper's single shader and vertex format were enough for Swiff, fonts and video. It has
+  no fans (the movie converts its quad) and draws at depth 0; both are fine for 2D.
+
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M1.10 done
+
+Checked on the final M1 binaries (`out/build/rend-vk`, `out/build/linux-client`), 1280x800,
+copied profile state, warm effect cache:
+
+- Full walk (`tools/rendvk/menu-walk.txt` with the quit tail from the M1.3 run notes),
+  `--skip-intros`, synchronization validation, `BF2_REND_VK_TEXTURE_CHECK=1`: all 19 captures,
+  8930 presents, the device destroyed with 0 validation errors and 0 warnings, 7571 uploads read
+  back identical, 353648 bindings all of textures with a GPU copy, no pipeline made after the
+  first present.
+- Captures beside the D3D9 flavour's from the same script: [m1/menu-walk.jpg](m1/menu-walk.jpg)
+  (D3D9 left, Vulkan right). 17 of the 19 differ in at most one pixel by more than 24 levels; the
+  credits scroll and the load progress are at other frames in the two runs. The intro movies are in [m1/intros.jpg](m1/intros.jpg) (M1.8 run).
+- Call summary: a census of the walk up to the loaded-map screen
+  (`BF2_REND_VK_CENSUS`, `census.py --group`) has no D3D9 draw left in any phase but the startup
+  multisample probe's one `DrawPrimitiveUP` (`rendererRenderProbe`, M1.1; it matters with
+  anti-aliasing, M4). The full walk's skipped `DrawPrimitive` (9142) and `DrawIndexedPrimitive`
+  (82738) are all from inside the game after the first Escape: the 3D scene (M2, M3) and the HUD
+  (M5).
+- Reset: the startup `Reset` happens in every run and the frame keeps drawing after it.
+- Both flavours build.
+
+Not checked (carried to later milestones): mode changes, minimise and alt-tab (M5, decision 4);
+the in-game HUD's Swiff and text beyond the Escape menu (M5); TS0-TS3, glyph-cache copies and
+point lists (logged if they turn up); an undecodable movie (M1.8).
 
 ### 2026-11-27 — M1.8 done
 

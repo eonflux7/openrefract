@@ -16,7 +16,7 @@ would draw stops visibly.
 
 Tasks: [progress/m0-foundations.md](progress/m0-foundations.md)
 
-## M1: Menu on screen (active)
+## M1: Menu on screen (done)
 
 Goal: the main menu draws and responds through the new renderer.
 
