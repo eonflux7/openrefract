@@ -16,12 +16,14 @@ would draw stops visibly.
 
 Tasks: [progress/m0-foundations.md](progress/m0-foundations.md)
 
-## M1: Menu on screen (planned)
+## M1: Menu on screen (active)
 
 Goal: the main menu draws and responds through the new renderer.
 
 Done when: the Swiff menus draw with their fonts and bitmaps, menu render targets and map previews
 work, and the intro videos play or are skipped cleanly.
+
+Tasks: [progress/m1-menu.md](progress/m1-menu.md)
 
 ## M2: A map renders (planned)
 

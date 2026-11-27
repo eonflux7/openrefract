@@ -166,3 +166,10 @@ Newest last. A decision that replaces an earlier one says so.
   binary, not built from source (owner decision, M0.5).
 - 2026-11-27: VMA 3.5.0 is vendored as its single header, pinned by release tag and checksum, not
   taken from a package or fetched at configure time (owner decision, M0.6).
+- 2026-11-27: Textures reach the GPU through a bridge in the D3D9 stand-in: each stand-in texture
+  gets a `gfx::Texture` and a bindless index, uploaded when it is filled. Loading code, D3DX and
+  `TextureManager` stay as they are; whether `TextureManager` is replaced is decided in M2. Chosen
+  over replacing `TextureManager` now, which would not cover Swiff, fonts and video (owner
+  decision, M1).
+- 2026-11-27: The swapchain stays UNORM and the menu is drawn in gamma space, as authored. A linear
+  HDR target under it comes with the 3D scene (M2 or M4) (owner decision, M1).
