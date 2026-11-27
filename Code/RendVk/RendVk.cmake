@@ -17,6 +17,7 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/RendVk.cpp"
         "${BF2_REND_VK_DIR}/Draw2D/Draw2D.cpp"
         "${BF2_REND_VK_DIR}/Scene/Scene.cpp"
+        "${BF2_REND_VK_DIR}/Scene/SceneLight.cpp"
         "${BF2_REND_VK_DIR}/Texture/Texture.cpp"
         "${BF2_REND_VK_DIR}/Mesh/Mesh.cpp"
         "${BF2_REND_VK_DIR}/Mesh/StaticMeshQueue.cpp"

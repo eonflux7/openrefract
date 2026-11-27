@@ -1,4 +1,4 @@
-// rend-rewrite M2.7: the world's draw queue and material records.
+// rend-rewrite M2.7, M2.8: the world's draw queue and material records.
 //
 // The queued geometry renderers (static meshes since M2.7; bundled and skinned meshes in M3) add
 // one draw per visible material while the ObjectDrawer walks the scene. A draw names its geometry
@@ -8,9 +8,10 @@
 // transparent bucket where retail flushes its transparency queue; a flush sorts the bucket, writes
 // the frame's records into transient memory and draws them into the open scene pass with
 // Shaders/mesh.slang, which reads everything through the bindless table (vertex pulling, no vertex
-// layouts). Records are rebuilt every frame from the walk; a persistent GPU scene can fill the same
-// records later (README, decisions). No D3D or engine type appears here.
-// Design: docs/rend-rewrite/ (M2.7).
+// layouts) and lights it with the frame's sun and sky (scene::Lighting) and the draw's lightmap.
+// Records are rebuilt every frame from the walk; a persistent GPU scene can fill the same records
+// later (README, decisions). No D3D or engine type appears here.
+// Design: docs/rend-rewrite/ (M2.7, M2.8).
 #ifndef RENDVK_QUEUE_QUEUE_H
 #define RENDVK_QUEUE_QUEUE_H
 
@@ -50,6 +51,22 @@ enum Layer
     kLayerCount,
 };
 
+// How a material is lit (Shaders/mesh.slang). Every model draws twice the light times the
+// material's colour, as retail's static-mesh shaders do.
+enum class Lighting : uint8_t
+{
+    // RaShaderSTM's vertex lighting: the sun's N.L, gated by the lightmap's green channel; the sky
+    // colour times the sky term, scaled by its blue channel; the baked point lights' colour times
+    // its red channel. Without a lightmap the channels are 0, 1, 1.
+    staticMesh,
+    // RaShaderLeaf: the tree sun with a wrapped N.L ((N.L + 0.6) / 1.4) plus the tree ambient,
+    // both scaled by the draw's light scale (sun squared); alpha doubled.
+    leaf,
+    // RaShaderTrunkSTMDetail: the static sun's N.L plus the static sky colour as ambient, scaled
+    // like the leaves'.
+    trunk,
+};
+
 // What a material record holds. A layer's texture is sampled only when its feature is set; a
 // null texture reads as the table's placeholder (opaque black). `texcoord` is the texture
 // coordinate set each layer reads: the index of a texcoord element of the geometry
@@ -60,6 +77,7 @@ struct Material
     gfx::Texture textures[kLayerCount];
     uint8_t texcoord[kLayerCount] = {};
     float alphaRef = 127.0f / 255.0f;
+    Lighting lighting = Lighting::staticMesh;
 };
 
 // The two buckets. Opaque draws are sorted to change state least; transparent ones back to front,
@@ -74,7 +92,10 @@ enum class Bucket : uint8_t
 // addMaterial, this frame) and the world matrix at `transform` (16 floats, D3D9's row-vector
 // order; affine). Indices are read from `firstIndex` on, each added to `vertexOffset` (D3D9's base
 // vertex). Draws that name the same transform source share one transform record; the matrix is
-// read when the draw is added.
+// read when the draw is added. The lighting inputs are the instance's: a baked lightmap read with
+// texture coordinate set `lightmapSet` placed into its atlas (uv * offset.xy + offset.zw, after the
+// geometry's texture-coordinate scale; a set outside 0 to 5, or a geometry without that set, draws
+// without it), and the light scale the tree models apply.
 struct Draw
 {
     const mesh::Geometry* geometry = nullptr;
@@ -87,6 +108,10 @@ struct Draw
     float opacity = 1.0f;   // multiplies alpha
     float distance = 0.0f;  // from the camera, for ordering the transparent bucket
     Bucket bucket = Bucket::opaque;
+    gfx::Texture lightmap;  // none: the static-mesh model's channels are 0, 1, 1
+    uint8_t lightmapSet = 0;
+    float lightmapOffset[4] = {1.0f, 1.0f, 0.0f, 0.0f};
+    float lightScale = 1.0f;
 };
 
 // Starts the frame's queue empty: drops draws, materials and transforms of an earlier frame that

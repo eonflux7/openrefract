@@ -69,14 +69,17 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   geometry (`mesh::Geometry`), material and transform source, for every queued mesh type, not by
   one retail entry per material per frame, so a GPU culling pass can fill the queue later. The
   CPU cost of the static per-frame walk filling it is measured (M2.11 reads it).
-- [ ] **M2.8 Lighting inputs.** Base colour times baked lightmap, one directional sun and a
+- [x] **M2.8 Lighting inputs.** Done: see the notes below; the hemisphere ambient is retail's sky term, not the hemi map, and the near trees are reached only through overgrowth (M3) (notes). Base colour times baked lightmap, one directional sun and a
   hemisphere ambient from `LightManager`'s colours, alpha test (decision 4). One Slang shader for
   static meshes. The light colours the world function writes into the Ra constant table
   (`raShaderConstantsAt`) move into our frame constants. Point lights (the `pointlight`
   permutations and terrain passes 1 and 13) are outside the scope, with shadows (M4). Revised by the
   plan check: the frame constants read the sources (`LightManager`'s colours, the terrain's sun,
   `HemiMapManager`), not the Ra table, and the Vulkan world half stops writing the Ra constants:
-  no `RaShader` draws in that build, so nothing reads them.
+  no `RaShader` draws in that build, so nothing reads them. Revised by M2.8: static meshes read
+  neither the terrain's sun nor the hemi map in retail, so the frame constants carry the light
+  manager's colours and the sky light's direction only; the terrain's sun goes with M2.9 and the
+  hemi map with the renderers that read it (M3).
 - [ ] **M2.9 Terrain.** Terrain's buffer creation and draw half move the same way (`Terrain.cpp`,
   `TerrainDraw.cpp`). One shader for the colour map, detail textures and lightmap, not retail's
   passes; the surrounding patches out to the horizon. CPU LOD and culling stay. Water is M3.
@@ -124,6 +127,63 @@ new layer and does not work around retail structures where the boundary allows i
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M2.8 done
+
+- Sources, read in `Shaders_client.zip` as a content reference: `RaShaderSTM.fx` (vertex-lit path,
+  `getDiffuseVertexLighting`), `RaShaderLeaf.fx`, `RaShaderTrunkSTMDetail.fx` (and `RaShaderTrunkSTMBase.fx`,
+  which is it without the detail map), `RaCommon.fx` (`CEXP` is the identity from ps 2.0 on). All
+  three draw twice the light times the material colour. Static meshes: the sun's
+  `saturate(N.L) * StaticSunColor` gated by the lightmap's green channel, the sky term
+  `0.65 * StaticSkyColor * (1 - saturate(0.2 * N.L))` scaled by its blue channel, and
+  `SinglePointColor` by its red channel; without the lightmap permutation the channels act as 0, 1, 1,
+  which the shader uses for draws without a lightmap. Leaves: the tree sun times
+  `saturate((N.L + 0.6) / 1.4)` plus the tree ambient, alpha doubled (`mul_x4` of the halved vertex
+  colour) and tested at 127. Trunks: the static sun's `saturate(N.L)` plus the static sky colour as
+  ambient. For both tree models the arms in `drawVanilla` scale the sun by `m_float25C` squared and
+  the ambient by `m_float25C`.
+- Frame constants (`frame.slang`, `Scene.cpp`, 272 bytes): the sky light's direction and the light
+  manager's static sun, static sky, tree sun, tree ambient and single-point colours, read when the
+  scene begins (`scene::readLighting`, new `Scene/SceneLight.cpp`, built into the renderer image so
+  `Scene.h` stays free of engine types). The world half no longer writes the Ra constant table: the
+  global time, the light colours, the terrain's sun, the road fade, the accumulation map and the
+  base hemi map are gone. Kept: `g_waterClock` (the terrain's water reads it; now advanced without
+  the Ra table's guard) and `postProductionUpdateFog`, because `NametagManager::calcFog` reads its
+  FogRange from the table on the CPU. Static meshes read neither the terrain's sun (the terrain's
+  own effect parameter, M2.9) nor the hemi map (bundled and skinned meshes, particles, decals: M3)
+  in retail, so neither is in the frame constants; the task's hemisphere ambient is the STM sky term.
+- Queue: the draw record is 48 bytes (lightmap texture, its texture-coordinate set, the light
+  scale, the atlas offset); the material record's spare word names the lighting model
+  (`queue::Lighting`). The static-mesh draw passes the instance's lightmap (`m_dword26C`, used when
+  the key has bit 0x1, as `RaShaderSTM` reads it), the offset words +0x270..+0x27C as
+  `staticMeshStoreLightMapOffset` stores them, set `m_extraUvCount`, and `m_float25C`. The sun is
+  applied in world space (normals through the transform's rotation; colour-packed normals decoded as
+  `n * 2 - 1`), so the walk's step 6 (the per-instance object-space sun direction) is left out of
+  the Vulkan file; it had no other reader.
+- Runs (RelWithDebInfo, validation on, copied profile state, warm effect cache): the fly-over, 6713
+  frames, exit 0, no validation messages; the ground walk (`map-census.txt`), 5430 frames, exit 0,
+  no validation messages. Static meshes are lit: sunlit and shaded faces, and the baked shadows
+  (one cooling tower's on the other, under roof overhangs) match the D3D9 flavour's
+  `flyover-d3d9.jpg` closely: [m2/lit-static-meshes.jpg](m2/lit-static-meshes.jpg) (D3D9 left,
+  Vulkan right; ground and plant views). Frame times (game capped at 100 fps): fly-over GPU scene
+  pass p50 0.04 to 0.24 ms per phase (M2.7: 0.03 to 0.14), static mesh walk p50 0.10, max 0.42;
+  frames over 16.7 ms are the capture frames. Ground walk: static mesh walk p50 0.14, max 0.76;
+  `ObjectDrawer` p50 2.89, p99 9.94, max 27.9 (M2.7: 1.75, 6.29, 15.9; 48 of 4820 frames over 10 ms),
+  the difference lying in the bundled and skinned walks and culling it also times, not the static
+  walk; M2.11 watches it.
+- The open question from M2.7, where M2.1's `RaShaderTrunkSTMDetail` draws came from: from
+  `OverGrowth::render` (`OverGrowthRender.cpp`), which draws the near overgrowth trees as pooled
+  `StaticMesh` geometries through `StaticMesh::draw` (+0x18), with their distance fade. The Vulkan
+  world half skips that call (M3), and the walk itself returns early for overgrowth-owned instances
+  unless `renderer.drawOvergrowth` (0x6A7) is set, so no tree reaches the queue on Dalian Plant.
+  `render` also updates and queues the far cells (`LeafOG`, `TrunkOG`) into the Ra queues, so it
+  stays skipped until M3 ports the cells; its near trees then come into our queue unchanged. A
+  validation run with the call put back (not committed) drew the near birches through the leaf and
+  trunk models (`nc_birch_cluster01` and its `_lod`: trunk, trunk with detail, leaf), with the alpha
+  test and colour close to the D3D9 flavour's; exit 0, no validation messages.
+- Not checked: whether any drawn mesh went without a lightmap (the path for one is the 0, 1, 1
+  channels). Not reached: the transparent bucket with data, triangle strips, a map unload. The D3D9
+  flavour builds; no file under `Code/BF2/` changed.
 
 ### 2026-11-27 — Decision: removing the D3D9 layer
 

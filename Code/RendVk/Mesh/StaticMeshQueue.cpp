@@ -1,8 +1,8 @@
-// rend-rewrite M2.7: static meshes into the queue (Queue/Queue.h). The Vulkan StaticMesh draw
+// rend-rewrite M2.7, M2.8: static meshes into the queue (Queue/Queue.h). The Vulkan StaticMesh draw
 // (Mesh/StaticMeshDraw.inc, included by Geom/StaticMesh.cpp) walks its instances as retail does
 // and calls staticMeshQueue for each visible material; this file turns the template's material
-// into a material record and the instance into a draw. Built into the renderer image, where the
-// template types live. Design: docs/rend-rewrite/ (M2.7).
+// into a material record and the instance into a draw with its lighting inputs. Built into the
+// renderer image, where the template types live. Design: docs/rend-rewrite/ (M2.7, M2.8).
 #include "../../RendDX9Abi/ThunkAbi.h"
 #include "../../BF2/Geom/StaticMeshTemplate.h"
 #include "../../BF2/RendDX9/Texture.h"
@@ -13,6 +13,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 
 namespace dice {
 namespace hfe {
@@ -31,7 +32,8 @@ namespace vkq = ::rendvk::queue;
 // is drawn without the alpha-test permutation, and alpha testing on for alpha modes 1 and 2 (the
 // AlphaTest parameter, staticMeshMaterialBindTextures). Parallax detail is drawn as plain detail.
 // Leaves (0xF0, RaShaderLeaf) are base with alpha test, both faces; trunks (0xF9 base and detail,
-// 0xFA base only, RaShaderTrunkSTMDetail) take their alpha from the opacity alone.
+// 0xFA base only, RaShaderTrunkSTMDetail) take their alpha from the opacity alone. Each is lit with
+// its shader's model (queue::Lighting).
 vkq::Material materialRecord(const StaticMeshMaterial* material, unsigned int key)
 {
     const ShaderMaterial* const shader = material->m_shaderMaterial;
@@ -56,11 +58,13 @@ vkq::Material materialRecord(const StaticMeshMaterial* material, unsigned int ke
     if (technique == 0xF0000000u)
     {
         m.features = vkq::featureBase | vkq::featureAlphaTest | vkq::featureTextureAlpha | vkq::featureTwoSided;
+        m.lighting = vkq::Lighting::leaf;
     }
     else if (technique == 0xF9000000u || technique == 0xFA000000u)
     {
         m.features = vkq::featureBase | (technique == 0xF9000000u ? vkq::featureDetail : 0u) |
                      (alphaTest ? vkq::featureAlphaTest : 0u);
+        m.lighting = vkq::Lighting::trunk;
     }
     else
     {
@@ -102,7 +106,8 @@ vkq::Material materialRecord(const StaticMeshMaterial* material, unsigned int ke
 } // namespace
 
 void staticMeshQueue(StaticMeshMaterial* material, unsigned int key, const float* transform, float opacity,
-                     float distance, bool transparent)
+                     float distance, bool transparent, const dx9rend::EngineTexture* lightmap,
+                     const float* lightmapOffset, float lightScale)
 {
     if (!material->m_primitiveCount)   // RaShader::draw draws nothing for it
         return;
@@ -123,6 +128,17 @@ void staticMeshQueue(StaticMeshMaterial* material, unsigned int key, const float
     draw.opacity = opacity;
     draw.distance = distance;
     draw.bucket = transparent ? vkq::Bucket::transparent : vkq::Bucket::opaque;
+    // The lightmap, for a key with the lightmap bit (0x1) as RaShaderSTM reads it: texture
+    // coordinate set m_extraUvCount, the one the template's lightmap stream holds
+    // (m_uvStreams[m_extraUvCount - 1], staticMeshMaterialSetupTechnique).
+    if (lightmap && (key & 0x1u) && (key & 0xFF000000u) == 0u)
+    {
+        draw.lightmap = ::rendvk::texture::of(lightmap);
+        const int set = material->m_template->m_extraUvCount;
+        draw.lightmapSet = static_cast<uint8_t>(set > 0 && set < 6 ? set : 6);  // 6: none (Queue.cpp)
+        std::memcpy(draw.lightmapOffset, lightmapOffset, sizeof(draw.lightmapOffset));
+    }
+    draw.lightScale = lightScale;
     vkq::add(draw);
 }
 

@@ -1,24 +1,33 @@
-// rend-rewrite M2.3: the Vulkan world half of Renderer::renderFrame. Included by
+// rend-rewrite M2.3, M2.8: the Vulkan world half of Renderer::renderFrame. Included by
 // Code/BF2/RendDX9/BF2Render.cpp inside renderFrame's scene bracket in place of
 // RendDX9/BF2RenderWorld.inc, so it sees that function's locals (time, timeF). Not a translation
 // unit of its own.
 //
 // It keeps the D3D9 half's order and its CPU work - the light frame, the particle frame, the
-// ObjectDrawer's queue fill, the light and hemi-map constants - and draws the world into the scene
-// (Scene/Scene.h): the scene pass opens with the camera of the render view, the ported passes draw
-// into it in their retail places, and the tonemap writes it into the swapchain. A pass that is not
-// ported is logged once (scene::skip) and not called; the Ra queues the frame filled are emptied
-// without drawing (renderQueuesDiscard). Static meshes fill our queue (Queue/Queue.h, M2.7): its
-// opaque bucket is drawn where retail flushes the world queues, its transparent bucket where
-// retail flushes the transparency queue. After the tonemap the back buffer's depth and stencil are
-// cleared, as the D3D9 half's frame clear does, for the overlays drawn after this half.
+// ObjectDrawer's queue fill - and draws the world into the scene (Scene/Scene.h): the scene pass
+// opens with the camera of the render view and the frame's light read from the light manager
+// (M2.8), the ported passes draw into it in their retail places, and the tonemap writes it into
+// the swapchain. A pass that is not ported is logged once (scene::skip) and not called; the Ra
+// queues the frame filled are emptied without drawing (renderQueuesDiscard). Static meshes fill our
+// queue (Queue/Queue.h, M2.7): its opaque bucket is drawn where retail flushes the world queues,
+// its transparent bucket where retail flushes the transparency queue. After the tonemap the back
+// buffer's depth and stencil are cleared, as the D3D9 half's frame clear does, for the overlays
+// drawn after this half.
+//
+// The Ra constant table is not written (M2.8): no RaShader draws in this build, and the light the
+// queue's shader needs is in the scene's frame constants. Left out: the global time, the light
+// colours, the terrain's sun, the road fade, the accumulation map and the base hemi map. Static
+// meshes read neither the terrain's sun nor the hemi map in retail; the terrain (M2.9) and the
+// hemi-mapped renderers (M3) take theirs from their sources when they are ported. The fog update
+// stays: NametagManager::calcFog reads its FogRange on the CPU.
 
             geom::prepareLightFrame(time);
             postProductionModeSelectorFrameStart(g_renderTargetSystem);
 
             ::rendvk::scene::skip("LightManager::renderShadowMaps", "M4");
 
-            // The camera: IRenderView's world-to-view matrix and projection, converted to reverse-Z.
+            // The camera: IRenderView's world-to-view matrix and projection, converted to reverse-Z;
+            // the light: the light manager's sky light and colours (M2.8).
             ::rendvk::gfx::CommandList* sceneCommands = 0;
             {
                 IRenderView* const view = rendererGetRenderView();
@@ -28,7 +37,7 @@
                     view->getInverseViewMatrixPtr()->m, view->getProjectionMatrixPtr()->m,
                     &cameraMatrix[12], nearPlane, nearPlane + view->getFarPlane(),
                     view->getProjectionMode() == 1);
-                sceneCommands = ::rendvk::scene::begin(sceneView);
+                sceneCommands = ::rendvk::scene::begin(sceneView, ::rendvk::scene::readLighting());
             }
             if (!sceneCommands)
             {
@@ -44,47 +53,9 @@
                     geom::asParticleSystemManager(geom::g_ParticleSystemManager));
             }
 
-            // The Ra constants block, as the D3D9 half writes it (M2.8 moves the light colours into
-            // the scene's frame constants).
-            if (g_raShaderConstants)
-            {
-                *reinterpret_cast<float*>(raShaderConstantsAt(148)) += static_cast<float>(m_frameTime);
-                g_waterClock += static_cast<float>(m_frameTime);
-            }
-            if (g_raShaderConstants && geom::g_LightManager)
-            {
-                geom::LightManager* const lights = geom::g_LightManager;
-                const Vec3& staticSky = lights->getStaticSkyColor();
-                *reinterpret_cast<Vec3*>(raShaderConstantsAt(0x1F8)) = staticSky;
-
-                const Vec3& treeSky = lights->getTreeSkyColor();
-                Vec3& treeSkyConstant = *reinterpret_cast<Vec3*>(raShaderConstantsAt(0x154));
-                treeSkyConstant.x = treeSky.x * 0.5f;
-                treeSkyConstant.y = treeSky.y * 0.5f;
-                treeSkyConstant.z = treeSky.z * 0.5f;
-
-                *reinterpret_cast<Vec3*>(raShaderConstantsAt(0x214)) =
-                    lights->getStaticSpecularColor();
-                *reinterpret_cast<Vec3*>(raShaderConstantsAt(0x230)) =
-                    lights->getSinglePointColor();
-                *reinterpret_cast<Vec3*>(raShaderConstantsAt(0x24C)) =
-                    lights->getDynamicPointColor();
-                *reinterpret_cast<unsigned int*>(raShaderConstantsAt(0x25C)) =
-                    isExpansionPack() ? 1u : 0u;
-                *reinterpret_cast<float*>(raShaderConstantsAt(0x264)) =
-                    lights->getOccludedSkyNightIntensity();
-            }
-            if (g_raShaderConstants && geom::g_Terrain)
-            {
-                Vec3 sun;
-                static_cast<geom::Terrain*>(geom::g_Terrain)->getSunColorRaw(&sun);   // +0x78
-                raConstantsSetSunColor(sun);
-            }
-            if (g_raShaderConstants && geom::g_RoadCompiledRenderer)
-            {
-                const float* const fade = geom::roadCompiledRendererFadeOut();
-                raShaderConstantsSetRoadFade(fade[0], fade[1]);
-            }
+            // The water clock, which the terrain's water reads (the D3D9 half advances it with the
+            // Ra table's time).
+            g_waterClock += static_cast<float>(m_frameTime);
             if (g_raShaderConstants && g_PostProductionFrameWorkOwner)
                 postProductionUpdateFog(underwaterDepth());
 
@@ -107,26 +78,6 @@
 
             if (sw(1693))
             {
-                // The accumulation map and the base hemi map, as the D3D9 half publishes them.
-                raShaderConstantsSetAccumulationMap(
-                    static_cast<Renderer*>(g_Renderer)->getHemiScratchTexture());
-                const Math::Vec2 halfTexel = geom::textureHalfTexelSize(
-                    static_cast<Renderer*>(g_Renderer)->getHemiScratchTexture());
-                static const Vec4 accumulationScale = { 0.5f, -0.5f, 1.0f, 1.0f };
-                static const Vec4 accumulationOffset =
-                    { halfTexel.x + 0.5f, halfTexel.y + 0.5f, 0.0f, 0.0f };
-                raShaderConstantsSetAccumulationProjection(&accumulationScale.x,
-                                                           &accumulationOffset.x);
-
-                geom::HemiMap* const hemiMap = geom::g_HemiMapManager->getBaseHemiMap();
-                if (hemiMap)
-                {
-                    raShaderConstantsSetHemiMapTexture(hemiMap->texture);
-                    const geom::HemiMapInfo& info =
-                        geom::g_HemiMapManager->getHemiMapInfo(hemiMap);
-                    raShaderConstantsSetHemiMapInfo(&info.positionX);
-                }
-
                 if (sw(1703) && g_OverGrowth)
                     ::rendvk::scene::skip("OverGrowth::render", "M3");
                 if (sceneCommands)

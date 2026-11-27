@@ -1,24 +1,29 @@
-// rend-rewrite M2.7: the Vulkan StaticMesh::draw and StaticMesh::drawVanilla. Included by
+// rend-rewrite M2.7, M2.8: the Vulkan StaticMesh::draw and StaticMesh::drawVanilla. Included by
 // Code/BF2/Geom/StaticMesh.cpp in place of Geom/StaticMeshDraw.inc; not a translation unit of its own.
 //
 // The D3D9 bodies with their queue fill replaced: the walk's CPU work (the early outs, the camera
 // distance, the lod choice, the lightmap load, the object parameters, the point-light gather, the
-// sun direction, the material culling, the statistics and the frame stamp) is the D3D9 file's,
+// material culling, the statistics and the frame stamp) is the D3D9 file's,
 // and each visible material becomes a draw in our queue (Queue/Queue.h) with a material record
 // built from the template's material, in place of a RenderQueueEntry with a RaShader. The gate
 // tests the template's pool geometry (m_gpuGeometry) instead of its D3D9 vertex buffer. Water and
 // road materials (M3), the point-light pass (M4) and the expansion pack's draw are logged once
-// and not queued. Lighting inputs (the lightmap, the sun and ambient colours the retail arms put
-// into each entry) are M2.8's. Design: docs/rend-rewrite/ (M2.7).
+// and not queued. Of the lighting inputs the retail arms put into each entry, the draw carries the
+// instance's own (the lightmap and its atlas offset, the trees' light scale m_float25C); the sun
+// and sky colours and the sun direction are the frame's (scene::Lighting), applied in world space
+// by the shader, so step 6 (the sun direction in object space) is left out.
+// Design: docs/rend-rewrite/ (M2.7, M2.8).
 
 // Mesh/StaticMeshQueue.cpp. Declared here because this file is included inside namespace geom.
 
 // Queues `material` of a StaticMesh drawn with the technique key `key` (the feature bits retail
 // looks its RaShader up by): its material record, the template's pool geometry, the world matrix
 // at `transform`, the opacity and the camera distance; into the transparent bucket if
-// `transparent`.
+// `transparent`. The instance's lighting inputs: its lightmap (null for none; used when the key
+// has the lightmap bit), the four words of its lightmap atlas offset, and the trees' light scale.
 void staticMeshQueue(StaticMeshMaterial* material, unsigned int key, const float* transform, float opacity,
-                     float distance, bool transparent);
+                     float distance, bool transparent, const dx9rend::EngineTexture* lightmap,
+                     const float* lightmapOffset, float lightScale);
 
 // Logs once that a static-mesh path is not drawn yet and which task ports it (scene::skip).
 void staticMeshSkip(const char* path, const char* task);
@@ -211,19 +216,8 @@ void StaticMesh::drawVanilla()
         }
     }
 
-    // 6. the sun direction in object space
-    float sunDirection[3] = { 0.0f, 0.0f, 0.0f };
-    {
-        world::LightSource* const sky = g_LightManager->getSkyLight();         // +0x28
-        if (sky)
-        {
-            const Vec3& d = sky->getDirection();                               // PE +0x17C
-            const float* const m = m_matrix290.m;
-            sunDirection[0] = (m[4] * d.y + m[8] * d.z) + d.x * m[0];
-            sunDirection[1] = (m[1] * d.x + m[5] * d.y) + m[9] * d.z;
-            sunDirection[2] = (m[2] * d.x + m[6] * d.y) + m[10] * d.z;
-        }
-    }
+    // 6. the sun direction in object space: not computed here. The shader lights in world space
+    // with the frame's sun direction (scene::Lighting), so the retail per-instance copy has no reader.
 
     // 7. the materials
     if (!m_byte356)
@@ -288,8 +282,13 @@ void StaticMesh::drawVanilla()
                     key = qualityMask & ((m_byte355 ? 0x200u : 0u) | ((bits & 4u) ? 0xF9000000u : 0xFA000000u));
                 float distanceToCamera;
                 std::memcpy(&distanceToCamera, &m_dword288, sizeof(distanceToCamera));
+                // The lightmap offset words as staticMeshStoreLightMapOffset stores them.
+                float lightmapOffset[4] = {m_float270, m_float274, 0.0f, 0.0f};
+                std::memcpy(&lightmapOffset[2], &m_dword278, sizeof(float));
+                std::memcpy(&lightmapOffset[3], &m_dword27C, sizeof(float));
                 staticMeshQueue(material, key, m_transform->m, op.transparency.value, distanceToCamera,
-                                transparent);
+                                transparent, reinterpret_cast<const dx9rend::EngineTexture*>(m_dword26C),
+                                lightmapOffset, m_float25C);
 
                 if (m_byte354)
                     staticMeshSkip("StaticMesh point-light pass", "M4");

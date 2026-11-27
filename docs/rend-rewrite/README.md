@@ -209,13 +209,26 @@ a bindless texture per layer and the texture-coordinate set each layer reads. Re
 every frame and shared by the draws that name the same material, geometry or transform. The world
 half draws the opaque bucket where retail flushes its world queues and the transparent bucket
 (instances fading out) where it flushes its transparency queue, both with `Shaders/mesh.slang`:
-vertices pulled through the bindless table, the layers composited in gamma space as authored and
-converted to linear, unlit (lighting is M2.8). Static-mesh templates keep their technique bits
+vertices pulled through the bindless table, the layers composited in gamma space as authored, lit,
+and converted to linear. Static-mesh templates keep their technique bits
 but build no `RaShader`, so no static-mesh effect is loaded (`StaticMeshTemplate.cpp`; bundled and
 skinned meshes, which share the mask builder, keep theirs until M3). Water and road materials (M3),
 the point-light pass (M4) and the expansion pack's static-mesh draw are logged once and not drawn.
 The timing file's `cpu:` items time the walk: `object drawer` (the whole `ObjectDrawer` call) and
 `static mesh walk` (the static meshes' draw calls in it).
+
+Since M2.8 the meshes are lit. Each material record names a lighting model (`queue::Lighting`),
+taken from the retail shader its key selects: static meshes as `RaShaderSTM`'s vertex-lit path,
+leaves as `RaShaderLeaf`, trunks as `RaShaderTrunkSTMDetail`. The frame's light is read from the
+light manager when the scene begins (`scene::readLighting`, `Scene/SceneLight.cpp`): the sky light's
+direction and the static sun, static sky, tree sun, tree ambient and single-point colours, in the
+frame constants. A draw carries its instance's lighting inputs: the baked lightmap
+(`StaticMesh` +0x26C, for a key with the lightmap bit), its atlas offset (+0x270..+0x27C) and the
+texture-coordinate set the template's lightmap stream holds (`m_extraUvCount`), and the trees'
+light scale (`m_float25C`). The shader computes the light per vertex in world space and applies it
+per pixel as retail does: twice the light times the material colour, in gamma space, then
+converted to linear. Normal, specular and glow maps, shadows, fog and dynamic point lights are not
+drawn (M4). The world half writes nothing into the Ra constant table.
 
 ### Texture bridge
 
@@ -268,8 +281,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   (`Shaders/frame.slang`, read through the bindless table) and tonemaps the scene into the
   swapchain (`Shaders/scene.slang`: clamp and sRGB encoding). `Scene/BF2RenderWorld.inc` is the
   world half of `renderFrame` in the Vulkan build: it keeps the D3D9 half's order and CPU work
-  (light frame, particle frame, the `ObjectDrawer`'s queue fill, the Ra constants), opens the
-  scene, calls the ported passes in their places and logs each unported one once
+  (light frame, particle frame, the `ObjectDrawer`'s queue fill, the fog update the nametags read),
+  opens the scene with the camera and the light manager's light (`SceneLight.cpp`, M2.8), calls the ported passes in their places and logs each unported one once
   (`scene::skip`, naming the task that ports it); the Ra queues the frame filled are emptied
   without drawing (`renderQueuesDiscard`, `RenderQueues.cpp`). After the tonemap it clears the
   back buffer's depth and stencil, and everything drawn after the world half (nametags, HUD,

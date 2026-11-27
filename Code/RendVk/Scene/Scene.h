@@ -1,4 +1,4 @@
-// rend-rewrite M2.3: the 3D scene's frame.
+// rend-rewrite M2.3, M2.8: the 3D scene's frame.
 //
 // The world draws into a linear RGBA16F colour target with a D32F reverse-Z depth target (cleared
 // to 0, tested with greaterEqual), both the size of the swapchain. When the world is done, a
@@ -42,6 +42,23 @@ struct View
 View makeView(const float* worldToView, const float* projection, const float* cameraPosition,
               float nearPlane, float farPlane, bool orthographic);
 
+// The light of one frame, read from the light manager by the world half (M2.8): one directional
+// sun and the colours the queue's lighting models use (queue::Lighting). Colours are RGB.
+struct Lighting
+{
+    float sunDirection[3] = {0.0f, 0.0f, 0.0f};  // the direction the light travels; zero for no sun
+    float sunColour[3] = {0.0f, 0.0f, 0.0f};     // the static meshes' sun
+    float skyColour[3] = {0.0f, 0.0f, 0.0f};     // the static meshes' sky (and the trunks' ambient)
+    float treeSunColour[3] = {0.0f, 0.0f, 0.0f};
+    float treeAmbientColour[3] = {0.0f, 0.0f, 0.0f};
+    float pointColour[3] = {0.0f, 0.0f, 0.0f};   // the baked point lights' colour
+};
+
+// The frame's light from the engine's light manager: the sky light's direction and its static,
+// tree and single-point colours. All zero without a light manager. Defined in SceneLight.cpp, which
+// is built into the renderer image.
+Lighting readLighting();
+
 // The frame constants of the open scene, as a bindless buffer index and a byte offset in it
 // (Shaders/frame.slang, loadFrame). Valid while the scene pass is open.
 struct FrameRef
@@ -51,12 +68,12 @@ struct FrameRef
 };
 
 // Starts the frame's scene: ends a pass the D3D9 stand-in left open, makes or resizes the targets,
-// writes the frame constants and opens the scene pass, clearing colour and depth. Returns the
-// frame's command list with the pass open, its viewport the whole target with D3D9's depth range,
-// or null if the scene cannot draw this frame (no device, the window has no area, a target could not
-// be made; logged once per reason). A null return leaves the frame as it was: end() then does
-// nothing.
-gfx::CommandList* begin(const View& view);
+// writes the frame constants (the camera of `view`, the light of `lighting`) and opens the scene
+// pass, clearing colour and depth. Returns the frame's command list with the pass open, its
+// viewport the whole target with D3D9's depth range, or null if the scene cannot draw this frame
+// (no device, the window has no area, a target could not be made; logged once per reason). A null
+// return leaves the frame as it was: end() then does nothing.
+gfx::CommandList* begin(const View& view, const Lighting& lighting);
 
 // The constants of the scene begun last (frame.slang).
 FrameRef frame();

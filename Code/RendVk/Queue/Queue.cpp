@@ -1,4 +1,4 @@
-// rend-rewrite M2.7: the world's draw queue and material records; see Queue.h.
+// rend-rewrite M2.7, M2.8: the world's draw queue and material records; see Queue.h.
 #include "Queue.h"
 
 #include "../D3D9Off/Bridge.h"
@@ -47,7 +47,7 @@ struct MaterialRecord
     uint32_t features;
     uint32_t sampler;
     float alphaRef;
-    uint32_t pad;
+    uint32_t lighting;     // Lighting
     uint32_t textures[4];  // bindless 2D texture indices by Layer
     uint32_t texcoord[4];  // texture coordinate set by Layer
 };
@@ -65,7 +65,13 @@ struct DrawRecord
     uint32_t material;
     uint32_t transform;
     float opacity;
+    uint32_t lightmap;        // bindless 2D texture index; 0 (the placeholder) for none
+    uint32_t lightmapSet;     // texture coordinate set
+    float lightScale;
+    uint32_t pad;
+    float lightmapOffset[4];  // uv * xy + zw
 };
+static_assert(sizeof(DrawRecord) == 48, "DrawRecord matches mesh.slang");
 
 // Shaders/mesh.slang, Push.
 struct Push
@@ -93,6 +99,10 @@ struct Item
     float opacity;
     float distance;
     uint8_t pipeline;  // pipelineIndex()
+    uint8_t lightmapSet;
+    gfx::Texture lightmap;
+    float lightScale;
+    float lightmapOffset[4];
 };
 
 struct PairHash
@@ -181,6 +191,7 @@ MaterialRecord materialRecord(gfx::Device& device, const Material& m, uint32_t s
     r.features = m.features;
     r.sampler = sampler;
     r.alphaRef = m.alphaRef;
+    r.lighting = static_cast<uint32_t>(m.lighting);
     for (int i = 0; i < kLayerCount; ++i)
     {
         r.textures[i] = device.descriptor(m.textures[i]);
@@ -274,6 +285,10 @@ void add(const Draw& draw)
     item.distance = draw.distance;
     item.pipeline = pipelineIndex(draw.bucket, (s.materials[draw.material].features & featureTwoSided) != 0,
                                   draw.strip);
+    item.lightmapSet = draw.lightmapSet < kTexcoordSets ? draw.lightmapSet : 0;
+    item.lightmap = draw.lightmapSet < kTexcoordSets ? draw.lightmap : gfx::Texture{};
+    item.lightScale = draw.lightScale;
+    std::memcpy(item.lightmapOffset, draw.lightmapOffset, sizeof(item.lightmapOffset));
     s.items[draw.bucket == Bucket::transparent ? 1 : 0].push_back(item);
 }
 
@@ -329,7 +344,12 @@ void flush(gfx::CommandList& cmd, Bucket bucket)
         std::memcpy(base + transformOffset, s.transforms.data(), s.transforms.size() * sizeof(TransformRecord));
         DrawRecord* d = reinterpret_cast<DrawRecord*>(base + drawOffset);
         for (const Item& item : items)
-            *d++ = DrawRecord{item.geometryIndex, item.material, item.transform, item.opacity};
+        {
+            DrawRecord r{item.geometryIndex, item.material, item.transform, item.opacity,
+                         device->descriptor(item.lightmap), item.lightmapSet, item.lightScale, 0, {}};
+            std::memcpy(r.lightmapOffset, item.lightmapOffset, sizeof(r.lightmapOffset));
+            *d++ = r;
+        }
     }
 
     const scene::FrameRef frame = scene::frame();

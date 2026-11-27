@@ -1,4 +1,4 @@
-// rend-rewrite M2.3: the 3D scene's frame; see Scene.h.
+// rend-rewrite M2.3, M2.8: the 3D scene's frame; see Scene.h.
 #include "Scene.h"
 
 #include "../D3D9Off/Bridge.h"
@@ -24,8 +24,22 @@ struct FrameConstants
     float cameraPosition[4];
     float depth[4];              // near, far
     float target[4];             // width, height, 1 / width, 1 / height
+    float sunDirection[4];
+    float sunColour[4];
+    float skyColour[4];
+    float treeSunColour[4];
+    float treeAmbientColour[4];
+    float pointColour[4];
 };
-static_assert(sizeof(FrameConstants) == 176, "FrameConstants matches frame.slang");
+static_assert(sizeof(FrameConstants) == 272, "FrameConstants matches frame.slang");
+
+void vec4(float out[4], const float in[3])
+{
+    out[0] = in[0];
+    out[1] = in[1];
+    out[2] = in[2];
+    out[3] = 0.0f;
+}
 
 // Shaders/scene.slang, Push.
 struct Push
@@ -247,7 +261,7 @@ View makeView(const float* worldToView, const float* projection, const float* ca
     return v;
 }
 
-gfx::CommandList* begin(const View& view)
+gfx::CommandList* begin(const View& view, const Lighting& lighting)
 {
     State& s = state();
     s.open = false;
@@ -294,6 +308,12 @@ gfx::CommandList* begin(const View& view)
     f.target[1] = float(height);
     f.target[2] = 1.0f / float(width);
     f.target[3] = 1.0f / float(height);
+    vec4(f.sunDirection, lighting.sunDirection);
+    vec4(f.sunColour, lighting.sunColour);
+    vec4(f.skyColour, lighting.skyColour);
+    vec4(f.treeSunColour, lighting.treeSunColour);
+    vec4(f.treeAmbientColour, lighting.treeAmbientColour);
+    vec4(f.pointColour, lighting.pointColour);
     std::memcpy(constants.data, &f, sizeof(f));
     s.frame.buffer = device->descriptor(constants.buffer);
     s.frame.offset = static_cast<uint32_t>(constants.offset);
