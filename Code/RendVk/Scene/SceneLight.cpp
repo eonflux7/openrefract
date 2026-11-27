@@ -1,9 +1,10 @@
-// rend-rewrite M2.8: the frame's light from the engine's light manager (scene::readLighting).
-// Built into the renderer image, where the light manager's types live; Scene.h stays free of them.
-// Design: docs/rend-rewrite/ (M2.8).
+// rend-rewrite M2.8, M2.9: the frame's light from the engine's light manager and the terrain
+// (scene::readLighting). Built into the renderer image, where their types live; Scene.h stays free
+// of them. Design: docs/rend-rewrite/ (M2.8, M2.9).
 #include "../../RendDX9Abi/ThunkAbi.h"
 #include "../../BF2/Game/Objects/Visual/LightSource.h"
 #include "../../BF2/Geom/XpLightManager.h"
+#include "../../BF2/Geom/Terrain.h"
 
 #include "Scene.h"
 
@@ -32,6 +33,14 @@ void copy(float out[3], const ::dice::hfe::Vec3& in)
 Lighting readLighting()
 {
     Lighting l;
+    // The terrain's sun and GI colours, which its shader reads in place of the light manager's
+    // (Terrain::applyFrameConstants sets suncolor and gicolor from them every frame).
+    if (::dice::hfe::geom::Terrain* const terrain = ::dice::hfe::geom::terrain())
+    {
+        ::dice::hfe::Vec3 c;
+        copy(l.terrainSunColour, *terrain->getSunColorRaw(&c));
+        copy(l.terrainGIColour, *terrain->getGIColorRaw(&c));
+    }
     ::dice::hfe::geom::LightManager* const lights = ::dice::hfe::geom::g_LightManager;
     if (!lights)
         return l;

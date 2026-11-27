@@ -1,8 +1,9 @@
-// rend-rewrite M2.3, M2.8: the 3D scene's frame; see Scene.h.
+// rend-rewrite M2.3, M2.8, M2.9: the 3D scene's frame; see Scene.h.
 #include "Scene.h"
 
 #include "../D3D9Off/Bridge.h"
 #include "../Queue/Queue.h"
+#include "../Terrain/Terrain.h"
 
 #include <algorithm>
 #include <cmath>
@@ -30,8 +31,10 @@ struct FrameConstants
     float treeSunColour[4];
     float treeAmbientColour[4];
     float pointColour[4];
+    float terrainSunColour[4];
+    float terrainGIColour[4];
 };
-static_assert(sizeof(FrameConstants) == 272, "FrameConstants matches frame.slang");
+static_assert(sizeof(FrameConstants) == 304, "FrameConstants matches frame.slang");
 
 void vec4(float out[4], const float in[3])
 {
@@ -314,6 +317,8 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     vec4(f.treeSunColour, lighting.treeSunColour);
     vec4(f.treeAmbientColour, lighting.treeAmbientColour);
     vec4(f.pointColour, lighting.pointColour);
+    vec4(f.terrainSunColour, lighting.terrainSunColour);
+    vec4(f.terrainGIColour, lighting.terrainGIColour);
     std::memcpy(constants.data, &f, sizeof(f));
     s.frame.buffer = device->descriptor(constants.buffer);
     s.frame.offset = static_cast<uint32_t>(constants.offset);
@@ -340,6 +345,12 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
 FrameRef frame()
 {
     return state().frame;
+}
+
+gfx::CommandList* commands()
+{
+    gfx::Device* const device = bridge::device();
+    return state().open && device ? device->beginFrame() : nullptr;
 }
 
 void end()
@@ -384,6 +395,7 @@ void prepare()
 {
     preparePipelines();
     queue::prepare();
+    terrain::prepare();
 }
 
 } // namespace scene

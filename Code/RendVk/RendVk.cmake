@@ -21,7 +21,9 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Texture/Texture.cpp"
         "${BF2_REND_VK_DIR}/Mesh/Mesh.cpp"
         "${BF2_REND_VK_DIR}/Mesh/StaticMeshQueue.cpp"
-        "${BF2_REND_VK_DIR}/Queue/Queue.cpp")
+        "${BF2_REND_VK_DIR}/Queue/Queue.cpp"
+        "${BF2_REND_VK_DIR}/Terrain/Terrain.cpp"
+        "${BF2_REND_VK_DIR}/Terrain/TerrainWalk.cpp")
 
     foreach(rel IN LISTS BF2_REND_VK_REPLACED)
         list(FIND BF2_RENDDX9_STATIC_SOURCES "${BF2_ROOT}/${rel}" found)
@@ -107,7 +109,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
 
     # Shaders with entry points, each compiled into one module. Modules they import (such as
     # bindless.slang) are found through -I and tracked by the depfile.
-    set(BF2_REND_VK_SHADERS check ui scene mesh)
+    set(BF2_REND_VK_SHADERS check ui scene mesh terrain)
     set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/rendvk_shaders")
     get_target_property(client_dir bf2_client RUNTIME_OUTPUT_DIRECTORY)
     set(shader_pack "${client_dir}/rendvk/shaders.pak")

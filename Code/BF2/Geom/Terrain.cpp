@@ -969,12 +969,14 @@ void Terrain::load(const std::string& path)
 
     setupWater();                                                                 // vslot +0xD4
 
+#if !defined(BF2_REND_VK)   // rend-rewrite M2.9: the shadow ranges' buffer; the gather that fills it is M4's
     if (!m_indexBuffer)
     {
         const int savedPool = dx9rend::bufferManagerSwapPool(0);
         m_indexBuffer = dx9rend::bufferManagerCreateIndexBuffer(m_indexBufferCount, 520u, 101u);   // dynamic|writeonly, INDEX16
         dx9rend::bufferManagerSwapPool(savedPool);
     }
+#endif
     ::dice::hfe::eventManager->postEvent(ECHud, 7u, const_cast<char*>("Loading Templates.."), 0.0f);
     reader.close();
     dx9rend::resourceManagerSwapDefaultPriority(savedPriority);
@@ -1207,138 +1209,11 @@ void Terrain::loadDetailTextures(TerrainRawReader& reader)
 }
 
 
-// the LOD tables, the LOD index buffer and the base grid.
-// PE 0x100DA9C0
-void Terrain::loadLodTablesAndBaseGrid(TerrainRawReader& reader)
-{
-    if (m_rawHasVersion && m_rawVersion >= 0x1Au)
-    {
-        // 85 records (34000 bytes in retail). The first 21 link to four children each (records
-        // 1+4i..4+4i) and read their three 64-byte rows as u32 pairs in the shipped interleaving;
-        // records 21..84 are read as plain (row, row+192) pairs. The links are stored as pointers
-        // (TerrainLodRecord::children, retail table[96..99]).
-        m_lodTables = static_cast<unsigned char*>(::renddx9abi::engineAlloc(85 * kTerrainLodRecordSize));
-        int record = 0;
-        int offset = 0;
-        for (int child = kTerrainLodRecordSize; child < 85 * kTerrainLodRecordSize;
-             child += 4 * kTerrainLodRecordSize)
-        {
-            unsigned int* const table = reinterpret_cast<unsigned int*>(m_lodTables + offset);
-            ::memset(table, 0, sizeof(TerrainLodRecord));
-            if (record < 21)
-            {
-                reinterpret_cast<TerrainLodRecord*>(table)->children[0] = m_lodTables + child;
-                reinterpret_cast<TerrainLodRecord*>(table)->children[1] =
-                    m_lodTables + child + kTerrainLodRecordSize;
-                reinterpret_cast<TerrainLodRecord*>(table)->children[2] =
-                    m_lodTables + child + 2 * kTerrainLodRecordSize;
-                reinterpret_cast<TerrainLodRecord*>(table)->children[3] =
-                    m_lodTables + child + 3 * kTerrainLodRecordSize;
-            }
-            unsigned int* row = table + 1;
-            for (int r = 0; r < 3; ++r)
-            {
-                reader.readU32(row - 1);
-                reader.readU32(row + 47);
-                if (r)
-                {
-                    reader.readU32(row);      reader.readU32(row + 48);
-                    reader.readU32(row + 1);  reader.readU32(row + 49);
-                    reader.readU32(row + 3);  reader.readU32(row + 51);
-                    reader.readU32(row + 7);  reader.readU32(row + 55);
-                    reader.readU32(row + 4);  reader.readU32(row + 52);
-                    reader.readU32(row + 8);  reader.readU32(row + 56);
-                    reader.readU32(row + 5);  reader.readU32(row + 53);
-                    reader.readU32(row + 9);  reader.readU32(row + 57);
-                }
-                row += 16;
-            }
-            ++record;
-            offset += kTerrainLodRecordSize;
-        }
-        if (record < 85)
-        {
-            for (int o = kTerrainLodRecordSize * record; o < 85 * kTerrainLodRecordSize;
-                 o += kTerrainLodRecordSize)
-            {
-                unsigned char* const table = m_lodTables + o;
-                ::memset(table, 0, sizeof(TerrainLodRecord));
-                unsigned char* row = table;
-                for (int r = 0; r < 3; ++r)
-                {
-                    reader.readU32(row);
-                    reader.readU32(row + 192);
-                    row += 64;
-                }
-            }
-        }
-    }
-    else
-    {
-        // The 0x18/0x19 arm reads three triples straight into +0x104.. / +0x11C.. / +0x110..: per
-        // LOD the range start, its triangle count, its index count.
-        for (int i = 0; i < 3; ++i)
-        {
-            reader.readU32(&m_lodRangeStart[i]);
-            reader.readU32(&m_lodRangeTriangleCount[i]);
-            reader.readU32(&m_lodRangeIndexCount[i]);
-        }
-    }
-
-    reader.readU32(&m_lodIndexCount);
-    m_lodIndexBuffer = dx9rend::bufferManagerCreateIndexBuffer(m_lodIndexCount, 8u, 101u);   // writeonly, INDEX16
-    void* const indices = dx9rend::indexBufferLock(m_lodIndexBuffer, 0, 0, 0);
-    if (indices)
-        reader.read(indices, 2u * m_lodIndexCount);
-    dx9rend::indexBufferUnlock(m_lodIndexBuffer);
-
-    if (m_rawHasVersion && m_rawVersion >= 0x19u)
-        reader.readByte(&m_compactVertices);
-
-    const D3DVERTEXELEMENT9* declaration;
-    if (m_compactVertices)
-    {
-        // "Terrain_BaseGrid": (patchSize+1)^2 four-byte vertices - x and z as bytes, a border
-        // code in byte 0 (row or column position mod 4, 3 folded to 1; 0 inside), byte 3 clear.
-        const int n = m_patchSize;
-        m_baseGridVertexBuffer = dx9rend::bufferManagerCreateVertexBuffer(
-            static_cast<unsigned int>((n + 1) * (n + 1)), 4u, 8u, "Terrain_BaseGrid");
-        unsigned char* const grid = static_cast<unsigned char*>(
-            dx9rend::vertexBufferLock(m_baseGridVertexBuffer, 0, 0, 0));
-        if (grid)
-        {
-            for (int row = 0; row < m_patchSize + 1; ++row)
-            {
-                for (int col = 0; col < m_patchSize + 1; ++col)
-                {
-                    unsigned char* const v = grid + 4 * (col + row * (m_patchSize + 1));
-                    v[2] = static_cast<unsigned char>(col);
-                    v[1] = static_cast<unsigned char>(row);
-                    if (col == 0 || col == m_patchSize)
-                    {
-                        v[0] = static_cast<unsigned char>(row % 4);
-                        if (v[0] == 3) v[0] = 1;
-                    }
-                    else if (row == 0 || row == m_patchSize)
-                    {
-                        v[0] = static_cast<unsigned char>(col % 4);
-                        if (v[0] == 3) v[0] = 1;
-                    }
-                    else
-                        v[0] = 0;
-                    v[3] = 0;
-                }
-            }
-        }
-        dx9rend::vertexBufferUnlock(m_baseGridVertexBuffer);
-        declaration = kDeclPatchCompact;
-    }
-    else
-    {
-        declaration = kDeclPatchSingle;
-    }
-    m_vertexDeclaration = dx9rend::vertexDeclarationCreate(declaration);
-}
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Terrain/TerrainBaseGrid.inc"   // rend-rewrite: into the geometry pool
+#else
+#include "TerrainBaseGrid.inc"   // Terrain::loadLodTablesAndBaseGrid
+#endif
 
 
 // (slot +0xD0) - the pre-0x18 base grid table: the same border coding as above into a
@@ -1706,199 +1581,11 @@ void terrainViewClipPlane(float* out, const float* planes, int index)
 }
 
 
-// sub_100D8BA0 - the surrounding ring: slot indices until -1, the ring geometry built once
-// (slot +0xCC) before the first one.
-// PE 0x100D8BA0
-void Terrain::loadSurroundingPatches(TerrainRawReader& reader)
-{
-    int slot = 0;
-    reader.readU32(&slot);
-    while (slot != -1)
-    {
-        if (!m_surroundingBuilt)
-        {
-            buildSurroundingGeometry();                                           // vslot +0xCC
-            m_surroundingBuilt = 1;
-        }
-        void* const storage = ::renddx9abi::engineAlloc(sizeof(SurroundingPatch));  // retail 0x168
-        SurroundingPatch* const patch = storage ? new (storage) SurroundingPatch(this) : 0;
-        m_surrounding[slot] = patch;
-        patch->load(slot, reader);
-        reader.readU32(&slot);
-    }
-}
-
-
-// sub_100DE740 - the ring grid generator: vertices (x, z, u, v) over [x0..x1] x [z0..z1] at the
-// given steps into `vertices` (16-byte records), and the two triangles per cell as u32 indices
-// into `indices`, offset by the vertices already present.
-
-void Terrain::generateSurroundingGrid(int x0, int z0, int x1, int z1, int stepX, int stepZ,
-                                      std::vector<int>& indices,
-                                      std::vector<TerrainSurroundingVertex>& vertices)
-{
-#if (defined(__APPLE__) || defined(BF2_NATIVE_X87))
-    const int   spanInt = bf2x87::toIntTruncate(m_primaryWorldScale.x) * (m_heightmapSizeX - 1);
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Terrain/TerrainSurroundingGeometry.inc"   // rend-rewrite: into the geometry pool
 #else
-    const int   spanInt = static_cast<int>(m_primaryWorldScale.x) * (m_heightmapSizeX - 1);
+#include "TerrainSurroundingGeometry.inc"   // loadSurroundingPatches, the ring's grids and buffers
 #endif
-    const float span    = static_cast<float>(spanInt);
-    const unsigned int firstVertex = static_cast<unsigned int>(vertices.size());
-
-    for (int z = z0; z < z1 + 1; z += stepZ)
-    {
-        const float zf = static_cast<float>(z);
-        for (int x = x0; x < x1 + 1; x += stepX)
-        {
-            const float xf = static_cast<float>(x);
-            TerrainSurroundingVertex v;
-            v.x = xf;
-            v.z = zf;
-            v.u = static_cast<float>(static_cast<double>(xf) * m_secondaryWorldScale.x / span);
-            v.v = static_cast<float>(static_cast<double>(zf) * m_secondaryWorldScale.z / span);
-            vertices.push_back(v);
-        }
-    }
-
-    const int rows = (z1 - z0) / stepZ;
-    const int cols = (x1 - x0) / stepX;
-    for (int row = 0; row < rows; ++row)
-    {
-        int nextRow = (cols + 1) * (row + 1) + static_cast<int>(firstVertex) + 1;
-        int current = row * (cols + 1) + static_cast<int>(firstVertex) + 1;
-        for (int col = 0; col < cols; ++col)
-        {
-            const int a = current;
-            const int b = current + cols;
-            const int c = current - 1;
-            const int d = nextRow;
-            indices.push_back(a);
-            indices.push_back(b);
-            indices.push_back(c);
-            indices.push_back(a);
-            indices.push_back(d);
-            indices.push_back(b);
-            ++nextRow;
-            ++current;
-        }
-    }
-}
-
-
-// (slot +0xCC) - the surrounding ring's shared geometry: the side grid (three strips of
-// falling resolution away from the terrain edge, "Terrain_Surrounding") and the corner grid (five
-// blocks growing from the corner, "TerrainEditable"), each a vertex/index buffer pair, plus a
-// third vertex buffer that is created and never filled.
-
-void Terrain::buildSurroundingGeometry()
-{
-    if (m_sideVertexBuffer)   { dx9rend::vertexBufferRelease(m_sideVertexBuffer);   m_sideVertexBuffer = 0; }
-    if (m_cornerVertexBuffer) { dx9rend::vertexBufferRelease(m_cornerVertexBuffer); m_cornerVertexBuffer = 0; }
-    if (m_sideIndexBuffer)    { dx9rend::indexBufferRelease(m_sideIndexBuffer);     m_sideIndexBuffer = 0; }
-    if (m_cornerIndexBuffer)  { dx9rend::indexBufferRelease(m_cornerIndexBuffer);   m_cornerIndexBuffer = 0; }
-
-#if (defined(__APPLE__) || defined(BF2_NATIVE_X87))
-    const int span = bf2x87::toIntTruncate(
-        static_cast<double>(m_heightmapSizeX - 1) * m_primaryWorldScale.x / m_secondaryWorldScale.x);
-#else
-    const int span = static_cast<int>(
-        static_cast<double>(m_heightmapSizeX - 1) * m_primaryWorldScale.x / m_secondaryWorldScale.x);
-#endif
-    const int quarter = span / 4;
-    const int half    = span / 2;
-
-    std::vector<TerrainSurroundingVertex> vertices;
-    std::vector<int> indices;
-    generateSurroundingGrid(0, 0,       span, quarter, 1, 1, indices, vertices);
-    generateSurroundingGrid(0, quarter, span, half,    2, 2, indices, vertices);
-    generateSurroundingGrid(0, half,    span, span,    4, 4, indices, vertices);
-
-    unsigned int vertexCount = static_cast<unsigned int>(vertices.size());
-    m_sideVertexBuffer = dx9rend::bufferManagerCreateVertexBuffer(
-        vertexCount, m_halfFloatSurrounding ? 8u : 12u, 8u, "Terrain_Surrounding");
-    uploadSurroundingVertices(m_sideVertexBuffer, vertices);
-    m_sideVertexCount = static_cast<unsigned int>(vertices.size());
-
-    unsigned int indexCount = static_cast<unsigned int>(indices.size());
-    m_sideIndexBuffer = dx9rend::bufferManagerCreateIndexBuffer(indexCount, 8u, 101u);
-    uploadSurroundingIndices(m_sideIndexBuffer, indices);
-    m_sideIndexCount = static_cast<unsigned int>(indices.size());
-
-    // The third buffer: created from the same count, never uploaded.
-    vertexCount = static_cast<unsigned int>(vertices.size());
-    m_sideVertexBuffer2 = dx9rend::bufferManagerCreateVertexBuffer(
-        vertexCount, m_halfFloatSurrounding ? 8u : 16u, 8u, "Terrain_Surrounding");
-
-    vertices.clear();                                                             // the side grid is done
-    indices.clear();
-
-    generateSurroundingGrid(0,       0,       quarter, quarter, 1, 1, indices, vertices);
-    generateSurroundingGrid(quarter, 0,       half,    quarter, 2, 2, indices, vertices);
-    generateSurroundingGrid(0,       quarter, half,    half,    2, 2, indices, vertices);
-    generateSurroundingGrid(half,    0,       span,    half,    4, 4, indices, vertices);
-    generateSurroundingGrid(0,       half,    span,    span,    4, 4, indices, vertices);
-
-    vertexCount = static_cast<unsigned int>(vertices.size());
-    m_cornerVertexBuffer = dx9rend::bufferManagerCreateVertexBuffer(
-        vertexCount, m_halfFloatSurrounding ? 8u : 12u, 8u, "TerrainEditable");
-    uploadSurroundingVertices(m_cornerVertexBuffer, vertices);
-    m_cornerVertexCount = static_cast<unsigned int>(vertices.size());
-
-    indexCount = static_cast<unsigned int>(indices.size());
-    m_cornerIndexBuffer = dx9rend::bufferManagerCreateIndexBuffer(indexCount, 8u, 101u);
-    uploadSurroundingIndices(m_cornerIndexBuffer, indices);
-    m_cornerIndexCount = static_cast<unsigned int>(indices.size());
-}
-
-// The two upload loops 0x100DEAB0 runs twice: x and z as shorts (SHORT2), then u and v as halves
-// (+0x3A8 set) or floats; indices as the low halves of the u32 records.
-void Terrain::uploadSurroundingVertices(void* vertexBuffer,
-                                        const std::vector<TerrainSurroundingVertex>& vertices)
-{
-    unsigned char* dst = static_cast<unsigned char*>(dx9rend::vertexBufferLock(vertexBuffer, 0, 0, 0));
-    if (dst)
-    {
-        const unsigned int count = static_cast<unsigned int>(vertices.size());
-        for (unsigned int i = 0; i < count; ++i)
-        {
-            const TerrainSurroundingVertex& src = vertices[i];
-#if (defined(__APPLE__) || defined(BF2_NATIVE_X87))
-            reinterpret_cast<short*>(dst)[0] = static_cast<short>(bf2x87::toInt64Truncate(src.x));
-            reinterpret_cast<short*>(dst)[1] = static_cast<short>(bf2x87::toInt64Truncate(src.z));
-#else
-            reinterpret_cast<short*>(dst)[0] = static_cast<short>(static_cast<long long>(src.x));
-            reinterpret_cast<short*>(dst)[1] = static_cast<short>(static_cast<long long>(src.z));
-#endif
-            if (m_halfFloatSurrounding)
-            {
-                float u = src.u;
-                float v = src.v;
-                D3DXFloat32To16Array(reinterpret_cast<D3DXFLOAT16*>(dst + 4), &u, 1);
-                D3DXFloat32To16Array(reinterpret_cast<D3DXFLOAT16*>(dst + 6), &v, 1);
-                dst += 8;
-            }
-            else
-            {
-                reinterpret_cast<float*>(dst)[1] = src.u;
-                reinterpret_cast<float*>(dst)[2] = src.v;
-                dst += 12;
-            }
-        }
-    }
-    dx9rend::vertexBufferUnlock(vertexBuffer);
-}
-
-void Terrain::uploadSurroundingIndices(void* indexBuffer, const std::vector<int>& indices)
-{
-    unsigned short* const dst = static_cast<unsigned short*>(dx9rend::indexBufferLock(indexBuffer, 0, 0, 0));
-    if (dst)
-    {
-        const unsigned int count = static_cast<unsigned int>(indices.size());
-        for (unsigned int i = 0; i < count; ++i)
-            dst[i] = static_cast<unsigned short>(indices[i]);                    // the record's low half
-    }
-    dx9rend::indexBufferUnlock(indexBuffer);
-}
 
 
 // (slot +0xD4) - the water setup load() closes with: the water Ra shaders by quality,
@@ -2456,6 +2143,9 @@ Terrain::~Terrain()
     if (m_sideIndexBuffer)            dx9rend::indexBufferRelease(m_sideIndexBuffer);                // +0xE8
     if (m_cornerIndexBuffer)          dx9rend::indexBufferRelease(m_cornerIndexBuffer);              // +0xEC
     if (m_sideVertexBuffer2)          dx9rend::vertexBufferRelease(m_sideVertexBuffer2);             // +0xF0
+#if defined(BF2_REND_VK)
+    ::rendvk::terrain::release(m_gpuGeometry);   // rend-rewrite M2.9: the pool ranges
+#endif
 
     // (13) The parameter handles init() took, in the shipped order (0x100DDA57..0x100DDD9A). It is
     //      not init()'s lookup order: shadowmap / multipleshadowmap precede TEXLAYER0..6 in both,

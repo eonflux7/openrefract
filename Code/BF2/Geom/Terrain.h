@@ -13,6 +13,9 @@
 #include "../RendDX9/RendDX9Base.h"
 #include "../RendDX9/Ra/RaParameterBlocks.h"   // the embedded Ra object block
 #include "../../RendDX9Abi/HostFileAbi.h"
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Terrain/Terrain.h"   // rend-rewrite: Terrain::m_gpuGeometry
+#endif
 #include <string>
 #include <sstream>
 
@@ -751,6 +754,9 @@ public:
     int            m_fileOffsetDetail;      // +0x75C  reader.tell() before the detail records
     int            m_fileOffsetPatches;     // +0x760  reader.tell() before the patches
     int            m_unresolved764;         // +0x764  not touched
+#if defined(BF2_REND_VK)
+    ::rendvk::terrain::TerrainGeometry m_gpuGeometry;   // rend-rewrite M2.9: in place of the buffers
+#endif
 };
 
 #if defined(_M_IX86)

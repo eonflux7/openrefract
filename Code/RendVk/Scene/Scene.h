@@ -1,4 +1,4 @@
-// rend-rewrite M2.3, M2.8: the 3D scene's frame.
+// rend-rewrite M2.3, M2.8, M2.9: the 3D scene's frame.
 //
 // The world draws into a linear RGBA16F colour target with a D32F reverse-Z depth target (cleared
 // to 0, tested with greaterEqual), both the size of the swapchain. When the world is done, a
@@ -52,11 +52,16 @@ struct Lighting
     float treeSunColour[3] = {0.0f, 0.0f, 0.0f};
     float treeAmbientColour[3] = {0.0f, 0.0f, 0.0f};
     float pointColour[3] = {0.0f, 0.0f, 0.0f};   // the baked point lights' colour
+    // The terrain's own sun and GI colours (M2.9), which retail's terrain shader reads in place of
+    // the light manager's: the terrain file's, scaled as Terrain stores them (sun times 0.25, GI
+    // times 0.5), or as the console last set them.
+    float terrainSunColour[3] = {0.0f, 0.0f, 0.0f};
+    float terrainGIColour[3] = {0.0f, 0.0f, 0.0f};
 };
 
 // The frame's light from the engine's light manager: the sky light's direction and its static,
-// tree and single-point colours. All zero without a light manager. Defined in SceneLight.cpp, which
-// is built into the renderer image.
+// tree and single-point colours, all zero without a light manager; and the terrain's sun and GI
+// colours, zero without a terrain. Defined in SceneLight.cpp, which is built into the renderer image.
 Lighting readLighting();
 
 // The frame constants of the open scene, as a bindless buffer index and a byte offset in it
@@ -78,12 +83,16 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting);
 // The constants of the scene begun last (frame.slang).
 FrameRef frame();
 
+// The frame's command list with the scene pass open, for a pass drawn from inside a geometry
+// renderer (the terrain's world pass, M2.9); null when begin() did not open the scene this frame.
+gfx::CommandList* commands();
+
 // Ends the scene pass and tonemaps the scene into the swapchain, replacing everything in it. Does
 // nothing if begin() did not open the scene this frame.
 void end();
 
-// Makes the scene's pipelines (the tonemap, the debug grid with BF2_REND_VK_SCENE_GRID, and the
-// queue's: queue::prepare). Called when the D3D9 stand-in has made its device, with the menu's
+// Makes the scene's pipelines (the tonemap, the debug grid with BF2_REND_VK_SCENE_GRID, the
+// queue's: queue::prepare, and the terrain's: terrain::prepare). Called when the D3D9 stand-in has made its device, with the menu's
 // pipelines; later calls do nothing.
 void prepare();
 

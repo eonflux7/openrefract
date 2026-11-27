@@ -1,4 +1,4 @@
-// rend-rewrite M2.3, M2.8: the Vulkan world half of Renderer::renderFrame. Included by
+// rend-rewrite M2.3, M2.8, M2.9: the Vulkan world half of Renderer::renderFrame. Included by
 // Code/BF2/RendDX9/BF2Render.cpp inside renderFrame's scene bracket in place of
 // RendDX9/BF2RenderWorld.inc, so it sees that function's locals (time, timeF). Not a translation
 // unit of its own.
@@ -10,16 +10,19 @@
 // the swapchain. A pass that is not ported is logged once (scene::skip) and not called; the Ra
 // queues the frame filled are emptied without drawing (renderQueuesDiscard). Static meshes fill our
 // queue (Queue/Queue.h, M2.7): its opaque bucket is drawn where retail flushes the world queues,
-// its transparent bucket where retail flushes the transparency queue. After the tonemap the back
-// buffer's depth and stencil are cleared, as the D3D9 half's frame clear does, for the overlays
-// drawn after this half.
+// its transparent bucket where retail flushes the transparency queue. The terrain draws through its
+// own world pass (Terrain/TerrainWorldPass.inc, M2.9) in retail's two places: the patches in one
+// pass at the first, the surrounding patches at the second. After the tonemap the back buffer's
+// depth and stencil are cleared, as the D3D9 half's frame clear does, for the overlays drawn after
+// this half.
 //
 // The Ra constant table is not written (M2.8): no RaShader draws in this build, and the light the
 // queue's shader needs is in the scene's frame constants. Left out: the global time, the light
 // colours, the terrain's sun, the road fade, the accumulation map and the base hemi map. Static
-// meshes read neither the terrain's sun nor the hemi map in retail; the terrain (M2.9) and the
-// hemi-mapped renderers (M3) take theirs from their sources when they are ported. The fog update
-// stays: NametagManager::calcFog reads its FogRange on the CPU.
+// meshes read neither the terrain's sun nor the hemi map in retail; the terrain reads its sun and GI
+// colours from the terrain itself (scene::Lighting, M2.9), and the hemi-mapped renderers (M3) take
+// theirs from their sources when they are ported. The fog update stays: NametagManager::calcFog
+// reads its FogRange on the CPU.
 
             geom::prepareLightFrame(time);
             postProductionModeSelectorFrameStart(g_renderTargetSystem);
@@ -72,9 +75,10 @@
 
             ::rendvk::scene::skip("queue RSMTZOnly (bundled-mesh depth)", "M3");
 
+            // The terrain (M2.9): the culler, then the whole terrain in one pass into the scene.
             IBase* terrain = geom::g_Terrain;
             if (sw(1701) && terrain)
-                ::rendvk::scene::skip("Terrain::renderWorldPassBegin (light target, drawMain)", "M2.9");
+                static_cast<geom::Terrain*>(terrain)->renderWorldPassBegin();   // +0xB8
 
             if (sw(1693))
             {
@@ -88,8 +92,9 @@
                 terrain = geom::g_Terrain;
             }
 
+            // The surrounding terrain out to the horizon (M2.9).
             if (sw(1701) && terrain)
-                ::rendvk::scene::skip("Terrain::renderWorldPassEnd (drawFinal, surrounding terrain)", "M2.9");
+                static_cast<geom::Terrain*>(terrain)->renderWorldPassEnd();     // +0xBC
 
             if (sw(1700))
                 ::rendvk::scene::skip("roads (roadQueuePass, RoadCompiledRenderer, RoadEditableRenderer)",

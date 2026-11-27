@@ -230,6 +230,36 @@ per pixel as retail does: twice the light times the material colour, in gamma sp
 converted to linear. Normal, specular and glow maps, shadows, fog and dynamic point lights are not
 drawn (M4). The world half writes nothing into the Ra constant table.
 
+### Terrain
+
+Since M2.9 the terrain loads into the geometry pool and draws in one pass. Load: the Vulkan
+`Terrain::loadLodTablesAndBaseGrid`, the ring's `loadSurroundingPatches` to
+`uploadSurroundingIndices`, the patches' `QuadPatchDetailLayer` and `QuadPatch` from construction
+to load, and `SurroundingPatch`'s constructor, destructor and load (`Code/RendVk/Terrain/*.inc`) are
+the D3D9 bodies with their buffers replaced: the LOD index buffer, the base grid (compact content),
+each patch's vertices, the ring's side and corner grids and each surrounding patch's heights and
+normals hold the bytes the D3D9 bodies write, in pool ranges that the owners' `m_gpuGeometry`
+(`Terrain/Terrain.h`) hold and their destructors give back. The D3D9 buffers and the patch vertex
+declaration stay null. The detail layers' index buffers, which only retail's per-layer colour
+passes draw, are skipped in the file; the shadow ranges' dynamic index buffer (`Terrain::load`'s
+tail) is not made (M4). Each load logs a `terrain:` line with the patch and ring bytes and the pool.
+
+Draw: the Vulkan `Terrain::update`, `renderWorldPassBegin` and `renderWorldPassEnd`
+(`Terrain/TerrainWorldPass.inc`) keep the culler's step and the CPU half of `applyFrameConstants`
+(the camera's height above the terrain, which the next walk reads, and the morph limits), and
+`Terrain/TerrainWalk.cpp` turns the visible list into draws: per patch its nodes' LOD ranges, merged
+as `QuadPatch::draw` merges them, with the patch's textures and the terrain's scales, tiling, morph
+constants and detail textures (`terrain::Frame`). `Shaders/terrain.slang` draws them in one pass
+where retail draws the lightmap into a light target and then a colour pass per detail layer: the
+geomorph as `geoMorphPosition`, the light as the lightmap's sun and sky channels times the
+terrain's own sun and GI colours (`Terrain::getSunColorRaw`, `getGIColorRaw`, in the frame
+constants), the colour map, the low-detail texture on three planes, and at LOD 0 the detail layers
+weighted by the detail maps and faded with the geomorph, in gamma space and converted to linear.
+The surrounding patches draw at `renderWorldPassEnd`, after the world queues, as retail draws them.
+Not drawn: the water and its constants, and the underwater tint and layer (M3); point lights,
+dynamic shadows, fog and the environment-mapped layers' reflection (M4). The timing file's
+`cpu:terrain walk` item times the draw lists' fill.
+
 ### Texture bridge
 
 Every texture the stand-in creates in the default or managed pool gets a GPU copy
@@ -264,7 +294,9 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   `Renderer::renderFrame` moved the same way, into `RendDX9/BF2RenderWorld.inc`, included inside
   the function's body (M2.3). Load halves move the same way: `RendDX9/TextureManagerLoad.inc`
   (M2.5), `Geom/StaticMeshBuffers.inc` (M2.6), and so do the queued draw halves:
-  `Geom/StaticMeshDraw.inc` (M2.7). Check the move by compiling the unit before and after and
+  `Geom/StaticMeshDraw.inc` (M2.7). The terrain's (M2.9): `Geom/TerrainBaseGrid.inc`,
+  `TerrainSurroundingGeometry.inc`, `QuadPatchLoad.inc`, `SurroundingPatchLoad.inc` and
+  `TerrainWorldPass.inc`. Check the move by compiling the unit before and after and
   comparing the objects (when functions change order, their instructions, symbols and `.rodata`).
 - A 2D or immediate draw half keeps everything but the draw call: the effect's `Begin` and
   passes, the state it sets through the state manager, its statistics. Before each draw it calls
@@ -300,6 +332,12 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   `Geometry`, uploading into and releasing from the pool, the load totals); and the static meshes'
   draw half (M2.7): `StaticMeshDraw.inc` (the Vulkan `StaticMesh::draw` and `drawVanilla`,
   included by `Geom/StaticMesh.cpp`) and `StaticMeshQueue.cpp` (material records and draws).
+- `Code/RendVk/Terrain/` is the terrain (M2.9, Terrain above): the Vulkan load halves
+  (`TerrainBaseGrid.inc`, `TerrainSurroundingGeometry.inc`, included by `Geom/Terrain.cpp`;
+  `QuadPatchLoad.inc` by `Geom/QuadPatch.cpp`; `SurroundingPatchLoad.inc` by
+  `Geom/SurroundingPatch.cpp`), the world pass (`TerrainWorldPass.inc`, by `Geom/TerrainDraw.cpp`),
+  the draw lists (`TerrainWalk.cpp`) and the geometry records, pipelines and draws (`Terrain.{h,cpp}`),
+  drawn with `Shaders/terrain.slang`.
 - `Code/RendVk/Queue/` is the world's draw queue and material records (M2.7, Queue and materials
   above), drawn with `Shaders/mesh.slang`.
 - `Code/RendVk/Draw2D/` is the 2D draw helper (menu, HUD, fonts): one vertex format, one shader
@@ -345,7 +383,10 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   buffer the template no longer has) and `RendDX9/BF2Render.cpp` (sky pass 2, the sun flare, is
   skipped: its mesh has no D3D9 buffers). Since M2.7: `Geom/StaticMesh.cpp` (the draw half's
   include, `Geom/StaticMeshDraw.inc` moved out of it), `Geom/StaticMeshTemplate.cpp` (no `RaShader`
-  for the static-mesh techniques) and `RendDX9/BF2Render.cpp` (`Queue.h`).
+  for the static-mesh techniques) and `RendDX9/BF2Render.cpp` (`Queue.h`). Since M2.9: the five
+  terrain includes above, `Geom/Terrain.h` and `Geom/QuadPatch.h` (`m_gpuGeometry` of `Terrain`,
+  `QuadPatch` and `SurroundingPatch`), `Geom/Terrain.cpp` (`~Terrain` gives the ranges back, and
+  `load` makes no shadow-range index buffer).
 
 ## How this is tracked
 

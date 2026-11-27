@@ -80,7 +80,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   neither the terrain's sun nor the hemi map in retail, so the frame constants carry the light
   manager's colours and the sky light's direction only; the terrain's sun goes with M2.9 and the
   hemi map with the renderers that read it (M3).
-- [ ] **M2.9 Terrain.** Terrain's buffer creation and draw half move the same way (`Terrain.cpp`,
+- [x] **M2.9 Terrain.** Done: see the notes below; water, the underwater tint, point lights and dynamic shadows are not drawn (notes). Terrain's buffer creation and draw half move the same way (`Terrain.cpp`,
   `TerrainDraw.cpp`). One shader for the colour map, detail textures and lightmap, not retail's
   passes; the surrounding patches out to the horizon. CPU LOD and culling stay. Water is M3.
   Revised by the census: the buffer sites and retail's passes are listed in the notes; retail
@@ -127,6 +127,70 @@ new layer and does not work around retail structures where the boundary allows i
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M2.9 done
+
+- Moves (pure, D3D9 build unchanged): `Terrain::update`, `renderWorldPassBegin` and
+  `renderWorldPassEnd` are `Geom/TerrainWorldPass.inc` (in `TerrainDraw.cpp`);
+  `loadLodTablesAndBaseGrid` is `Geom/TerrainBaseGrid.inc` and `loadSurroundingPatches` to
+  `uploadSurroundingIndices` `Geom/TerrainSurroundingGeometry.inc` (in `Terrain.cpp`);
+  `QuadPatchDetailLayer` and `QuadPatch` from construction to load are `Geom/QuadPatchLoad.inc` (in
+  `QuadPatch.cpp`), and `SurroundingPatch`'s constructor, destructor and load
+  `Geom/SurroundingPatchLoad.inc` (in `SurroundingPatch.cpp`). D3D9 flavour objects (`Terrain`,
+  `TerrainDraw`, `QuadPatch`, `SurroundingPatch` in `bf2_renddx9_static` and `bf2_client_objects`)
+  compared before and after the whole change, with code and relocations, symbols, `.rodata`,
+  `.data`, `.bss` and every non-debug section size: identical. The D3D9 flavour builds.
+- Load (`Code/RendVk/Terrain/*.inc`): the D3D9 bodies with their buffers replaced; the bytes are the
+  ones the D3D9 bodies write, in pool ranges held by `m_gpuGeometry` of `Terrain`, `QuadPatch` and
+  `SurroundingPatch` (`Terrain/Terrain.h`) and given back by their destructors. The surrounding
+  ring's never-filled third buffer is not made; the detail layers' index buffers are skipped in the
+  file (one pass draws every layer through the LOD index buffer, so only retail's per-layer passes
+  drew them, about 16 MB on Dalian Plant); the shadow ranges' dynamic index buffer at the end of
+  `Terrain::load` is not made (a hook: the gather that fills it is M4's). Dalian Plant: 64 patches,
+  24.4 MB of 24-byte single-stream vertices (no compact content, so no base grid), 0.7 MB of LOD
+  indices, three surrounding patches (1.1 MB) and the ring grids (0.8 MB). The patch vertex
+  declaration is not made. The terrain effect (`Shaders/TerrainShader`, `Terrain::init`) is still
+  loaded: `init` looks its parameters up, and leaving it out would take a larger hook; nothing
+  draws with it.
+- Draw: the Vulkan world half calls `renderWorldPassBegin` and `renderWorldPassEnd` in their
+  retail places. `update` runs the culler's step; `updateWaterConstants` (Ra table writes for the
+  water shaders) is logged and skipped (M3), so the world half still writes nothing into the Ra
+  table but the fog. Begin computes `applyFrameConstants`' CPU values (the camera's height above
+  the terrain, which the culler's walk reads the next frame, and the morph limits when the lighting
+  is dirty) and draws the whole terrain in one pass (`TerrainWalk.cpp`, `terrain::drawPatches`): per
+  patch its visible nodes' LOD ranges, merged as `QuadPatch::draw` merges them, 0.08 to 0.16 ms of
+  CPU a frame (`cpu:terrain walk`). End draws the visible surrounding patches
+  (`SurroundingPatch::isVisible`) after the world queues. `drawMain`, `drawFinal`,
+  `drawSurrounding`, `applyFrameConstants` and the patches' draws stay compiled in `TerrainDraw.cpp`,
+  `QuadPatch.cpp` and `SurroundingPatch.cpp`, reached only by the D3D9 arms; they leave with the D3D9
+  layer (M5).
+- Shader (`Shaders/terrain.slang`), retail's high-quality formulas (`TerrainShader_Shared.fx`,
+  `TerrainShader_Hi.fx`): position and geomorph as `geoMorphPosition`, with the morph delta adder
+  taken as D3DX lays out a `float3[3]` value (the twelve floats `setMorphConstants` writes, three to
+  an element); light `2 * lightmap.g * sun + lightmap.b * GI` from the terrain's own colours
+  (`getSunColorRaw`, `getGIColorRaw`, new in the frame constants, now 304 bytes); colour map times
+  light times 2 times the low-detail term (the low-detail texture on three planes by the patch's
+  component map), and at LOD 0 the detail layers, each weighted by its detail map channel and faded
+  to 1 with the geomorph, summed where retail adds one blended pass per layer. Plane-mapped layers
+  draw on three planes with their side texture; the low-detail texture's vertical planes use the far
+  tiling at every LOD (retail's FullDetail samples one of them at the detail tiling). The ring: colour
+  map times 4 times the low-detail term, unlit, as `Shared_PS_STNormal`. Both cull clockwise faces
+  as retail's passes do and write depth.
+- Runs (RelWithDebInfo, validation on, copied profile state, warm effect cache): the fly-over, 6707
+  frames, exit 0, no validation messages; the ground walk (`map-census.txt`), 5467 frames, exit 0, no
+  validation messages. The land matches `flyover-d3d9.jpg` closely (lit slopes, baked shadows, the
+  detail and low-detail textures, the mountains at the west and south edges):
+  [m2/terrain-flyover.jpg](m2/terrain-flyover.jpg), same views. Where the D3D9 flavour shows water,
+  this one shows the sea floor: sand, and black for the patches out at sea, which have no detail
+  layers and so load no colour map (retail draws them with a null texture too, under its water).
+  The surrounding terrain draws at the map edges (the sand band of the east edge view). Frame times
+  (game capped at 100 fps): fly-over GPU scene pass p50 0.16, p95 0.53, max 0.59 ms (M2.8: 0.04 to
+  0.24 by phase); ground walk GPU frame p50 0.41, max 0.94 ms; frames over 16.7 ms are the capture
+  frames and loading.
+- Not drawn: water, the water constants and the underwater tint and layer (retail's detail layer 6,
+  pass 14) (M3); point lights (passes 1 and 13), dynamic shadows (pass 7) and fog (M4); the
+  environment-mapped layers' reflection (drawn as plain layers). Not reached: compact (base grid)
+  content, half-float ring vertices, pre-0x18 terrain files, low terrain quality, a map unload.
 
 ### 2026-11-27 — M2.8 done
 
