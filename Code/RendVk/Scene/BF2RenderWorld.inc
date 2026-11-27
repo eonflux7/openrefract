@@ -97,9 +97,12 @@
             if (sw(1701) && terrain)
                 static_cast<geom::Terrain*>(terrain)->renderWorldPassEnd();     // +0xBC
 
+            // The roads (M3). The compiled-road queue the ObjectDrawer filled is emptied whether or
+            // not the pass is on: nothing else drains it, and it holds raw pointers into the level.
             if (sw(1700))
                 ::rendvk::scene::skip("roads (roadQueuePass, RoadCompiledRenderer, RoadEditableRenderer)",
                                       "M3");
+            geom::roadCompiledRendererDiscard();
 
             // The sky dome (M2.10) into the pixels nothing drew, then the flare's pass 0, which draws
             // nothing (SkyDome::drawFlare returns for a mode of 0 or less).

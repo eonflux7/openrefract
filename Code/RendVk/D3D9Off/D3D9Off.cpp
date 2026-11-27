@@ -31,6 +31,8 @@ IDirect3DBaseTexture9* Real_IDirect3DBaseTexture9(sub::IDirect3DBaseTexture9* p)
 
 // The renderer image's 2D helper makes its pipelines here, once the device exists (Draw2D.cpp).
 extern "C" __attribute__((weak)) void rendvk_prepare_pipelines();
+// ... and gives back what it made for the device's lifetime (the scene's targets), before it goes.
+extern "C" __attribute__((weak)) void rendvk_release_device_objects();
 // The input script's phase (Platform/InputScript.h), in the client binary only.
 extern "C" __attribute__((weak)) bool openbf2InputScriptPhase(char* label, unsigned long size);
 
@@ -3259,9 +3261,11 @@ Device::Device(Direct3D* d3d, const D3DDEVICE_CREATION_PARAMETERS& creation,
 
 Device::~Device()
 {
+    closePass();
+    if (g_device == this && rendvk_release_device_objects)
+        rendvk_release_device_objects();
     if (g_device == this)
         g_device = nullptr;
-    closePass();
     for (IDirect3DSurface9*& rt : renderTargets_)
         rebind(rt, static_cast<IDirect3DSurface9*>(nullptr));
     rebind(depthStencil_, static_cast<IDirect3DSurface9*>(nullptr));

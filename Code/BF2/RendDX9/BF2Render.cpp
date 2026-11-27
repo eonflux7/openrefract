@@ -237,6 +237,9 @@ void roadCompiledRendererSetViewDistanceScale(float value);
 void roadCompiledRendererSetDepthBias(float value);
 // The singleton's RenderPathListener subobject (retail +0x24), whose +0x0C renderFrame calls.
 void* roadCompiledRendererListener();
+#if defined(BF2_REND_VK)
+void roadCompiledRendererDiscard();   // rend-rewrite: empties the road queue without drawing
+#endif
 }
 
 namespace dx9rend {

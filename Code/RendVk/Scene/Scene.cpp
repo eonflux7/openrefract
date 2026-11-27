@@ -408,5 +408,19 @@ void prepare()
     sky::prepare();
 }
 
+void release()
+{
+    State& s = state();
+    gfx::Device* const device = bridge::device();
+    if (device)
+    {
+        device->destroy(s.colour);
+        device->destroy(s.depth);
+    }
+    s.colour = gfx::Texture();
+    s.depth = gfx::Texture();
+    s.width = s.height = 0;
+}
+
 } // namespace scene
 } // namespace rendvk

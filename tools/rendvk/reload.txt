@@ -1,0 +1,68 @@
+# rend-rewrite map reload and menu check (M2.11): Dalian Plant single player, a held view of the
+# plant, the in-game menu (Escape) over the scene, DISCONNECT, the SINGLEPLAYER page's START (the
+# map selected there; with the owner's profile state, Dalian Plant again), the same view on the
+# second load (a flown stretch shows the world updating), then QUIT and YES from the in-game menu so
+# the renderer shuts down and logs its validation count. 1280x800 window. Run with --skip-intros and
+# --singleplayer-map Dalian_plant. Format: docs/macos-c-input-script.md.
+#
+# Before M2.11 the second load crashed in RoadCompiledRenderer::add: the Vulkan world half drew no
+# roads and left the road queue holding the first level's roads.
+#
+# Menu positions are the 800x600 ones of tools/macos/loopback/scripts/sp-leave-replay.txt in the
+# 1066x800 menu area centred in the window (x 107 + 1.3325 x, y 1.333 y).
+timeout 300
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+exec renderer.drawHud 0
+camera-fov 60
+camera -300 230 -150 90 -15
+wait-frames 60
+capture first-load
+phase menu
+key escape
+wait-ms 3000
+capture menu-over-scene
+# DISCONNECT (single player asks no confirmation).
+phase disconnect
+camera-off
+click 1080 780
+wait-ms 8000
+capture after-disconnect
+# SINGLEPLAYER, START.
+phase reload
+click 552 19
+wait-ms 3000
+capture sp-page
+click 1083 779
+wait-log ingameMap.tga
+phase reloaded
+wait-ms 6000
+click 1100 777
+wait-ms 5000
+phase spawn-screen-2
+exec renderer.drawHud 0
+camera-fov 60
+camera -300 230 -150 90 -15
+wait-frames 60
+capture second-load
+fly 150 230 -150 90 -15 300
+wait-frames 30
+capture second-load-flown
+phase menu-2
+key escape
+wait-ms 3000
+capture menu-over-scene-2
+phase quit
+camera-off
+click 1083 19
+wait-ms 2000
+capture quit-dialog
+log reload: confirming the quit
+click 693 407
+wait-ms 30000
+end

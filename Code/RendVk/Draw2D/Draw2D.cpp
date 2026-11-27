@@ -191,3 +191,10 @@ extern "C" void rendvk_prepare_pipelines()
     rendvk::draw2d::prepare();
     rendvk::scene::prepare();
 }
+
+// Called by the D3D9 stand-in when its device is destroyed, while the graphics device exists
+// (D3D9Off.cpp, ~Device).
+extern "C" void rendvk_release_device_objects()
+{
+    rendvk::scene::release();
+}

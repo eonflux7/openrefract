@@ -90,7 +90,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   Revised by the census: Dalian Plant draws the dome without clouds (`SkyDomeNV3xNoClouds`), so
   the cloud layer is checked on a map that has one (M3). The sun flare (`SkyDomeSunFlare` and its
   occlusion query) moves to M4 with glow.
-- [ ] **M2.11 Close.** The scripted fly-over validation-clean with synchronization validation; in a
+- [x] **M2.11 Close.** Done: see the notes below; the second load crashed until the road queue was emptied (notes). The scripted fly-over validation-clean with synchronization validation; in a
   Release build with validation off, no frame on the path above 16.7 ms at 1280x800; screenshots
   beside the D3D9 flavour's (to show nothing listed is missing, not for parity); a map unload and
   reload leaves the frame drawing; the menu still draws over the scene; the D3D9 flavour still
@@ -124,9 +124,98 @@ new layer and does not work around retail structures where the boundary allows i
    manual flying. "Usable frame rate" means no frame on the path above 16.7 ms (60 fps) at
    1280x800 in a Release build with validation off.
 
+## Summary
+
+M2 is done: Dalian Plant loads and draws through the Vulkan layer with the camera from
+`IRenderView`. Terrain out to the surrounding patches, static meshes with their layers, lightmaps,
+sun and sky light, and the sky dome are all there. The scripted fly-over and a map reload are
+validation-clean with synchronization validation, and in a Release build no frame on the path
+comes near the budget: the worst is 2.0 ms against 16.7. Everything else in a map (bundled and
+skinned meshes, overgrowth, undergrowth, roads, water, decals, particles) is logged and skipped,
+as decision 6 planned.
+
+What was learned and what it changes:
+
+- The porting pattern from M1 held for the 3D halves: a pure move into an `.inc` (D3D9 objects
+  compared every time), then a Vulkan `.inc` that keeps the retail body's CPU work and replaces
+  only its buffers or draws. Load halves fill the geometry pool directly (decision 2) and no
+  buffer exists twice. RSS fell from 1384 MB (M2.1, everything through the bridge) to about
+  1000 MB.
+- Retail's structure gave way where the boundary allowed it. Static meshes build no `RaShader` and
+  compile no effect, the world half writes nothing into the Ra table but the fog, the terrain draws
+  in one pass instead of retail's two and its per-layer passes, and the sky sits on the far plane.
+  What stays retail is the per-frame CPU walk.
+- The per-frame walk is not the bottleneck at M2's scope. With the cap off, a whole frame is
+  0.27 ms of CPU at the median and 0.4 ms of GPU at ground level. The static walk is at most
+  0.33 ms and the `ObjectDrawer` at most 0.38 ms. So the frame times do not force the GPU scene
+  ahead of M4 (README, decisions); M3 adds the bundled and skinned walks, and they are measured
+  again there.
+- Skipping a pass is not free of consequences. A skipped pass whose renderer is filled during the
+  frame still has to be emptied: the Ra queues since M2.3, and from M2.11 the compiled-road queue.
+  That queue grew every frame and crashed the first frame after a reload. Each pass M3 ports or
+  keeps skipping needs the same check, and the reload script (`tools/rendvk/reload.txt`) is the
+  test for it.
+- Dalian Plant reaches only part of what was ported: no clouds, no lit sky, no triangle strips,
+  no transparent bucket with data, no compact terrain, no tree through the static-mesh arms
+  (they come through overgrowth). M3 runs on several maps and has to cover them.
+- Not drawn and still visible in the comparison: water, which leaves the sea floor and black
+  patches out at sea (M3); fog (M4); vehicles, flags and soldiers (M3); nametags and the HUD
+  (M5). The in-game menu draws over the scene, but with its own opaque background, so no
+  translucent overlay over the world has been seen yet; the HUD is the first (M5).
+
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M2.11 done
+
+- Synchronization validation (`BF2_REND_VK_VALIDATION=1`, `VK_KHRONOS_VALIDATION_VALIDATE_SYNC=true`,
+  `VK_KHRONOS_VALIDATION_SYNCVAL_FULL_VALIDATION=true`; RelWithDebInfo, copied profile state, warm
+  effect cache): the fly-over, about 6700 frames on the path, exit 0, no validation messages, all
+  ten captures. The reload script (below) on the same settings ran 5995 presents with two map
+  loads and quit through the menu: the device was destroyed with 0 errors and 0 warnings.
+- Frame times, Release build (`out/build/rend-vk-release`, validation off), 1280x800, RTX 2060,
+  the fly-over with `exec game.lockFps 0` and without captures (README, Fly-over and frame timing):
+  5510 path frames, interval p50 0.27 ms, p95 0.71, p99 0.99, max 2.01; CPU p50 0.24, max 1.83;
+  GPU p50 0.17, max 0.46 (scene pass max 0.42). No frame on the path over 16.7 ms; the slowest
+  phases are the ground ones (p50 0.57 to 0.64 ms). CPU parts: static mesh walk p50 0.06, max
+  0.33; `ObjectDrawer` p50 0.01, p99 0.23, max 0.38; terrain walk at most 0.07. Frames over 16.7
+  ms outside the path are loading (96) and the three map-entry frames of `loaded`. The first
+  Release run took about 100 s to load against about 20 s for later runs. That is likely the
+  new binary's effect cache filling, but it was not checked.
+- Screenshots: [m2/close-flyover.jpg](m2/close-flyover.jpg), each fly-over view with the D3D9
+  flavour's on its left (from `flyover-d3d9.jpg`). Every difference is a listed gap: the sea (the
+  D3D9 flavour's water; here the sea floor, black where the patches out at sea have no colour
+  map), the yellow trees (overgrowth), the tank and the flags (bundled meshes), the nametag
+  icons, and the fog over the far terrain. Nothing the M2 tasks port is missing.
+- Map unload and reload, `tools/rendvk/reload.txt`: a held view, Escape, DISCONNECT, the
+  SINGLEPLAYER page's START (Dalian Plant was selected), the same view, a short flight, Escape,
+  QUIT, YES: [m2/reload.jpg](m2/reload.jpg). The first run crashed in the first world frame of
+  the second load, in `RoadCompiledRenderer::add` (`ObjectDrawer`'s deferred pass), on a road of
+  the first level. The road renderer's queue is emptied only by its own render-path listener,
+  which the Vulkan world half skips (M3). So the queue grew every frame (it is also why the
+  `ObjectDrawer`'s time rose over a run: its `done` phase p50 fell from 1.31 to 0.62 ms with the
+  fix) and kept the unloaded level's roads. The world half now empties it every frame, with or
+  without the road switch (`roadCompiledRendererDiscard`, `Geom/RoadCompiledRenderer.cpp`, under
+  `BF2_REND_VK`, as retail's disabled-renderer arm does). The other skipped passes were checked
+  for the same pattern: undergrowth clears its draw order inside its own render, decals are
+  persistent, the particle renderers reset their counters inside `onPathDraw`, and only roads and
+  meshes come through the `ObjectDrawer`'s deferred pass. After the fix the run ends cleanly: both
+  loads give the same view, the pool stays one block (27 MB of ranges) across the reload, and the
+  first load's geometry is given back.
+- The same run showed the scene's two targets still alive at device destruction (destroyed by the
+  device; harmless). They are now released when the stand-in's device is destroyed
+  (`scene::release`, through `rendvk_release_device_objects`, a weak hook beside
+  `rendvk_prepare_pipelines`); the next run destroyed the device with nothing left alive.
+- The menu over the scene: the in-game menu (Escape) draws after the tonemap through the
+  stand-in, on both loads, with its opaque background, and the quit dialog over it.
+- The D3D9 flavour (`out/build/rend-d3d9-check`) builds. Its `RoadCompiledRenderer` and
+  `BF2Render` objects (in `bf2_renddx9_static` and `bf2_client_objects`) compared before and after:
+  code with relocations, symbols, `.rodata`, `.data`, `.bss` and every non-debug section size
+  identical.
+- Not exercised: a map other than Dalian Plant, a reload into a different map, `admin.runNextMap`
+  (the server-side level change), resizing the window with a map loaded, and a reload with
+  `GSKeepTemplates`.
 
 ### 2026-11-27 — M2.10 done
 

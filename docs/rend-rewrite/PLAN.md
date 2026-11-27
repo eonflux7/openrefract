@@ -25,7 +25,7 @@ shows, and the intro videos play or are skipped cleanly.
 
 Tasks: [progress/m1-menu.md](progress/m1-menu.md)
 
-## M2: A map renders (active)
+## M2: A map renders (done)
 
 Goal: fly over Dalian Plant.
 
@@ -49,7 +49,7 @@ Goal: the look we want.
 Done when: HDR with tonemapping, cascaded shadows, ambient occlusion, anti-aliasing, fog and glow
 are in, and the visual direction is settled. The exact list is decided when M4 starts. It also
 decides whether a persistent GPU scene (GPU culling and indirect draws) replaces the retail
-per-frame draw walks, unless M2.11's frame times force it earlier (README, decisions).
+per-frame draw walks (README, decisions); M2.11's frame times did not force it earlier.
 
 ## M5: Playable (planned)
 

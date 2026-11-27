@@ -100,6 +100,10 @@ void end();
 // pipelines; later calls do nothing.
 void prepare();
 
+// Destroys the scene's targets. Called when the D3D9 stand-in's device is destroyed, before the
+// graphics device goes; a later begin() makes them again.
+void release();
+
 // Logs, once per name, that a world pass is not drawn by this renderer yet and which task ports
 // it. Pass names are string literals.
 void skip(const char* pass, const char* task);

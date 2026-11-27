@@ -772,6 +772,18 @@ void* roadCompiledRendererListener()
         ->m_listenerVptr;
 }
 
+#if defined(BF2_REND_VK)
+// rend-rewrite M2.11: the Vulkan world half (RendVk/Scene/BF2RenderWorld.inc) draws no roads, so it
+// empties the queue the ObjectDrawer's deferred pass filled, as onRenderPathNotification does for a
+// disabled renderer. Without this the queue grows every frame and, after a map unload, holds the
+// destroyed level's roads.
+void roadCompiledRendererDiscard()
+{
+    if (g_RoadCompiledRenderer)
+        static_cast<RoadCompiledRenderer*>(static_cast<void*>(g_RoadCompiledRenderer))->m_roads.clear();
+}
+#endif
+
 // Renderer::roadQueuePass (BF2Render.cpp, 0x1002A560) - the three things it reads off the singleton:
 // the fade pair (+0xB0/+0xB4, sub_10038810) and the two bias words (+0x90/+0x94) it hands the
 // StateManager as their bit patterns. Unguarded; roadQueuePass tests the singleton first.

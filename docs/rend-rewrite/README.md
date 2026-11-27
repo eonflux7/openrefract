@@ -162,6 +162,14 @@ BF2_INPUT_SCRIPT=$PWD/tools/rendvk/flyover.txt BF2_REND_VK_TIMING=$PWD/timing.tx
 tools/rendvk/frametimes.py timing.txt --skip loading,loaded
 ```
 
+The client runs in the content directory, so the script's path must be absolute. Captures cost
+about 90 ms in their frame; a frame-time run leaves them out and turns the frame cap off:
+`sed -e 's/^exec renderer.drawHud 0$/&\nexec game.lockFps 0/' -e '/^capture /d'
+tools/rendvk/flyover.txt` (M2.11). `tools/rendvk/reload.txt` checks a map unload and reload: it
+holds a view, opens the in-game menu over the scene, disconnects, starts the selected single-player
+map again, holds the same view and quits through the menu, so the device is destroyed and logs its
+validation count.
+
 ### Textures
 
 Since M2.5 a texture `TextureManager` loads from a file goes straight to the GPU: the Vulkan
@@ -331,10 +339,14 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   (light frame, particle frame, the `ObjectDrawer`'s queue fill, the fog update the nametags read),
   opens the scene with the camera and the light manager's light (`SceneLight.cpp`, M2.8), calls the ported passes in their places and logs each unported one once
   (`scene::skip`, naming the task that ports it); the Ra queues the frame filled are emptied
-  without drawing (`renderQueuesDiscard`, `RenderQueues.cpp`). After the tonemap it clears the
+  without drawing (`renderQueuesDiscard`, `RenderQueues.cpp`), and so is the compiled-road queue
+  (`roadCompiledRendererDiscard`, `RoadCompiledRenderer.cpp`, M2.11): a skipped pass whose renderer
+  is filled during the frame must still empty it, or it grows every frame and keeps the level's
+  pointers past an unload. After the tonemap it clears the
   back buffer's depth and stencil, and everything drawn after the world half (nametags, HUD,
   console, menus) draws over the scene through the stand-in, as in M1. The first frame logs
-  whether the reverse-Z projection matches the render view's own.
+  whether the reverse-Z projection matches the render view's own. The targets are destroyed when
+  the stand-in's device is (`scene::release`, through `rendvk_release_device_objects`).
   `BF2_REND_VK_SCENE_GRID=<y>` draws a debug grid on the plane at height y (metres), to check the
   camera and depth without any ported geometry.
 - `Code/RendVk/Texture/` is the renderer's own texture loading (M2.5, Textures above):
@@ -405,7 +417,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   terrain includes above, `Geom/Terrain.h` and `Geom/QuadPatch.h` (`m_gpuGeometry` of `Terrain`,
   `QuadPatch` and `SurroundingPatch`), `Geom/Terrain.cpp` (`~Terrain` gives the ranges back, and
   `load` makes no shadow-range index buffer). Since M2.10: `Geom/SkyDome.cpp` (the dome draw's
-  include and the sky headers).
+  include and the sky headers). Since M2.11: `Geom/RoadCompiledRenderer.cpp` and
+  `RendDX9/BF2Render.cpp` (`roadCompiledRendererDiscard`).
 
 ## How this is tracked
 
@@ -468,7 +481,8 @@ Newest last. A decision that replaces an earlier one says so.
   the queue's draw record is keyed by geometry, material and transform source, not by one retail
   entry per material per frame, so a GPU culling pass can fill it later. When the GPU scene comes
   is decided when M4 starts, or earlier if M2.11's frame times show the per-frame CPU walk in the
-  16.7 ms budget (owner decision, M2).
+  16.7 ms budget (owner decision, M2). They did not: in M2.11 the static walk took at most 0.33 ms
+  and a whole frame at most 2.0 ms.
 - 2026-11-27: The D3D9 draw layer leaves the Vulkan build in a task of its own at the end of M5,
   once nothing draws through it: the 2D halves set their own shader parameters, and
   `BF2_REND_VK_REPLACED` lists the replaced files until the build links without them. Until then
