@@ -151,7 +151,7 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   unit, they move into an `.inc` file that the unit includes in place, and the Vulkan build
   includes its own `.inc` from `Code/RendVk/` instead (an `#if defined(BF2_REND_VK)` hook); the
   first was `Geom/SwiffRenderDraw.inc` (M1.5), then `GeomMisc/FontSystem/FontRendererDraw.inc`
-  (M1.6). Check the move by compiling the unit before and after and comparing the objects (when
+  (M1.6) and `GeomMisc/MenuRend/FSMoviePlayerDraw.inc` (M1.8). Check the move by compiling the unit before and after and comparing the objects (when
   functions change order, their instructions, symbols and `.rodata`).
 - A draw half keeps everything but the draw call: the effect's `Begin` and passes, the state it
   sets through the state manager, its statistics. Before each draw it calls

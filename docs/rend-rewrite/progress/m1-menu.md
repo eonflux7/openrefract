@@ -56,7 +56,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   geometry in vertex buffers), `MemeTexture` (menu textures, map previews, canvas editing),
   `FSQuadDrawer` and `OverlayTexture`, as far as the census shows the menu uses them. Render-to-
   texture works and map previews show in the map list.
-- [ ] **M1.8 Intro videos.** `Video.cpp` and `FSMoviePlayer.cpp`: each decoded Bink frame is uploaded
+- [x] **M1.8 Intro videos.** Done: see the notes below. `Video.cpp` and `FSMoviePlayer.cpp`: each decoded Bink frame is uploaded
   into a texture (dynamic, through transient staging) and drawn full screen (decision 3).
   Skipping with a key and `--skip-intros` both leave a clean frame. A video that cannot be decoded
   is skipped with a log line. The menu's background movie (`menu.bik`) is not this path: it is a
@@ -104,6 +104,38 @@ Owner decisions, 2026-11-27 (1 and 2 also in the README's decisions):
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M1.8 done
+
+The intro movies play through Vulkan.
+
+- Census of the intro path (read from the source and checked by the run below): one draw,
+  `FSMoviePlayer::drawFrame` (`GeomMisc/MenuRend/FSMoviePlayer.cpp`), a 4-vertex triangle fan
+  with `mods/xpack/Shaders/LoadingScreen`, technique `Screen` (the vertex position as it is, the
+  texture modulated by the vertex colour, alpha from the vertex colour, no blending, linear and
+  wrapping). `Video.cpp` decodes each Bink frame into its dynamic X8R8G8B8 texture through a lock;
+  the texture bridge uploads it when the draw looks it up, so no new upload path was needed.
+- Move: `drawFrame` moved unchanged into `GeomMisc/MenuRend/FSMoviePlayerDraw.inc`, included in
+  place; the renderer-image object has the same instructions at the same offsets and the same
+  `.rodata` (only debug line information differs).
+- Vulkan half (`Code/RendVk/Movie/FSMoviePlayerDraw.inc`): the shipped body with the pass recorded
+  through the helper after `stateManagerPreDrawApply`. The quad is read back from its vertex buffer
+  through a read-only lock, and the fan is drawn as the strip 0, 1, 3, 2: the helper has no fans.
+  The texture is read back from the effect. Other techniques are logged once and skipped.
+- Skipping: the engine's movie loop (`BF2Engine.cpp`) skips only flag 0 movies on Escape
+  (`intro.bik`, `welcome.bik`); EA, DICE and legal always play to the end, as shipped.
+
+Checked, 1280x800, copied profile state, warm effect cache, synchronization validation, no
+`--skip-intros` (`walk-intro`: a frame of EA, DICE and legal, Escape during intro and during
+welcome, the login page, then Quit and YES): every movie opened and closed, 2559 presents, 0
+validation errors and 0 warnings, and the stand-in skipped no draw but the startup multisample
+probe. The seven captures match the D3D9 flavour's from the same script in every pixel, except
+the EA frame, which the two runs captured four presents apart. `--skip-intros` runs (M1.6) start
+on a clean menu frame. The D3D9 flavour builds.
+
+Not checked: a movie that cannot be decoded. `Video::open` logs the failure, `FSMoviePlayer::load`
+returns false and the engine releases the player and goes on to the next movie, so nothing draws
+on that path; it was not run.
 
 ### 2026-11-27 — M1.6 done
 

@@ -18,6 +18,10 @@
 
 #include <new>
 #include <cstring>
+#if defined(BF2_REND_VK)
+#include "../../../RendVk/Draw2D/Draw2D.h"   // rend-rewrite: used by the Vulkan draw half (drawFrame)
+#include <cstdio>
+#endif
 
 namespace dice {
 namespace hfe {
@@ -281,38 +285,11 @@ void FSMoviePlayer::releaseAll()
     if (m_vertexBuffer) dx9rend::vertexBufferRelease(m_vertexBuffer);
 }
 
-// Decodes only when Video's clock is ready, renders the current frame, and presents.
-// The effect texture is unbound after drawing so it does not keep the movie alive.
-// PE 0x100A2300 (clear colour {255, 0, 0}, the identity from Mat4::getIdentity 0x100791E0).
-void FSMoviePlayer::drawFrame()
-{
-    const unsigned int clearRgb[] = {255, 0, 0};
-    if (dx9rend::rendererBeginScene(clearRgb, true))
-    {
-        dx9rend::stateManagerPush();
-        static const float identity[] = {
-            1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1
-        };
-        m_paramTransform->setValue(identity, 0);
-        videoDoFrame(m_video);
-
-        ID3DXEffect* fx = static_cast<ID3DXEffect*>(dx9rend::effectD3dxHandle(m_effect));
-        fx->SetTexture(::renddx9abi::d3dxHandle(m_paramTexture->getD3DXParam()),
-                       static_cast<IDirect3DBaseTexture9*>(videoTargetD3DTexture(m_videoTarget)));
-        dx9rend::vertexBufferBindStream(m_vertexBuffer, 0);
-        dx9rend::vertexDeclarationBind(m_vertexDeclaration);
-        dx9rend::effectBegin(m_effect);
-        dx9rend::effectBeginPass(m_effect, 0);
-        dx9rend::rendererDrawPrimitive(2, D3DPT_TRIANGLEFAN, 0);
-        dx9rend::effectEnd(m_effect);
-        dx9rend::stateManagerPop();
-
-        fx = static_cast<ID3DXEffect*>(dx9rend::effectD3dxHandle(m_effect));
-        fx->SetTexture(::renddx9abi::d3dxHandle(m_paramTexture->getD3DXParam()), 0);
-        dx9rend::rendererEndScene();
-    }
-    dx9rend::rendererPresent(2);
-}
+#if defined(BF2_REND_VK)
+#include "../../../RendVk/Movie/FSMoviePlayerDraw.inc"   // rend-rewrite: the Vulkan draw half
+#else
+#include "FSMoviePlayerDraw.inc"   // FSMoviePlayer::drawFrame
+#endif
 
 // Restores both tables, releases every resource, then destroys the path.
 // PE 0x100A22E0. unreachable in 1.50: no code or data references to this out-of-line copy; the
