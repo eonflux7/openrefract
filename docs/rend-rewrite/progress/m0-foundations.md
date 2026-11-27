@@ -39,6 +39,34 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
 - [x] **M0.7 Frame loop and bindless.** Done: see the notes below. Frames in flight on timeline semaphores, per-frame
   transient allocations, and one bindless descriptor table for textures and buffers.
 
+## Summary
+
+Closed 2026-11-27. The done condition holds: with `BF2_REND_VK=ON` the client starts on its own
+Vulkan device, clears the screen and draws a pipeline from the Slang shader pack, with no
+validation messages including synchronization validation; the D3D9 flavour still builds from the
+same tree (M0.7); every D3D9 draw, clear and state call reaches the stand-in, which skips it and
+logs it once.
+
+What was learned:
+
+- The engine-facing boundary holds, but there is no single draw seam below it: each geometry
+  renderer's draw function is the boundary (M0.1). Draw halves move into their own files and the
+  flavour's manifest swaps them (M0.2).
+- With no D3D9 device at all, loading code still needs one, so a CPU-side stand-in answers it
+  (M0.3). Its call counts are the work list for M1: the menu is `DrawPrimitive` and
+  `DrawPrimitiveUP`, plus `Clear`, `UpdateSurface`, `StretchRect` and `GetRenderTargetData`.
+- The graphics layer now has what the renderer builds on: device and swapchain, shader pack,
+  buffers and textures with staging uploads, frames in flight on one timeline, per-frame transient
+  memory and a bindless table with one shared pipeline layout.
+- Slang needs two adjustments: one binding per texture view type (it refuses aliased arrays), and
+  warning 41012 off because `Sample` misreports a profile upgrade.
+
+Changes to the plan: the D3D9-off stand-in (old M0.3 onward renumbered), and the owner decisions
+to pin Slang 2026.22.1 from the release binary and vendor VMA 3.5.0, all recorded in the README's
+decisions. Left for later: render-target layouts and command recording between presents (M1),
+writable storage buffers in the table (first compute pass), and the swapchain output format (M1
+or M4).
+
 ## Notes
 
 Newest first. Tag each entry with the task ID.

@@ -5,7 +5,7 @@ its entry here is rough and may change. Task status lives only in the milestone 
 
 Status: `planned`, `active` or `done`.
 
-## M0: Foundations (active)
+## M0: Foundations (done)
 
 Goal: the boundary is verified, the new renderer flavour builds beside `RendDX9`, and Vulkan
 draws inside the real client.
