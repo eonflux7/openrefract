@@ -54,24 +54,11 @@ constexpr FormatEntry kFormats[] = {
 static_assert(sizeof(kFormats) / sizeof(kFormats[0]) == static_cast<size_t>(Format::count),
               "kFormats must list every Format in order");
 
-VkFormat vkFormat(Format f)
-{
-    return static_cast<size_t>(f) < static_cast<size_t>(Format::count) ? kFormats[static_cast<size_t>(f)].vk
-                                                                       : VK_FORMAT_UNDEFINED;
-}
-
 constexpr uint64_t kStagingChunkBytes = 16ull << 20;
 constexpr size_t kFreeStagingChunks = 4;            // default-size chunks kept for reuse
 constexpr uint64_t kOpenStagingFlushBytes = 64ull << 20;     // submit the open batch past this
 constexpr uint64_t kRetiredStagingWaitBytes = 192ull << 20;  // wait for the GPU past this
 constexpr uint64_t kStagingAlignment = 16;  // a multiple of every format's block size and of 4
-
-VkImageAspectFlags aspectOf(const FormatInfo& info)
-{
-    if (!info.depth)
-        return VK_IMAGE_ASPECT_COLOR_BIT;
-    return info.stencil ? VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_DEPTH_BIT;
-}
 
 uint32_t fullMipChain(uint32_t w, uint32_t h, uint32_t d)
 {
@@ -115,6 +102,53 @@ void cmdBarrier(VkCommandBuffer cmd, const VkMemoryBarrier2* memory, const VkIma
 }
 
 } // namespace
+
+VkFormat vkFormat(Format f)
+{
+    return static_cast<size_t>(f) < static_cast<size_t>(Format::count) ? kFormats[static_cast<size_t>(f)].vk
+                                                                       : VK_FORMAT_UNDEFINED;
+}
+
+Format formatFromVk(VkFormat format)
+{
+    for (size_t i = 1; i < static_cast<size_t>(Format::count); ++i)
+        if (kFormats[i].vk == format)
+            return static_cast<Format>(i);
+    return Format::undefined;
+}
+
+VkImageAspectFlags aspectOf(const FormatInfo& info)
+{
+    if (!info.depth)
+        return VK_IMAGE_ASPECT_COLOR_BIT;
+    return info.stencil ? VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_DEPTH_BIT;
+}
+
+namespace {
+
+VkImageUsageFlags vkUsage(TextureUsage usage)
+{
+    VkImageUsageFlags flags = 0;
+    // Sampled textures can be filled by upload.
+    if (has(usage, TextureUsage::sampled)) flags |= VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (has(usage, TextureUsage::colorTarget)) flags |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    if (has(usage, TextureUsage::depthTarget)) flags |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    if (has(usage, TextureUsage::storage)) flags |= VK_IMAGE_USAGE_STORAGE_BIT;
+    if (has(usage, TextureUsage::copySource)) flags |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    return flags;
+}
+
+} // namespace
+
+bool Device::supports(Format format, TextureUsage usage) const
+{
+    if (!formatInfo(format) || usage == TextureUsage::none)
+        return false;
+    VkImageFormatProperties props;
+    return vkGetPhysicalDeviceImageFormatProperties(impl_->gpu, vkFormat(format), VK_IMAGE_TYPE_2D,
+                                                    VK_IMAGE_TILING_OPTIMAL, vkUsage(usage), 0,
+                                                    &props) == VK_SUCCESS;
+}
 
 const FormatInfo* formatInfo(Format format)
 {
@@ -179,6 +213,7 @@ void Device::Impl::destroyResourceState()
         Garbage g;
         g.image = t.image;
         g.view = t.view;
+        g.attachmentView = t.attachmentView;
         g.allocation = t.allocation;
         releaseGarbage(g);
     });
@@ -243,6 +278,8 @@ void Device::Impl::releaseGarbage(const Garbage& g)
         removeBuffer(g.bufferDescriptor);
     if (g.view)
         vkDestroyImageView(device, g.view, nullptr);
+    if (g.attachmentView)
+        vkDestroyImageView(device, g.attachmentView, nullptr);
     if (g.image)
         vmaDestroyImage(allocator, g.image, g.allocation);
     else if (g.buffer)
@@ -536,13 +573,7 @@ Texture Device::createTexture(const TextureDesc& desc)
     info.arrayLayers = desc.layers;
     info.samples = VK_SAMPLE_COUNT_1_BIT;
     info.tiling = VK_IMAGE_TILING_OPTIMAL;
-    // Sampled textures can be filled by upload.
-    if (has(desc.usage, TextureUsage::sampled))
-        info.usage |= VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    if (has(desc.usage, TextureUsage::colorTarget)) info.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-    if (has(desc.usage, TextureUsage::depthTarget)) info.usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
-    if (has(desc.usage, TextureUsage::storage)) info.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
-    if (has(desc.usage, TextureUsage::copySource)) info.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    info.usage = vkUsage(desc.usage);
     info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
@@ -586,7 +617,7 @@ Texture Device::createTexture(const TextureDesc& desc)
         }
 
         // A sampled texture rests in the shader-read layout from the start, so uploads and draws
-        // never meet an undefined layout. Render-target layouts come with render passes (M1).
+        // never meet an undefined layout. Passes and copies return it there (Frame.cpp).
         VkCommandBuffer cmd = d.uploadCmd();
         if (!cmd)
         {
@@ -600,6 +631,7 @@ Texture Device::createTexture(const TextureDesc& desc)
         toRead.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
         toRead.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
         cmdBarrier(cmd, nullptr, &toRead);
+        r.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         r.descriptor = d.addTexture(r.view, textureBinding(desc));
     }
     return d.textures.add<Texture>(r);
@@ -620,6 +652,7 @@ void Device::destroy(Texture texture)
     g.serial = d.lastUseSerial();
     g.image = r->image;
     g.view = r->view;
+    g.attachmentView = r->attachmentView;
     g.allocation = r->allocation;
     g.textureDescriptor = r->descriptor;
     g.textureBinding = textureBinding(r->desc);

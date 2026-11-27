@@ -1,6 +1,7 @@
 // rend-rewrite: the device's Vulkan state, shared by the graphics layer's own translation units
-// (Device.cpp: instance, swapchain, frames; Resources.cpp: buffers, textures, uploads). Never
-// included outside Code/RendVk/Gfx.
+// (Device.cpp: instance, swapchain, start-up checks; Frame.cpp: frames, passes, the command list;
+// Pipelines.cpp: pipelines; Resources.cpp: buffers, textures, uploads). Never included outside
+// Code/RendVk/Gfx.
 #ifndef RENDVK_GFX_DEVICEIMPL_H
 #define RENDVK_GFX_DEVICEIMPL_H
 
@@ -12,6 +13,9 @@
 
 #include <cstdint>
 #include <deque>
+#include <map>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace rendvk {
@@ -143,9 +147,18 @@ struct TextureRecord
     VkImage image = VK_NULL_HANDLE;
     VmaAllocation allocation = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;  // the whole texture, for sampling; null if not sampled
+    VkImageView attachmentView = VK_NULL_HANDLE;  // mip 0, layer 0, all aspects; made by the first pass
     TextureDesc desc;
     uint32_t descriptor = 0;  // index in the table's texture bindings; 0 if not sampled
+    // The layout of every subresource as of the commands recorded so far. A sampled texture is in
+    // the shader-read layout whenever no pass or copy is using it, so every submission leaves it
+    // there; a target that is not sampled stays in the layout of its last use.
+    VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
 };
+
+// The serial of garbage released while a frame is being recorded: that frame's, which is only
+// known when it is submitted (Frame.cpp).
+constexpr uint64_t kPendingFrameSerial = ~0ull;
 
 // Vulkan objects waiting for the GPU to pass `serial` before they are destroyed.
 struct Garbage
@@ -154,6 +167,7 @@ struct Garbage
     VkBuffer buffer = VK_NULL_HANDLE;
     VkImage image = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;
+    VkImageView attachmentView = VK_NULL_HANDLE;
     VmaAllocation allocation = VK_NULL_HANDLE;
     // Table entries to point back at the placeholders and free with the object.
     uint32_t textureDescriptor = 0;
@@ -222,21 +236,47 @@ struct Device::Impl
     std::vector<VkImageView> views;
     std::vector<VkSemaphore> rendered;  // one per swapchain image: signalled by the submit, waited by present
     bool rebuild = true;
+    bool swapchainCopyable = false;  // images can be a copy source
     PresentMode presentMode = PresentMode::vsync;
 
-    // The check pipeline (M0.5): Shaders/triangle.slang. It reads its vertices from a gpu buffer
-    // and samples a mip-mapped texture through the bindless table, and its per-frame constants
-    // from transient memory (M0.7). The texture's levels are also copied into the frame's corner.
-    VkPipeline checkPipeline = VK_NULL_HANDLE;
+    // The upload check's resources (M0.6), destroyed once it has passed.
     Buffer checkVertices;
     Texture checkTexture;
-    uint32_t checkSampler = 0;
+
+    // The shader pack and the modules made from it so far, by name; pipelines (Pipelines.cpp) by
+    // handle index - 1, and by their description's key.
+    ShaderPack* pack = nullptr;
+    std::map<std::string, VkShaderModule> modules;
+    std::vector<VkPipeline> pipelines;
+    std::unordered_map<std::string, uint32_t> pipelineKeys;
 
     Frame frames[kFramesInFlight];
     uint32_t frameIndex = 0;
     bool frameOpen = false;  // frames[frameIndex] has been waited for and may be written
     uint64_t presented = 0;
     uint64_t transientPeak = 0;  // most transient bytes one frame used
+
+    // The frame being recorded (Frame.cpp).
+    bool recording = false;              // frames[frameIndex].cmd is open
+    uint32_t image = UINT32_MAX;         // the swapchain image acquired for this frame, if any
+    VkImageLayout imageLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    bool acquireTried = false;           // no second acquire in a frame whose first one failed
+    bool acquireWaited = false;          // a submit of this frame (finish) has waited for the acquire
+    struct PassState
+    {
+        bool open = false;
+        bool skipped = false;            // open, but nothing is recorded until endPass
+        VkExtent2D area{0, 0};
+        Texture colour[kMaxColourTargets];
+        bool colourIsSwapchain[kMaxColourTargets] = {};
+        uint32_t colourCount = 0;
+        Texture depth;
+        bool stencil = false;            // the depth target has a stencil aspect
+        std::string name;
+    } pass;
+    CommandList commands{*this};
+    // Warnings logged once per kind, by text.
+    std::vector<std::string> warned;
 
     // The bindless table (Bindless.cpp): one descriptor set, bound for every draw and dispatch.
     VkDescriptorSetLayout tableLayout = VK_NULL_HANDLE;
@@ -288,17 +328,31 @@ struct Device::Impl
     bool createDevice();
     bool createFrames();
     bool chooseFormat();
-    bool createCheckPipeline(const ShaderPack& pack);
     bool openFrame();     // waits for the current slot's previous submission and resets it
     void discardFrame();  // drops what the open frame allocated; nothing was submitted for it
     bool createCheckResources(Device& owner);
     bool verifyCheckResources(Device& owner);
+    bool checkPasses(Device& owner);  // Check.cpp
     bool buildSwapchain();
     void destroySwapchain(VkSwapchainKHR keep);
     VkPresentModeKHR choosePresentMode() const;
-    // `frameConstants`: the GPU address of the check's per-frame constants.
-    bool record(Frame& f, uint32_t image, const Colour& colour, uint64_t frameConstants);
     void destroy();
+
+    // Frame.cpp
+    bool acquire();       // the frame's swapchain image; false if there is none this frame
+    void endPass();
+    // Ends and submits the frame's command buffer; `present` also signals the image's present
+    // semaphore. Returns the serial it signals, 0 on error.
+    uint64_t submitFrame(bool present);
+    void swapchainTransition(VkImageLayout layout);
+    // Records a barrier that moves a texture to `layout`, after everything recorded before it.
+    void transition(TextureRecord& t, VkImageLayout layout);
+    // Logs `text` the first time it is passed; false after that.
+    bool warnOnce(const std::string& text);
+
+    // Pipelines.cpp
+    VkShaderModule module(const char* name);
+    void destroyPipelines();
 
     // Resources.cpp
     bool createResourceState();     // allocator, timeline, upload pool
@@ -306,8 +360,14 @@ struct Device::Impl
     uint64_t completed() const;     // the highest serial the GPU has finished
     bool waitFor(uint64_t serial);
     void collect();                 // destroys garbage and recycles staging the GPU is done with
-    // The serial after which nothing recorded or submitted so far can still use a resource.
-    uint64_t lastUseSerial() const { return openBatch >= 0 ? submitted + 1 : submitted; }
+    // The serial after which nothing recorded or submitted so far can still use a resource. While
+    // a frame is recorded that is the frame's own serial, set when it is submitted.
+    uint64_t lastUseSerial() const
+    {
+        if (recording)
+            return kPendingFrameSerial;
+        return openBatch >= 0 ? submitted + 1 : submitted;
+    }
     VkCommandBuffer uploadCmd();    // the open upload batch's command buffer, opened if needed
     bool submitUploads();
     // Reserves `size` bytes of staging memory at a 16-byte boundary for the open batch.
@@ -328,6 +388,11 @@ struct Device::Impl
 
 // The texture binding that a texture's view belongs in.
 uint32_t textureBinding(const TextureDesc& desc);
+
+// Format mapping (Resources.cpp).
+VkFormat vkFormat(Format format);
+Format formatFromVk(VkFormat format);  // Format::undefined if the format has no Format
+VkImageAspectFlags aspectOf(const FormatInfo& info);
 
 } // namespace gfx
 } // namespace rendvk

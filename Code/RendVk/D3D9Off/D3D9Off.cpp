@@ -1,5 +1,6 @@
 // rend-rewrite: the D3D9-off stand-in; see D3D9Off.h.
 #include "D3D9Off.h"
+#include "Bridge.h"
 #include "Census.h"
 #include "Generated/D3D9OffGenerated.h"
 #include "../Gfx/Device.h"
@@ -13,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -214,6 +216,13 @@ struct ResourceInfo
 };
 
 HRESULT getDevice(Device* device, IDirect3DDevice9** out);
+class Surface;
+// Destroys a surface's GPU texture, if it has one (defined after Device).
+void releaseGpu(Device* device, Surface* surface);
+// Brings a surface's CPU image up to date before a lock: for the back buffer, the frame drawn so far.
+void beforeLock(Device* device, Surface* surface);
+// The one device, for the bridge (Bridge.h); null while none exists.
+Device* g_device = nullptr;
 
 #define RENDVK_RESOURCE_COMMON(rtype)                                                             \
     HRESULT STDMETHODCALLTYPE GetDevice(IDirect3DDevice9** out) override                          \
@@ -245,7 +254,7 @@ public:
         : info_(info), owned_(image), image_(&owned_), samples_(samples), container_(nullptr)
     {
     }
-    ~Surface() {}
+    ~Surface() { releaseGpu(info_.device, this); }
 
     RENDVK_RESOURCE_COMMON(D3DRTYPE_SURFACE)
 
@@ -268,6 +277,7 @@ public:
 
     HRESULT STDMETHODCALLTYPE LockRect(D3DLOCKED_RECT* locked, const RECT* rect, DWORD) override
     {
+        beforeLock(info_.device, this);
         return image_->lock(locked, rect);
     }
     HRESULT STDMETHODCALLTYPE UnlockRect() override { return D3D_OK; }
@@ -287,8 +297,13 @@ public:
     bool isTextureLevel() const { return container_ != nullptr; }
     DWORD usage() const { return info_.usage; }
 
+    // The GPU texture behind a depth surface (M1.2); the null handle for every other surface so far.
+    gfx::Texture gpu() const { return gpu_; }
+    void setGpu(gfx::Texture texture) { gpu_ = texture; }
+
 private:
     ResourceInfo info_;
+    gfx::Texture gpu_;
     Image owned_;
     Image* image_;
     D3DMULTISAMPLE_TYPE samples_;
@@ -952,20 +967,36 @@ public:
             return D3DERR_INVALIDCALL;
         static Counter counter("IDirect3DDevice9::Reset", Kind::note);
         counter.hit();
+        closePass();
         applyPresentParameters(*params);
         gfx_->setPresentMode(presentMode(*params));
         return D3D_OK;
     }
-    // Clears the Vulkan swapchain to a fixed colour, draws the shader pack's check triangle and
-    // presents (M0.4, M0.5). Nothing the renderer drew through D3D9 is shown: its draws and
-    // clears are skipped.
+    // Ends the Vulkan frame and presents it (M1.2): what the frame's passes drew, so far the
+    // clears. Draws through D3D9 are still skipped.
     HRESULT STDMETHODCALLTYPE Present(const RECT*, const RECT*, HWND, const RGNDATA*) override
     {
-        static Counter counter("IDirect3DDevice9::Present (Vulkan clear and check triangle)", Kind::note);
+        static Counter counter("IDirect3DDevice9::Present (Vulkan frame)", Kind::note);
         counter.hit();
         if (census::enabled())
             census::present();
-        return gfx_->present(gfx::Colour{0.10f, 0.14f, 0.22f, 1.0f}) ? D3D_OK : D3DERR_DEVICELOST;
+        closePass();
+        return gfx_->present() ? D3D_OK : D3DERR_DEVICELOST;
+    }
+    // BeginScene starts the Vulkan frame; EndScene ends its open pass. The frame itself ends at
+    // Present, as D3D9 allows several scenes per frame.
+    HRESULT STDMETHODCALLTYPE BeginScene() override
+    {
+        static Counter counter("IDirect3DDevice9::BeginScene (starts the Vulkan frame)", Kind::note);
+        counter.hit();
+        return gfx_->beginFrame() ? D3D_OK : D3DERR_DEVICELOST;
+    }
+    HRESULT STDMETHODCALLTYPE EndScene() override
+    {
+        static Counter counter("IDirect3DDevice9::EndScene (ends the open pass)", Kind::note);
+        counter.hit();
+        closePass();
+        return D3D_OK;
     }
     HRESULT STDMETHODCALLTYPE GetBackBuffer(UINT swapChain, UINT index, D3DBACKBUFFER_TYPE,
                                             IDirect3DSurface9** out) override
@@ -1081,6 +1112,8 @@ public:
             return D3DERR_INVALIDCALL;
         if (census::enabled())
             census::record(index == 0 ? "SetRenderTarget" : "SetRenderTarget (MRT)", surfaceText(surface).c_str());
+        if (renderTargets_[index] != surface)
+            closePass();
         rebind(renderTargets_[index], surface);
         return D3D_OK;
     }
@@ -1094,6 +1127,8 @@ public:
     {
         if (census::enabled())
             census::record("SetDepthStencilSurface", surfaceText(surface).c_str());
+        if (depthStencil_ != surface)
+            closePass();
         rebind(depthStencil_, surface);
         return D3D_OK;
     }
@@ -1457,7 +1492,7 @@ public:
     {
         if (census::enabled())
             census::record("Clear", drawTarget().c_str());
-        return Base::Clear(n, rects, flags, colour, z, stencil);
+        return clear(n, rects, flags, colour, z, stencil);
     }
     HRESULT STDMETHODCALLTYPE DrawPrimitive(D3DPRIMITIVETYPE type, UINT start, UINT count) override
     {
@@ -1549,8 +1584,300 @@ private:
         image.format = format;
         image.width = width;
         image.height = height;
-        *out = new Surface(info(usage, pool), image, samples);
+        Surface* surface = new Surface(info(usage, pool), image, samples);
+        if (usage & D3DUSAGE_DEPTHSTENCIL)
+            attachDepthTexture(surface);
+        *out = surface;
         return D3D_OK;
+    }
+
+    // The graphics format for a D3D9 depth format, or undefined. The 24-bit depth formats take
+    // D24S8 where the GPU has it and D32FS8 otherwise.
+    gfx::Format depthFormat(D3DFORMAT format) const
+    {
+        switch (static_cast<int>(format))
+        {
+        case D3DFMT_D16: case D3DFMT_D16_LOCKABLE:
+            return gfx::Format::d16Unorm;
+        case D3DFMT_D32: case D3DFMT_D32F_LOCKABLE:
+            return gfx::Format::d32Float;
+        case D3DFMT_D24S8: case D3DFMT_D24X8: case D3DFMT_D24X4S4: case D3DFMT_D24FS8: case D3DFMT_D15S1:
+            return gfx_->supports(gfx::Format::d24UnormS8, gfx::TextureUsage::depthTarget) ? gfx::Format::d24UnormS8
+                                                                                          : gfx::Format::d32FloatS8;
+        default:
+            return gfx::Format::undefined;
+        }
+    }
+
+    // Gives a depth surface its GPU texture, so passes can depth-test and stencil into it.
+    void attachDepthTexture(Surface* surface)
+    {
+        const Image& image = surface->image();
+        const gfx::Format format = depthFormat(image.format);
+        if (format == gfx::Format::undefined)
+        {
+            static Counter counter("depth surface of a format without a GPU format (no GPU texture)", Kind::skip);
+            counter.hit();
+            return;
+        }
+        gfx::TextureDesc desc;
+        desc.format = format;
+        desc.usage = gfx::TextureUsage::depthTarget;
+        desc.width = image.width;
+        desc.height = image.height;
+        desc.name = "D3D9 depth surface";
+        const gfx::Texture texture = gfx_->createTexture(desc);
+        if (!texture)
+            return;  // logged by the graphics layer
+        surface->setGpu(texture);
+        gpuSurfaces_.insert(surface);
+    }
+
+public:
+    // Called from ~Surface: destroys the surface's GPU texture while the graphics device lives.
+    void releaseSurface(Surface* surface)
+    {
+        if (gpuSurfaces_.erase(surface))
+        {
+            if (passDepth_ == surface)
+                closePass();
+            gfx_->destroy(surface->gpu());
+            surface->setGpu(gfx::Texture());
+        }
+    }
+
+    // Called before a surface is locked. Locking the back buffer (screenshots, the capture hook)
+    // reads the frame drawn so far back from the swapchain image, waiting for the GPU. Before
+    // anything was drawn into the swapchain this frame, the CPU image is left as it is.
+    void lockingSurface(Surface* surface)
+    {
+        if (!internal(static_cast<IDirect3DSurface9*>(surface)))
+            return;
+        static Counter counter("back buffer locked (swapchain image read back)", Kind::note);
+        counter.hit();
+        closePass();
+        gfx::CommandList* cmd = gfx_->beginFrame();
+        uint32_t w = 0, h = 0;
+        gfx_->swapchainExtent(w, h);
+        if (!cmd || !w || !h)
+            return;
+        const uint64_t size = uint64_t(w) * h * 4;
+        if (!readback_ || readbackSize_ < size)
+        {
+            gfx_->destroy(readback_);
+            gfx::BufferDesc desc;
+            desc.size = size;
+            desc.memory = gfx::Memory::readback;
+            desc.name = "back buffer readback";
+            readback_ = gfx_->createBuffer(desc);
+            readbackSize_ = readback_ ? size : 0;
+        }
+        if (!readback_ || !cmd->copySwapchainToBuffer(readback_) || !gfx_->finish())
+            return;
+        // X8R8G8B8 and A8R8G8B8 are bytes B, G, R, A, as bgra8Unorm; rgba8Unorm swaps red and blue.
+        const bool swap = gfx_->swapchainFormat() == gfx::Format::rgba8Unorm;
+        const unsigned char* src = static_cast<const unsigned char*>(gfx_->mapped(readback_));
+        Image& image = backBufferImage_;
+        if (formatInfo(image.format).blockBytes != 4)
+            return;
+        unsigned char* dst = image.data();
+        const unsigned rows = std::min(image.height, h), cols = std::min(image.width, w);
+        for (unsigned y = 0; y < rows; ++y)
+        {
+            const unsigned char* s = src + std::size_t(y) * w * 4;
+            unsigned char* d = dst + std::size_t(y) * image.pitch();
+            for (unsigned x = 0; x < cols; ++x, s += 4, d += 4)
+            {
+                d[0] = swap ? s[2] : s[0];
+                d[1] = s[1];
+                d[2] = swap ? s[0] : s[2];
+                d[3] = s[3];
+            }
+        }
+    }
+
+    // bridge::pass (Bridge.h).
+    gfx::CommandList* bridgePass()
+    {
+        gfx::CommandList* cmd = openPass(nullptr);
+        if (!cmd)
+            return nullptr;
+        gfx::Viewport v;
+        v.x = static_cast<float>(viewport_.X);
+        v.y = static_cast<float>(viewport_.Y);
+        v.width = static_cast<float>(viewport_.Width);
+        v.height = static_cast<float>(viewport_.Height);
+        v.minDepth = viewport_.MinZ;
+        v.maxDepth = viewport_.MaxZ;
+        cmd->setViewport(v);
+        uint32_t w = 0, h = 0;
+        cmd->renderArea(w, h);
+        gfx::Rect scissor{0, 0, w, h};
+        if (renderStates_[D3DRS_SCISSORTESTENABLE])
+            scissor = gfx::Rect{scissor_.left, scissor_.top, static_cast<uint32_t>(std::max<LONG>(scissor_.right - scissor_.left, 0)),
+                                static_cast<uint32_t>(std::max<LONG>(scissor_.bottom - scissor_.top, 0))};
+        cmd->setScissor(scissor);
+        return cmd;
+    }
+
+    gfx::Device* graphics() { return gfx_.get(); }
+
+private:
+    // Ends the open pass, if any. Called whenever the targets it was begun on change, at
+    // EndScene, Present and Reset, and before copies that read or write targets.
+    void closePass()
+    {
+        if (!passOpen_)
+            return;
+        if (gfx::CommandList* cmd = gfx_->beginFrame())
+            cmd->endPass();
+        passOpen_ = false;
+        passTarget_ = nullptr;
+        passDepth_ = nullptr;
+    }
+
+    // A clear request for openPass: clears the pass's attachments with its load operations.
+    struct ClearRequest
+    {
+        bool colour, depth, stencil;
+        gfx::Colour colourValue;
+        float depthValue;
+        uint8_t stencilValue;
+    };
+
+    // The frame's command list with a pass open on render target 0 and the depth surface bound
+    // now; begins the frame and the pass as needed. A pass begun for `clear` clears with its load
+    // operations. Returns null, logging once per reason, if render target 0 has no GPU texture.
+    gfx::CommandList* openPass(const ClearRequest* clear)
+    {
+        gfx::CommandList* cmd = gfx_->beginFrame();
+        if (!cmd)
+            return nullptr;
+        IDirect3DSurface9* target = renderTargets_[0];
+        if (passOpen_ && passTarget_ == target && passDepth_ == depthStencil_)
+            return cmd;
+        closePass();
+
+        gfx::PassDesc pass;
+        pass.colourCount = 1;
+        uint32_t width = 0, height = 0;
+        if (internal(target))
+        {
+            pass.name = "back buffer";
+            pass.colour[0].swapchain = true;
+            gfx_->swapchainExtent(width, height);
+        }
+        else
+        {
+            static Counter counter("pass on a render target without a GPU texture (draws and clears skipped)",
+                                   Kind::skip);
+            counter.hit();
+            return nullptr;
+        }
+
+        Surface* depth = static_cast<Surface*>(depthStencil_);
+        if (depth && gpuSurfaces_.count(depth))
+        {
+            const Image& image = depth->image();
+            if (image.width >= width && image.height >= height)
+                pass.depth.texture = depth->gpu();
+            else
+            {
+                static Counter counter("pass with a depth surface smaller than its target (depth dropped)",
+                                       Kind::skip);
+                counter.hit();
+            }
+        }
+        if (clear)
+        {
+            if (clear->colour)
+            {
+                pass.colour[0].load = gfx::LoadOp::clear;
+                pass.colour[0].clear = clear->colourValue;
+            }
+            if (clear->depth)
+                pass.depth.depthLoad = gfx::LoadOp::clear;
+            if (clear->stencil)
+                pass.depth.stencilLoad = gfx::LoadOp::clear;
+            pass.depth.clearDepth = clear->depthValue;
+            pass.depth.clearStencil = clear->stencilValue;
+        }
+        cmd->beginPass(pass);  // a skipped pass (no swapchain image) still counts as open
+        passOpen_ = true;
+        passTarget_ = target;
+        passDepth_ = depthStencil_;
+        return cmd;
+    }
+
+    // IDirect3DDevice9::Clear: the rectangles, or the whole viewport, intersected with the viewport
+    // and with the scissor rectangle while the scissor test is on, as D3D9 does. A clear of the
+    // whole target before anything else drew into the pass becomes the pass's load operation.
+    HRESULT clear(DWORD n, const D3DRECT* rects, DWORD flags, D3DCOLOR colour, float z, DWORD stencil)
+    {
+        if ((n && !rects) || !(flags & (D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL)))
+            return D3DERR_INVALIDCALL;
+        ClearRequest request;
+        request.colour = (flags & D3DCLEAR_TARGET) != 0;
+        request.depth = (flags & D3DCLEAR_ZBUFFER) != 0;
+        request.stencil = (flags & D3DCLEAR_STENCIL) != 0;
+        request.colourValue = {((colour >> 16) & 0xFF) / 255.0f, ((colour >> 8) & 0xFF) / 255.0f,
+                               (colour & 0xFF) / 255.0f, ((colour >> 24) & 0xFF) / 255.0f};
+        request.depthValue = z;
+        request.stencilValue = static_cast<uint8_t>(stencil);
+
+        const RECT whole{0, 0, static_cast<LONG>(surfaceWidth(renderTargets_[0])),
+                         static_cast<LONG>(surfaceHeight(renderTargets_[0]))};
+        RECT limit{static_cast<LONG>(viewport_.X), static_cast<LONG>(viewport_.Y),
+                   static_cast<LONG>(viewport_.X + viewport_.Width), static_cast<LONG>(viewport_.Y + viewport_.Height)};
+        if (renderStates_[D3DRS_SCISSORTESTENABLE])
+            limit = intersect(limit, scissor_);
+        const bool wholeTarget = n == 0 && limit.left <= whole.left && limit.top <= whole.top &&
+                                 limit.right >= whole.right && limit.bottom >= whole.bottom;
+
+        const bool fresh = !(passOpen_ && passTarget_ == renderTargets_[0] && passDepth_ == depthStencil_);
+        gfx::CommandList* cmd = openPass(wholeTarget && fresh ? &request : nullptr);
+        if (!cmd)
+            return D3D_OK;  // the target has no GPU texture yet; counted by openPass
+        static Counter counter("IDirect3DDevice9::Clear (Vulkan)", Kind::note);
+        counter.hit();
+        if (wholeTarget && fresh)
+            return D3D_OK;  // done by the load operations
+
+        gfx::ClearValues values;
+        values.colour = request.colour;
+        values.colourValue = request.colourValue;
+        values.depth = request.depth;
+        values.depthValue = z;
+        values.stencil = request.stencil;
+        values.stencilValue = request.stencilValue;
+        std::vector<gfx::Rect> clipped;
+        const DWORD count = n ? n : 1;
+        for (DWORD i = 0; i < count; ++i)
+        {
+            RECT r = limit;
+            if (n)
+                r = intersect(limit, RECT{rects[i].x1, rects[i].y1, rects[i].x2, rects[i].y2});
+            if (r.right > r.left && r.bottom > r.top)
+                clipped.push_back(gfx::Rect{r.left, r.top, static_cast<uint32_t>(r.right - r.left),
+                                            static_cast<uint32_t>(r.bottom - r.top)});
+        }
+        if (!clipped.empty())
+            cmd->clear(values, clipped.data(), static_cast<uint32_t>(clipped.size()));
+        return D3D_OK;
+    }
+
+    static RECT intersect(const RECT& a, const RECT& b)
+    {
+        return RECT{std::max(a.left, b.left), std::max(a.top, b.top), std::min(a.right, b.right),
+                    std::min(a.bottom, b.bottom)};
+    }
+    unsigned surfaceWidth(IDirect3DSurface9* s) const
+    {
+        return s ? static_cast<const Surface*>(s)->image().width : 0;
+    }
+    unsigned surfaceHeight(IDirect3DSurface9* s) const
+    {
+        return s ? static_cast<const Surface*>(s)->image().height : 0;
     }
 
     // Samplers 0-15, the displacement-map sampler and the four vertex samplers, as one index.
@@ -1649,6 +1976,12 @@ private:
 
     Direct3D* d3d_;
     std::unique_ptr<gfx::Device> gfx_;   // the Vulkan device and swapchain on the window
+    std::set<Surface*> gpuSurfaces_;     // surfaces with a GPU texture, destroyed with the device
+    gfx::Buffer readback_;               // the back buffer's readback (lockingSurface)
+    uint64_t readbackSize_ = 0;
+    bool passOpen_ = false;              // the frame has a pass open on these targets
+    IDirect3DSurface9* passTarget_ = nullptr;
+    IDirect3DSurface9* passDepth_ = nullptr;
     D3DDEVICE_CREATION_PARAMETERS creation_;
     D3DPRESENT_PARAMETERS params_;
     Image backBufferImage_;
@@ -1870,10 +2203,14 @@ Device::Device(Direct3D* d3d, const D3DDEVICE_CREATION_PARAMETERS& creation,
     swapChain_ = new SwapChain(this);
     D3DPRESENT_PARAMETERS copy = params;
     applyPresentParameters(copy);
+    g_device = this;
 }
 
 Device::~Device()
 {
+    if (g_device == this)
+        g_device = nullptr;
+    closePass();
     for (IDirect3DSurface9*& rt : renderTargets_)
         rebind(rt, static_cast<IDirect3DSurface9*>(nullptr));
     rebind(depthStencil_, static_cast<IDirect3DSurface9*>(nullptr));
@@ -1887,7 +2224,27 @@ Device::~Device()
     rebind(pixelShader_, static_cast<IDirect3DPixelShader9*>(nullptr));
     delete backBuffer_;
     delete swapChain_;
+    gfx_->destroy(readback_);
+    // Surfaces the renderer still holds lose their GPU textures now, while the device exists.
+    for (Surface* surface : gpuSurfaces_)
+    {
+        gfx_->destroy(surface->gpu());
+        surface->setGpu(gfx::Texture());
+    }
+    gpuSurfaces_.clear();
     d3d_->Release();
+}
+
+void beforeLock(Device* device, Surface* surface)
+{
+    if (device)
+        device->lockingSurface(surface);
+}
+
+void releaseGpu(Device* device, Surface* surface)
+{
+    if (device && surface->gpu())
+        device->releaseSurface(surface);
 }
 
 // Takes the window size for a zero back-buffer extent, as D3D9 does, and rebuilds the back buffer
@@ -1971,6 +2328,26 @@ IDirect3D9* WINAPI create(UINT)
 
 } // namespace
 } // namespace d3d9off
+
+namespace bridge {
+
+gfx::Device* device()
+{
+    return d3d9off::g_device ? d3d9off::g_device->graphics() : nullptr;
+}
+
+gfx::CommandList* pass()
+{
+    if (!d3d9off::g_device)
+    {
+        static d3d9off::Counter counter("rendvk::bridge::pass without a D3D9 device", d3d9off::Kind::refuse);
+        counter.hit();
+        return nullptr;
+    }
+    return d3d9off::g_device->bridgePass();
+}
+
+} // namespace bridge
 } // namespace rendvk
 
 // Replaces D3D9Forward/Native/Loader.cpp in the Vulkan build: the forwarding layer asks here for

@@ -391,7 +391,8 @@ bool Device::Impl::chooseFormat()
         logf("the surface offers no formats");
         return false;
     }
-    format = formats[0].format;
+    // UNORM: the menu is drawn in gamma space as authored (README, decisions).
+    format = VK_FORMAT_UNDEFINED;
     for (const VkSurfaceFormatKHR& f : formats)
         if ((f.format == VK_FORMAT_B8G8R8A8_UNORM || f.format == VK_FORMAT_R8G8B8A8_UNORM) &&
             f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
@@ -399,102 +400,17 @@ bool Device::Impl::chooseFormat()
             format = f.format;
             break;
         }
-    return true;
-}
-
-bool Device::Impl::createCheckPipeline(const ShaderPack& pack)
-{
-    const ShaderModuleData* data = pack.find("triangle");
-    if (!data)
+    if (format == VK_FORMAT_UNDEFINED)
     {
-        logf("shader pack %s has no module 'triangle'", pack.path().c_str());
+        logf("the surface offers neither B8G8R8A8_UNORM nor R8G8B8A8_UNORM in the sRGB colour space");
         return false;
     }
-    VkShaderModuleCreateInfo moduleInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-    moduleInfo.codeSize = data->wordCount * sizeof(uint32_t);
-    moduleInfo.pCode = data->words;
-    VkShaderModule module = VK_NULL_HANDLE;
-    if (!check(vkCreateShaderModule(device, &moduleInfo, nullptr, &module), "vkCreateShaderModule"))
-        return false;
-
-    VkPipelineShaderStageCreateInfo stages[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO},
-                                                 {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}};
-    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-    stages[0].module = module;
-    stages[0].pName = "vsMain";
-    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-    stages[1].module = module;
-    stages[1].pName = "psMain";
-
-    VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-    VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
-    assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    VkPipelineViewportStateCreateInfo viewport{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
-    viewport.viewportCount = 1;
-    viewport.scissorCount = 1;
-    VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
-    raster.polygonMode = VK_POLYGON_MODE_FILL;
-    raster.cullMode = VK_CULL_MODE_NONE;
-    raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
-    raster.lineWidth = 1.0f;
-    VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-    VkPipelineColorBlendAttachmentState blendAttachment{};
-    blendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                                     VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-    VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-    blend.attachmentCount = 1;
-    blend.pAttachments = &blendAttachment;
-    const VkDynamicState dynamicStates[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
-    VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
-    dynamic.dynamicStateCount = 2;
-    dynamic.pDynamicStates = dynamicStates;
-    VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
-    rendering.colorAttachmentCount = 1;
-    rendering.pColorAttachmentFormats = &format;
-
-    VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
-    info.pNext = &rendering;
-    info.stageCount = 2;
-    info.pStages = stages;
-    info.pVertexInputState = &vertexInput;
-    info.pInputAssemblyState = &assembly;
-    info.pViewportState = &viewport;
-    info.pRasterizationState = &raster;
-    info.pMultisampleState = &multisample;
-    info.pColorBlendState = &blend;
-    info.pDynamicState = &dynamic;
-    info.layout = pipelineLayout;
-    const VkResult r = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &checkPipeline);
-    vkDestroyShaderModule(device, module, nullptr);
-    if (!check(r, "vkCreateGraphicsPipelines"))
-        return false;
-    logf("shader pack %s (slangc %s, %zu modules); check pipeline created", pack.path().c_str(),
-         pack.compiler().c_str(), pack.moduleCount());
     return true;
 }
 
 namespace {
 
-// The check's push constants and per-frame constants, as Shaders/triangle.slang declares them.
-struct CheckPush
-{
-    uint64_t frame;         // address of the frame's CheckFrame, in transient memory
-    uint32_t vertexBuffer;  // table indices
-    uint32_t texture;
-    uint32_t sampler;
-    uint32_t pad;
-};
-static_assert(sizeof(CheckPush) <= kPushConstantBytes, "push constants");
-
-struct CheckFrame
-{
-    float rotation[2];  // cos, sin of the triangle's angle
-    float pad[2];
-    float tint[4];
-};
-
-// The check's vertex buffer: positions and colours of the M0.5 triangle, read by triangle.slang.
+// The upload check's buffer contents: the M0.5 triangle's positions and colours.
 struct CheckVertex
 {
     float position[4];
@@ -506,11 +422,10 @@ constexpr CheckVertex kCheckVertices[3] = {
     {{-0.55f, 0.5f, 0.0f, 1.0f}, {0.2f, 0.3f, 1.0f, 1.0f}},
 };
 
-// The check texture: 64x64 RGBA8 with four mip levels. Each level is a checkerboard of the same
-// eight squares across, in its own colour, so a wrong level or a wrong row pitch shows on screen.
+// The upload check's texture: 64x64 RGBA8 with four mip levels. Each level is a checkerboard of
+// the same eight squares across, in its own colour.
 constexpr uint32_t kCheckTextureSize = 64;
 constexpr uint32_t kCheckTextureMips = 4;
-constexpr uint32_t kCheckBlitSize = 96;  // each level is copied to the frame at this size
 
 std::vector<uint8_t> checkMip(uint32_t mip)
 {
@@ -553,10 +468,6 @@ bool Device::Impl::createCheckResources(Device& owner)
     checkTexture = owner.createTexture(td);
     if (!checkTexture)
         return false;
-    // Nearest filtering, so the checkerboard stays sharp on the triangle; not sampler 0.
-    SamplerDesc sd;
-    sd.magFilter = sd.minFilter = Filter::nearest;
-    checkSampler = owner.sampler(sd);
     for (uint32_t mip = 0; mip < kCheckTextureMips; ++mip)
     {
         std::vector<uint8_t> texels = checkMip(mip);
@@ -577,7 +488,7 @@ bool Device::Impl::createCheckResources(Device& owner)
 }
 
 // Copies the check vertices and texture mip 1 back to the CPU and compares them with what was
-// uploaded. Runs once at device creation and waits for the GPU.
+// uploaded, then destroys them. Runs once at device creation and waits for the GPU.
 bool Device::Impl::verifyCheckResources(Device& owner)
 {
     const std::vector<uint8_t> mip1 = checkMip(1);
@@ -645,6 +556,10 @@ bool Device::Impl::verifyCheckResources(Device& owner)
                  static_cast<unsigned long long>(uploadedBytes));
     }
     owner.destroy(readback);
+    owner.destroy(checkVertices);
+    owner.destroy(checkTexture);
+    checkVertices = Buffer();
+    checkTexture = Texture();
     return ok;
 }
 
@@ -719,7 +634,9 @@ bool Device::Impl::buildSwapchain()
     info.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
     info.imageExtent = size;
     info.imageArrayLayers = 1;
-    info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    // Transfer source for screenshots (CommandList::copySwapchainToBuffer) where the surface allows it.
+    info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                      (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.preTransform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
                             ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
@@ -740,6 +657,7 @@ bool Device::Impl::buildSwapchain()
         return false;
     swapchain = created;
     extent = size;
+    swapchainCopyable = (info.imageUsage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
 
     uint32_t count = 0;
     vkGetSwapchainImagesKHR(device, swapchain, &count, nullptr);
@@ -771,123 +689,13 @@ bool Device::Impl::buildSwapchain()
     return true;
 }
 
-bool Device::Impl::record(Frame& f, uint32_t image, const Colour& colour, uint64_t frameConstants)
-{
-    vkResetCommandPool(device, f.pool, 0);
-    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    if (!check(vkBeginCommandBuffer(f.cmd, &begin), "vkBeginCommandBuffer"))
-        return false;
-
-    // The acquire semaphore is waited at colour-attachment output, so the layout change is ordered
-    // after it by making that stage its source.
-    VkImageMemoryBarrier2 toAttachment{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-    toAttachment.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-    toAttachment.srcAccessMask = VK_ACCESS_2_NONE;
-    toAttachment.dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-    toAttachment.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-    toAttachment.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    toAttachment.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    toAttachment.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toAttachment.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toAttachment.image = images[image];
-    toAttachment.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-    dep.imageMemoryBarrierCount = 1;
-    dep.pImageMemoryBarriers = &toAttachment;
-    vkCmdPipelineBarrier2(f.cmd, &dep);
-
-    VkRenderingAttachmentInfo attachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    attachment.imageView = views[image];
-    attachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    attachment.clearValue.color = {{colour.r, colour.g, colour.b, colour.a}};
-    VkRenderingInfo rendering{VK_STRUCTURE_TYPE_RENDERING_INFO};
-    rendering.renderArea = {{0, 0}, extent};
-    rendering.layerCount = 1;
-    rendering.colorAttachmentCount = 1;
-    rendering.pColorAttachments = &attachment;
-    vkCmdBeginRendering(f.cmd, &rendering);
-    VkViewport viewport{0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f};
-    VkRect2D scissor{{0, 0}, extent};
-    vkCmdBindPipeline(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, checkPipeline);
-    bindTable(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS);
-    vkCmdSetViewport(f.cmd, 0, 1, &viewport);
-    vkCmdSetScissor(f.cmd, 0, 1, &scissor);
-    CheckPush push{};
-    push.frame = frameConstants;
-    push.vertexBuffer = buffers.get(checkVertices)->descriptor;
-    push.texture = textures.get(checkTexture)->descriptor;
-    push.sampler = checkSampler;
-    vkCmdPushConstants(f.cmd, pipelineLayout, kPushStages, 0, sizeof(push), &push);
-    vkCmdDraw(f.cmd, 3, 1, 0, 0);
-    vkCmdEndRendering(f.cmd);
-
-    // The check texture's mip levels, side by side in the top-left corner, scaled to one size.
-    const VkImage texture = textures.get(checkTexture)->image;
-    VkImageMemoryBarrier2 toBlit[2] = {toAttachment, toAttachment};
-    toBlit[0].srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-    toBlit[0].srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-    toBlit[0].dstStageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
-    toBlit[0].dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-    toBlit[0].oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    toBlit[0].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    toBlit[1].srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    toBlit[1].srcAccessMask = VK_ACCESS_2_NONE;
-    toBlit[1].dstStageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
-    toBlit[1].dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-    toBlit[1].oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    toBlit[1].newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    toBlit[1].image = texture;
-    toBlit[1].subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, kCheckTextureMips, 0, 1};
-    dep.imageMemoryBarrierCount = 2;
-    dep.pImageMemoryBarriers = toBlit;
-    vkCmdPipelineBarrier2(f.cmd, &dep);
-    for (uint32_t mip = 0; mip < kCheckTextureMips; ++mip)
-    {
-        const uint32_t x = 16 + mip * (kCheckBlitSize + 8);
-        const uint32_t y = 16;
-        if (x + kCheckBlitSize > extent.width || y + kCheckBlitSize > extent.height)
-            continue;  // the frame is too small for this square
-        const int32_t size = static_cast<int32_t>(kCheckTextureSize >> mip);
-        VkImageBlit blit{};
-        blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, mip, 0, 1};
-        blit.srcOffsets[1] = {size, size, 1};
-        blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        blit.dstOffsets[0] = {static_cast<int32_t>(x), static_cast<int32_t>(y), 0};
-        blit.dstOffsets[1] = {static_cast<int32_t>(x + kCheckBlitSize), static_cast<int32_t>(y + kCheckBlitSize), 1};
-        vkCmdBlitImage(f.cmd, texture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, images[image],
-                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
-    }
-
-    VkImageMemoryBarrier2 after[2] = {toBlit[0], toBlit[1]};
-    after[0].srcStageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
-    after[0].srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-    after[0].dstStageMask = VK_PIPELINE_STAGE_2_NONE;
-    after[0].dstAccessMask = VK_ACCESS_2_NONE;
-    after[0].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    after[0].newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    after[1].srcStageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
-    after[1].srcAccessMask = VK_ACCESS_2_NONE;
-    after[1].dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    after[1].dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT;
-    after[1].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    after[1].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    dep.pImageMemoryBarriers = after;
-    vkCmdPipelineBarrier2(f.cmd, &dep);
-
-    return check(vkEndCommandBuffer(f.cmd), "vkEndCommandBuffer");
-}
-
 void Device::Impl::destroy()
 {
     if (device)
     {
         vkDeviceWaitIdle(device);
         destroySwapchain(VK_NULL_HANDLE);
-        if (checkPipeline) vkDestroyPipeline(device, checkPipeline, nullptr);
-        checkPipeline = VK_NULL_HANDLE;
+        destroyPipelines();
         for (Frame& f : frames)
         {
             if (f.acquired) vkDestroySemaphore(device, f.acquired, nullptr);
@@ -918,6 +726,8 @@ void Device::Impl::destroy()
         vkDestroyInstance(instance, nullptr);
         instance = VK_NULL_HANDLE;
     }
+    delete pack;
+    pack = nullptr;
 }
 
 std::unique_ptr<Device> Device::create(const DeviceDesc& desc)
@@ -939,24 +749,27 @@ std::unique_ptr<Device> Device::create(const DeviceDesc& desc)
         logf("SDL_GetBasePath failed: %s; set BF2_REND_VK_SHADER_PACK", SDL_GetError());
         return nullptr;
     }
-    // The pack is only needed until its pipelines exist; modules are not kept.
+    // Kept for the device's life: pipelines are made from it whenever the renderer asks.
     std::unique_ptr<ShaderPack> pack = ShaderPack::load(packPath);
     if (!pack)
         return nullptr;
 
     std::unique_ptr<Impl> impl(new Impl());
+    logf("shader pack %s (slangc %s, %zu modules)", pack->path().c_str(), pack->compiler().c_str(),
+         pack->moduleCount());
+    impl->pack = pack.release();
     impl->window = static_cast<SDL_Window*>(desc.window);
     impl->presentMode = desc.presentMode;
     if (!impl->createInstance(validationWanted()) || !impl->pickGpu() || !impl->createDevice() ||
         !impl->createResourceState() || !impl->createTable() || !impl->createFrames() || !impl->chooseFormat() ||
-        !impl->createCheckPipeline(*pack) || !impl->buildSwapchain())
+        !impl->buildSwapchain())
     {
         impl->destroy();
         return nullptr;
     }
     impl->rebuild = false;
     std::unique_ptr<Device> device(new Device(std::move(impl)));
-    if (!device->impl_->createCheckResources(*device))
+    if (!device->impl_->createCheckResources(*device) || !device->impl_->checkPasses(*device))
         return nullptr;  // the destructor logs and cleans up
     return device;
 }
@@ -965,6 +778,9 @@ Device::Device(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
 Device::~Device()
 {
+    if (impl_->recording)
+        logf("device destroyed while a frame was recorded; the frame is dropped");
+    impl_->recording = false;
     destroy(impl_->checkVertices);
     destroy(impl_->checkTexture);
     size_t transientBlocks = 0;
@@ -989,103 +805,6 @@ void Device::setPresentMode(PresentMode mode)
         return;
     impl_->presentMode = mode;
     impl_->rebuild = true;
-}
-
-bool Device::present(const Colour& colour)
-{
-    Impl& d = *impl_;
-    // The slot's previous frame must be done before its command pool, acquire semaphore and
-    // transient memory are reused.
-    if (!d.openFrame())
-        return false;
-    // Uploads recorded since the last frame go first, so this frame sees them.
-    if (!d.submitUploads())
-        return false;
-    d.collect();
-    if (d.rebuild)
-    {
-        if (!d.buildSwapchain())
-            return false;
-        d.rebuild = false;
-    }
-    if (!d.swapchain)
-    {
-        // Minimised: look again next time. Nothing was submitted, so the slot stays as it is.
-        d.discardFrame();
-        d.rebuild = true;
-        return true;
-    }
-
-    Impl::Frame& f = d.frames[d.frameIndex];
-    uint32_t image = 0;
-    VkResult r = vkAcquireNextImageKHR(d.device, d.swapchain, UINT64_MAX, f.acquired, VK_NULL_HANDLE, &image);
-    if (r == VK_ERROR_OUT_OF_DATE_KHR)
-    {
-        d.discardFrame();
-        d.rebuild = true;
-        return true;
-    }
-    if (r == VK_SUBOPTIMAL_KHR)
-        d.rebuild = true;  // the acquired image is still usable this frame
-    else if (!check(r, "vkAcquireNextImageKHR"))
-        return false;
-
-    // The check's per-frame constants: the triangle turns, one degree per frame.
-    const TransientAllocation constants = transient(sizeof(CheckFrame));
-    if (!constants)
-        return false;
-    const float angle = static_cast<float>(d.presented % 360) * 0.0174532925f;
-    const CheckFrame frame{{std::cos(angle), std::sin(angle)}, {0.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f}};
-    std::memcpy(constants.data, &frame, sizeof(frame));
-    if (!d.record(f, image, colour, constants.address))
-        return false;
-
-    VkSemaphoreSubmitInfo wait{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
-    wait.semaphore = f.acquired;
-    wait.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-    // The present waits on the binary semaphore; the timeline marks the frame's serial.
-    const uint64_t serial = d.submitted + 1;
-    VkSemaphoreSubmitInfo signal[2] = {{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO},
-                                       {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO}};
-    signal[0].semaphore = d.rendered[image];
-    signal[0].stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    signal[1].semaphore = d.timeline;
-    signal[1].value = serial;
-    signal[1].stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    VkCommandBufferSubmitInfo cmd{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
-    cmd.commandBuffer = f.cmd;
-    VkSubmitInfo2 submit{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
-    submit.waitSemaphoreInfoCount = 1;
-    submit.pWaitSemaphoreInfos = &wait;
-    submit.commandBufferInfoCount = 1;
-    submit.pCommandBufferInfos = &cmd;
-    submit.signalSemaphoreInfoCount = 2;
-    submit.pSignalSemaphoreInfos = signal;
-    if (!check(vkQueueSubmit2(d.queue, 1, &submit, VK_NULL_HANDLE), "vkQueueSubmit2"))
-        return false;
-    d.submitted = serial;
-    f.serial = serial;
-    d.frameOpen = false;
-
-    VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
-    present.waitSemaphoreCount = 1;
-    present.pWaitSemaphores = &d.rendered[image];
-    present.swapchainCount = 1;
-    present.pSwapchains = &d.swapchain;
-    present.pImageIndices = &image;
-    r = vkQueuePresentKHR(d.queue, &present);
-    d.frameIndex = (d.frameIndex + 1) % kFramesInFlight;
-    if (r == VK_ERROR_OUT_OF_DATE_KHR)
-    {
-        d.rebuild = true;
-        return true;
-    }
-    if (r == VK_SUBOPTIMAL_KHR)
-        d.rebuild = true;  // presented, but rebuild before the next frame
-    else if (!check(r, "vkQueuePresentKHR"))
-        return false;
-    ++d.presented;
-    return true;
 }
 
 } // namespace gfx

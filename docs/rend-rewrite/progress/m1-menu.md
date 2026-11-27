@@ -14,7 +14,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   loading screen. Result: a table of draw paths (owner file, technique, calls per frame, render
   target) in the notes, each one assigned to a task below. Tasks after M1.2 are revised if the
   census finds paths that are not listed here.
-- [ ] **M1.2 Frame and passes.** The graphics layer records a frame's work between presents instead
+- [x] **M1.2 Frame and passes.** Done: see the notes below. The graphics layer records a frame's work between presents instead
   of drawing only at present. Command lists, render passes into the swapchain and into offscreen
   render targets, render-target layouts and their barriers, depth/stencil attachments (for Swiff
   masks), viewport and scissor. Pipelines from a description (shader pair, vertex layout, blend,
@@ -25,7 +25,9 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
 - [ ] **M1.3 Texture bridge.** Every texture the stand-in creates gets a `gfx::Texture` and a bindless
   index. Contents are uploaded when a lock is released, on `UpdateSurface`, and when D3DX fills a
   level. D3D formats map to `gfx::Format` (A8, L8, A8L8, A8R8G8B8, X8R8G8B8, R5G6B5, DXT1/3/5 at
-  least; the census lists what the menu uses). Draw halves look a texture up by its D3D pointer
+  least; the census lists what the menu uses). M1.2 left the pieces for the copies: render-target
+  usage and passes on any texture, `CommandList::copyToBuffer`, and `Device::finish` for a
+  readback in the middle of a frame (the back buffer already reads back this way). Draw halves look a texture up by its D3D pointer
   through one function the stand-in exports, so no Vulkan type reaches the renderer image and no
   draw goes through D3D9. Render-target textures and surfaces get render-target usage, and
   `StretchRect`/`GetRenderTargetData` become GPU copies or readbacks. Loading code stays as it is
@@ -102,6 +104,68 @@ Owner decisions, 2026-11-27 (1 and 2 also in the README's decisions):
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M1.2 done
+
+The frame is recorded between presents and driven by the renderer's own D3D9 calls; the check
+triangle and mip blit are gone.
+
+- Graphics layer (`Gfx/`): `Device::beginFrame` opens the frame's command list, `present` submits
+  it after the uploads and presents. `CommandList` (`Device.h`) has passes into the swapchain or
+  any texture made with `colorTarget`/`depthTarget`, with load operations, in-pass clears with
+  rectangles, viewport, scissor, pipelines, push constants, stencil reference and masks, blend
+  constants, vertex and index buffers, draws and texture-to-buffer copies. Pass and pipeline
+  descriptions, blend, depth/stencil and vertex formats are our own enums in `Gfx/Commands.h`.
+- Layouts: each texture records its layout; a sampled texture is back in the shader-read layout
+  after every pass and copy, so anything not attached to the open pass can be sampled. Barriers
+  are whole-texture and conservative (all earlier commands to all later ones); the menu does
+  not need finer ones. The swapchain image is acquired by the first pass that draws into it, so a
+  frame that draws only offscreen does not wait for the display, and while the window has no
+  area those passes are skipped.
+- Pipelines (`Gfx/Pipelines.cpp`): made from a description (module and entry points, vertex
+  layout, topology, cull, blend per target, depth/stencil, target formats), cached by
+  description, one layout for all (bindless table plus 128 bytes of push constants). Viewport,
+  scissor, stencil reference and masks and blend constants are dynamic. The shader pack stays
+  loaded; a pipeline made after the first present is logged.
+- Resources destroyed while a frame is recorded wait for that frame's submission (their serial
+  is filled in when it is submitted); before this, a texture destroyed mid-frame could have been
+  freed while the frame still used it.
+- Start-up check (`Gfx/Check.cpp`, `Shaders/check.slang`): two 16x16 passes through the public
+  API, a stencil mask, an in-pass clear, a sampled render target, a scissored alpha blend and a
+  D3DCOLOR vertex attribute, read back and compared texel by texel. It replaced the check triangle
+  and found one wrong expectation of mine on its first run (blend alpha factors), so it does look.
+- Stand-in: `BeginScene` starts the frame, `Clear` opens a pass on the bound back buffer and
+  depth surface (a whole-target clear becomes the load operation, anything else an in-pass clear
+  cut to the viewport, the rectangles and the scissor, as D3D9 does), `EndScene`, target changes
+  and `Reset` end the pass, `Present` presents. Depth surfaces get GPU textures (D24S8, D32FS8
+  where the GPU lacks it; D16, D32). Render targets other than the back buffer have no GPU
+  texture yet (M1.3): a pass on one is counted and skipped; the startup probe and the shadow map
+  were the only ones (4 in a menu run).
+- `D3D9Off/Bridge.h`, for the draw halves: the device, and the frame's command list with a pass
+  on the D3D9 targets bound now and the D3D9 viewport and scissor. Nothing calls it yet (M1.4).
+- Captures: locking the back buffer finishes the frame so far (`Device::finish`: submit, wait,
+  keep recording in the same frame) and copies the swapchain image into it, so the linux capture
+  hook and `renderer.dumpScreen` show what Vulkan drew. The swapchain gets transfer-source usage
+  where the surface allows it.
+
+Checked:
+
+- `bf2_client` builds in `out/build/rend-vk` without warnings from the changed files.
+- Full menu walk (`tools/rendvk/menu-walk.txt`, `--skip-intros`, 1280x800, copied profile
+  state, 220 s): all 19 captures written; every menu page shows the engine's clear colour
+  0x666666 inside the 1066x800 menu area and black Swiff margin clears at x < 107 and x >= 1173;
+  loading and loaded-map screens clear to 0x999999. No validation message in the run.
+- A throwaway run with the margin clears tinted (not committed) captured them in that colour
+  with the edges at exactly x = 107 and 1173, so rectangle clears and the readback are real.
+- Quit through the menu (Quit at 1083,19, YES at 692,406): the device is destroyed after 947
+  presents with 0 validation errors and 0 warnings and no resources left alive; the same with
+  synchronization validation on (`VK_KHRONOS_VALIDATION_VALIDATE_SYNC=true`,
+  `..._SYNCVAL_FULL_VALIDATION=true`). The startup `Reset` happens in every run and frames keep
+  presenting after it.
+
+Not checked: minimising or resizing the window (swapchain rebuild mid-frame), a surface without
+B8G8R8A8/R8G8B8A8 UNORM (the device now refuses to start there), a back buffer whose size
+differs from the window. The D3D9 flavour was not rebuilt: no file it compiles changed.
 
 ### 2026-11-27 — M1.1 done
 

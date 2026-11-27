@@ -41,7 +41,10 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     find_package(Vulkan 1.3 REQUIRED)
     add_library(bf2_rendvk_gfx STATIC EXCLUDE_FROM_ALL
         "${BF2_REND_VK_DIR}/Gfx/Bindless.cpp"
+        "${BF2_REND_VK_DIR}/Gfx/Check.cpp"
         "${BF2_REND_VK_DIR}/Gfx/Device.cpp"
+        "${BF2_REND_VK_DIR}/Gfx/Frame.cpp"
+        "${BF2_REND_VK_DIR}/Gfx/Pipelines.cpp"
         "${BF2_REND_VK_DIR}/Gfx/Resources.cpp"
         "${BF2_REND_VK_DIR}/Gfx/Transient.cpp"
         "${BF2_REND_VK_DIR}/Gfx/ShaderPack.cpp"
@@ -95,7 +98,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
 
     # Shaders with entry points, each compiled into one module. Modules they import (such as
     # bindless.slang) are found through -I and tracked by the depfile.
-    set(BF2_REND_VK_SHADERS triangle)
+    set(BF2_REND_VK_SHADERS check)
     set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/rendvk_shaders")
     get_target_property(client_dir bf2_client RUNTIME_OUTPUT_DIRECTORY)
     set(shader_pack "${client_dir}/rendvk/shaders.pak")

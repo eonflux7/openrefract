@@ -5,10 +5,11 @@
 // include D3D headers, and the D3D9-off stand-in, which does, never includes Vulkan headers.
 //
 // Not thread-safe: one thread creates the device, its resources, uploads, presents and destroys
-// it. Design and progress: docs/rend-rewrite/ (M0.4 to M0.7).
+// it. Design and progress: docs/rend-rewrite/ (M0.4 to M0.7, M1.2).
 #ifndef RENDVK_GFX_DEVICE_H
 #define RENDVK_GFX_DEVICE_H
 
+#include "Commands.h"
 #include "Resources.h"
 
 #include <cstdint>
@@ -23,11 +24,6 @@ enum class PresentMode
     immediate,  // does not wait: mailbox if the surface offers it, else immediate, else FIFO
 };
 
-struct Colour
-{
-    float r, g, b, a;
-};
-
 struct DeviceDesc
 {
     void* window = nullptr;  // the client's SDL_Window, created with SDL_WINDOW_VULKAN
@@ -37,16 +33,19 @@ struct DeviceDesc
     const char* shaderPack = nullptr;
 };
 
+class CommandList;
+
 class Device
 {
 public:
     // Creates the instance, picks a Vulkan 1.3 GPU with the features the renderer needs, and
     // creates the device, its memory allocator and a swapchain on the window. It then loads the
-    // shader pack and creates the check pipeline and its resources (M0.5, M0.6), so no pipeline is
-    // created at first draw, and reads the resources back once to check the upload path.
-    // Validation is on unless the build is a release build; the environment variable
-    // BF2_REND_VK_VALIDATION=0 or 1 overrides that. Returns null, after logging why, if any step
-    // fails.
+    // shader pack, which stays loaded for createPipeline, and checks the upload path and the pass
+    // path once, each by reading results back: an upload round trip (M0.6) and two offscreen passes
+    // with a stencil mask, an in-pass clear, a scissored blend and a sampled render target
+    // (Shaders/check.slang, M1.2). Validation is on unless the build is a release build; the
+    // environment variable BF2_REND_VK_VALIDATION=0 or 1 overrides that. Returns null, after
+    // logging why, if any step fails.
     static std::unique_ptr<Device> create(const DeviceDesc& desc);
 
     // Waits for the GPU, destroys everything, and logs how many validation messages were seen and
@@ -57,20 +56,50 @@ public:
     Device(const Device&) = delete;
     Device& operator=(const Device&) = delete;
 
-    // A different mode rebuilds the swapchain before the next present.
+    // A different mode rebuilds the swapchain before the next image is acquired.
     void setPresentMode(PresentMode mode);
 
-    // Ends the frame being built. Submits pending uploads, acquires the next swapchain image,
-    // clears it to `colour`, draws the check pipeline's triangle (Shaders/triangle.slang) over it,
-    // copies the check texture's mip levels into the top-left corner and presents it. The swapchain
-    // follows the window's size in pixels; it is rebuilt when the surface reports a change. While
-    // the window has no area (minimised) nothing is presented and the frame's transient memory is
-    // dropped. Returns false only on a device error, which is logged.
+    // Starts the frame being built, or returns it if it has started: the frame's command list,
+    // with nothing recorded yet. Returns null only on a device error, which is logged.
     //
-    // Up to two frames are in flight. The next frame starts with the first transient allocation
-    // or present after this one; it first waits for the GPU to finish the frame that last used its
-    // slot, two presents earlier.
-    bool present(const Colour& colour);
+    // Up to two frames are in flight. A frame's slot is opened by its first transient allocation
+    // or by beginFrame; that first waits for the GPU to finish the frame that last used the slot,
+    // two presents earlier.
+    CommandList* beginFrame();
+
+    // Ends the frame being built: ends an open pass, submits pending uploads and then the frame,
+    // and presents the swapchain image if a pass drew into it. A frame that never drew into the
+    // swapchain is still submitted (its offscreen passes and copies run), and the screen keeps
+    // the image presented last. Without a started frame only the uploads are submitted. Returns
+    // false only on a device error, which is logged.
+    //
+    // The swapchain follows the window's size in pixels; it is rebuilt when the surface reports a
+    // change. While the window has no area (minimised) passes into the swapchain are skipped.
+    bool present();
+
+    // Submits the frame recorded so far and waits until the GPU has finished it, for a readback in
+    // the middle of a frame (a screenshot, a render target read by the CPU); not for every frame.
+    // The frame stays open: recording continues in the same frame, and its swapchain image stays
+    // acquired. Without a started frame it waits for all submitted work. Returns false only on a
+    // device error, which is logged.
+    bool finish();
+
+    // The format of the swapchain's images, for pipelines that draw into it: bgra8Unorm or
+    // rgba8Unorm (the menu is drawn in gamma space; README, decisions). Fixed for the device's life.
+    Format swapchainFormat() const;
+
+    // The swapchain's size in pixels, as of the last image acquired or the last rebuild. 0x0 while
+    // the window has no area.
+    void swapchainExtent(uint32_t& width, uint32_t& height) const;
+
+    // Whether the GPU offers 2D textures of `format` with all of `usage`.
+    bool supports(Format format, TextureUsage usage) const;
+
+    // Makes a pipeline, or returns the one made earlier from an equal description (the name is not
+    // compared). Shader modules come from the shader pack. Returns the null handle, after logging
+    // why, if the module or an entry point is missing or Vulkan refuses the pipeline. Logs a line
+    // for a pipeline made after the first present, since those can stall a frame.
+    Pipeline createPipeline(const PipelineDesc& desc);
 
     // Reserves `size` bytes that the CPU writes and the GPU reads in the frame being built only:
     // per-draw constants, dynamic vertices and indices. Valid until that frame's present; the GPU
@@ -131,6 +160,61 @@ public:
 private:
     explicit Device(std::unique_ptr<Impl> impl);
     std::unique_ptr<Impl> impl_;
+};
+
+// The frame's commands (Device::beginFrame). Valid until the frame's present. Draws go inside a
+// pass; copies outside one. A call that does not fit the state (a draw outside a pass, a pass
+// inside a pass, a stale handle) is logged once per kind and skipped.
+//
+// Layouts and barriers are the layer's business: a sampled texture rests in the shader-read
+// layout outside passes, so draws can sample any texture that is not an attachment of the open
+// pass. Barriers are conservative (whole textures, all earlier commands).
+class CommandList
+{
+public:
+    // Starts a pass. Returns false, and skips every draw and clear until endPass, if the pass
+    // draws into the swapchain while the window has no area, or after logging why, if the
+    // description is invalid. The viewport and scissor start as the whole render area.
+    bool beginPass(const PassDesc& desc);
+    void endPass();
+    bool inPass() const;  // true between beginPass and endPass, also for a skipped pass
+
+    // The open pass's size in pixels; 0x0 outside a pass or in a skipped one.
+    void renderArea(uint32_t& width, uint32_t& height) const;
+
+    // Clears attachments of the open pass inside `rects`, clipped to the render area; no rects
+    // means the whole render area. Not limited by the viewport or scissor.
+    void clear(const ClearValues& values, const Rect* rects = nullptr, uint32_t rectCount = 0);
+
+    void setViewport(const Viewport& viewport);
+    void setScissor(const Rect& rect);  // clipped to the render area
+    void setPipeline(Pipeline pipeline);
+    void setStencil(uint8_t reference, uint8_t compareMask = 0xFF, uint8_t writeMask = 0xFF);
+    void setBlendConstants(const Colour& colour);
+    // Up to 128 bytes, visible to every stage; `offset` and `size` are multiples of 4.
+    void pushConstants(const void* data, uint32_t size, uint32_t offset = 0);
+    void setVertexBuffer(uint32_t binding, Buffer buffer, uint64_t offset = 0);
+    void setIndexBuffer(Buffer buffer, uint64_t offset, IndexType type);
+    void draw(uint32_t vertexCount, uint32_t instanceCount = 1, uint32_t firstVertex = 0, uint32_t firstInstance = 0);
+    void drawIndexed(uint32_t indexCount, uint32_t instanceCount = 1, uint32_t firstIndex = 0,
+                     int32_t vertexOffset = 0, uint32_t firstInstance = 0);
+
+    // Copies one mip level of one layer of a texture made with TextureUsage::copySource into a
+    // buffer at `offset`, rows tightly packed. Outside a pass only. Returns false, after logging
+    // why, for a stale handle or a range outside the buffer.
+    bool copyToBuffer(Texture texture, uint32_t mip, uint32_t layer, Buffer buffer, uint64_t offset = 0);
+
+    // Copies the frame's swapchain image, as drawn so far, into a buffer at `offset`, rows tightly
+    // packed, in Device::swapchainFormat. Outside a pass only. Returns false if no pass of this
+    // frame has drawn into the swapchain yet (there is no image to copy), or, after logging why,
+    // for a stale buffer or one too small.
+    bool copySwapchainToBuffer(Buffer buffer, uint64_t offset = 0);
+
+private:
+    friend class Device;
+    friend struct Device::Impl;
+    explicit CommandList(Device::Impl& impl) : d_(impl) {}
+    Device::Impl& d_;
 };
 
 } // namespace gfx
