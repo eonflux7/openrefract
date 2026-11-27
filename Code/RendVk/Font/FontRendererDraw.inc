@@ -8,9 +8,10 @@
 // through the 2D helper (Code/RendVk/Draw2D/Draw2D.h) instead of DrawPrimitive. The vertices are
 // read back from the vertex buffer the draw would have used: a run can reuse vertices written in an
 // earlier frame (SwiffFontObject::drawRun), so the current lock alone does not hold them. The
-// technique and its parameters (transform, colour, texture) are read back from the effect, the
-// values the Font.fx techniques would read. Regular, RegularScaled and SelectionQuad draw; any other
-// technique is logged once and skipped.
+// technique and its parameters (transform, colour) are read back from the effect, the values the
+// Font.fx techniques would read; the texture is the page the renderer holds (m_texture), on the GPU
+// through texture::of (M2.5): a file-loaded page has no D3D9 texture to read back. Regular,
+// RegularScaled and SelectionQuad draw; any other technique is logged once and skipped.
 
 namespace fontvk {
 
@@ -52,9 +53,9 @@ void logSkipped(const std::string& technique)
 }
 
 // Records pass 0 of the current technique over `count` vertices of the 24-byte FONT_VBS buffer
-// `vb` from `first` (Regular, RegularScaled), or over the 12-byte positions of the FONTSELECTION
-// buffer (SelectionQuad, `count` 4 from 0).
-void drawPass(void* effect, void* paramTransform, void* paramDiffuse, void* paramTexture, void* vb,
+// `vb` from `first` (Regular, RegularScaled, sampling `page`, an EngineTexture), or over the
+// 12-byte positions of the FONTSELECTION buffer (SelectionQuad, `count` 4 from 0).
+void drawPass(void* effect, void* paramTransform, void* paramDiffuse, const void* page, void* vb,
               unsigned int first, unsigned int count)
 {
     using namespace ::rendvk;
@@ -65,7 +66,6 @@ void drawPass(void* effect, void* paramTransform, void* paramDiffuse, void* para
     draw2d::Draw d;
     d.vertexCount = count;
     float transform[16];
-    IDirect3DBaseTexture9* texture = nullptr;
     static std::vector<draw2d::Vertex> positions;
     const void* mapped = nullptr;
     if (technique == "Regular" || technique == "RegularScaled")
@@ -74,8 +74,7 @@ void drawPass(void* effect, void* paramTransform, void* paramDiffuse, void* para
         // times the colour, clamped, point (Regular) or linear (RegularScaled), no mips.
         d.topology = gfx::Topology::triangleList;
         d.flags = draw2d::kVertexColour | draw2d::kTexture;
-        fx->GetTexture(::renddx9abi::d3dxHandle(paramGetHandle(paramTexture)), &texture);
-        d.texture = texture;
+        d.gpuTexture = texture::of(static_cast<const dx9rend::EngineTexture*>(page));
         const gfx::Filter filter = technique == "Regular" ? gfx::Filter::nearest : gfx::Filter::linear;
         d.sampler.magFilter = d.sampler.minFilter = filter;
         d.sampler.mipFilter = gfx::MipFilter::none;
@@ -121,8 +120,6 @@ void drawPass(void* effect, void* paramTransform, void* paramDiffuse, void* para
         draw2d::draw(d);
     if (mapped)
         dx9rend::vertexBufferUnlock(vb);
-    if (texture)
-        texture->Release();
 }
 
 } // namespace fontvk
@@ -140,7 +137,7 @@ void FontRenderer::drawSelection(const float* matrix)
     vertexDeclarationBind(m_selDecl);
     effectBegin(m_effect);
     effectBeginPass(m_effect, 0);
-    fontvk::drawPass(m_effect, m_paramTransform, m_paramDiffuse, m_paramTexture, m_selVb, 0, 4);
+    fontvk::drawPass(m_effect, m_paramTransform, m_paramDiffuse, nullptr, m_selVb, 0, 4);
     effectEnd(m_effect);
 }
 
@@ -163,7 +160,7 @@ void FontRenderer::flush()
     effectBegin(m_effect);
     effectBeginPass(m_effect, 0);
     // DrawPrimitive's m_count / 3 triangles: whole triangles only.
-    fontvk::drawPass(m_effect, m_paramTransform, m_paramDiffuse, m_paramTexture, m_vb[m_vbIndex],
+    fontvk::drawPass(m_effect, m_paramTransform, m_paramDiffuse, m_texture, m_vb[m_vbIndex],
                      m_start, m_count / 3 * 3);
     effectEnd(m_effect);
     m_count = 0;

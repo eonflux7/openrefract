@@ -120,7 +120,7 @@ bool draw(const Draw& d)
     if (d.flags & kTexture)
     {
         // Index 0, the opaque black placeholder, for a texture without a GPU copy.
-        push.texture = device->descriptor(bridge::texture(d.texture));
+        push.texture = device->descriptor(d.gpuTexture ? d.gpuTexture : bridge::texture(d.texture));
         push.sampler = device->sampler(d.sampler);
     }
     push.flags = d.flags;

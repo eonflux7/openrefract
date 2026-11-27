@@ -49,8 +49,11 @@ struct Draw
     const float* transform = nullptr;
     float texGenS[4] = {0.0f, 0.0f, 0.0f, 0.0f};  // with kTexGen: u = x * S[0] + y * S[1] + S[3]
     float texGenT[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    // With kTexture: the renderer's IDirect3DBaseTexture9 of a 2D texture. A null pointer or one
-    // without a GPU copy samples as opaque black, as D3D9 samples an unbound texture.
+    // With kTexture: the GPU texture to sample (a file load's, texture::of in Texture/Texture.h),
+    // or when that is null the renderer's IDirect3DBaseTexture9 of a 2D texture, through the
+    // bridge. Neither, or a D3D9 texture without a GPU copy, samples as opaque black, as D3D9
+    // samples an unbound texture.
+    gfx::Texture gpuTexture;
     const void* texture = nullptr;
     gfx::SamplerDesc sampler;
 };

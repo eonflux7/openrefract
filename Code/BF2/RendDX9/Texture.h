@@ -9,6 +9,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <d3d9.h>
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Gfx/Resources.h"   // rend-rewrite: EngineTexture::gpuTexture
+#endif
 
 namespace dice {
 namespace hfe {
@@ -48,7 +51,34 @@ struct EngineTexture
     unsigned int           totalBytes;    // +0x74
     unsigned char          usedSuffixedFile; // +0x78
     unsigned char          pad79[3];      // +0x79  unwritten in the original
+#if defined(BF2_REND_VK)
+    // rend-rewrite M2.5: the image of a file load, which then has no baseTexture
+    // (RendVk/Texture/Texture.h).
+    ::rendvk::gfx::Texture gpuTexture;
+#endif
 };
+
+#if defined(BF2_REND_VK)
+// rend-rewrite M2.5 (RendVk/Texture/Texture.cpp): destroys gpuTexture, if any, once the GPU is done
+// with it. textureDtor and textureAttach call it.
+void textureReleaseGpu(EngineTexture* tex);
+// The lock of a texture whose image is gpuTexture: textureLock fills the record's size, mip and
+// face, then this reads the level back from the GPU into memory of its own (pBits, rows tightly
+// packed); textureUnlockGpu uploads that level, frees the memory and the record, and returns true.
+struct TextureLockRecord;
+TextureLockRecord* textureLockGpu(EngineTexture* tex, TextureLockRecord* rec);
+bool textureUnlockGpu(EngineTexture* tex, TextureLockRecord* rec);
+#endif
+
+// Whether the texture holds an image: the texture sweep's test for a loaded texture.
+inline bool textureResident(const EngineTexture* tex)
+{
+#if defined(BF2_REND_VK)
+    if (tex->gpuTexture)
+        return true;
+#endif
+    return tex->baseTexture != 0;
+}
 
 // Every allocation site (retail: `push 7Ch` - getTexture 0x1001942C and the create paths) takes
 // sizeof(EngineTexture) from the engine heap and constructs it with textureCtor; owners destroy it

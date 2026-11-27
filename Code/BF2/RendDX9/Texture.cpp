@@ -132,6 +132,9 @@ void textureDtor(EngineTexture* tex)
         resourceTrackerRemove(0, tex->baseTexture);         // PE 0x10014E3B: after Release
         tex->baseTexture = 0;
     }
+#if defined(BF2_REND_VK)
+    textureReleaseGpu(tex);                                // rend-rewrite: a file load's image
+#endif
     bumpTextureCount(-1);                                  // base vslot +0x6C, then sub_1000D8D0
     tex->~EngineTexture();                                 // destroys the name
 }
@@ -185,6 +188,9 @@ bool textureAttach(EngineTexture* tex, IDirect3DBaseTexture9* d3d, const unsigne
         tex->baseTexture = 0;
         tex->lockCount   = 0;
     }
+#if defined(BF2_REND_VK)
+    textureReleaseGpu(tex);                                // rend-rewrite: a D3D9 image replaces it
+#endif
 
     tex->baseTexture = d3d;
     d3d->AddRef();
@@ -321,6 +327,10 @@ TextureLockRecord* textureLock(EngineTexture* tex, unsigned int mip, unsigned in
     rec->bpp    = bitsPerPixel(tex->format);
     rec->mip    = mip;
     rec->face   = face;
+#if defined(BF2_REND_VK)
+    if (tex->gpuTexture)                                   // rend-rewrite: read back from the GPU
+        return textureLockGpu(tex, rec);
+#endif
 
     if (tex->pool == 0)
     {
@@ -377,6 +387,10 @@ TextureLockRecord* textureLock(EngineTexture* tex, unsigned int mip, unsigned in
 // PE 0x10014D30.
 bool textureUnlock(EngineTexture* tex, TextureLockRecord* rec)
 {
+#if defined(BF2_REND_VK)
+    if (tex->gpuTexture)                                   // rend-rewrite: uploaded to the GPU
+        return textureUnlockGpu(tex, rec);
+#endif
     if (tex->pool != 0)
     {
         void* itf = 0;

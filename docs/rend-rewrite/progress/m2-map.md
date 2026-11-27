@@ -30,7 +30,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   uploads through transient staging, freeing on map unload. Shaders read vertices through the
   bindless table (vertex pulling, helpers in `bindless.slang`), so there are no fixed vertex
   layouts in the pipelines (decision 2).
-- [ ] **M2.5 Texture loading.** Map textures load straight into `gfx::Texture` with a bindless
+- [x] **M2.5 Texture loading.** Done: see the notes below. Map textures load straight into `gfx::Texture` with a bindless
   index from our own DDS reader, replacing `TextureManager`'s loading in the Vulkan build; no CPU
   copy is kept (decision 3). Engine code keeps its `EngineTexture` handles. The texture bridge stays
   for what still creates its own D3D9 textures (Swiff, fonts, video). Memory and load time are
@@ -121,6 +121,48 @@ new layer and does not work around retail structures where the boundary allows i
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M2.5 done
+
+- Move: `TextureManager::loadTextureFromFile` is now `RendDX9/TextureManagerLoad.inc`, included in
+  place; the sweep's two `!tex->baseTexture` tests are `!textureResident(tex)` (inline,
+  `Texture.h`). D3D9 flavour objects (`TextureManager`, `Texture`, `SwiffFont`, in
+  `bf2_renddx9_static` and `bf2_client_objects`) compared before and after with code and
+  relocations, symbols, data sections and section sizes: identical.
+- Vulkan load (`Code/RendVk/Texture/TextureManagerLoad.inc`): the D3D9 load's path search,
+  file watch, `wantu.dds` fallback and mip skip (`seekPastHeaderAndSkippedMips`, fed from our DDS
+  header reader), then each kept level read with the D3D9 load's byte counts and uploaded into a
+  `gfx::Texture` (sampled and copy source, the format's swizzle). The 2D levels the D3D9 load leaves
+  unread (under the smallest mip side) are uploaded as zeros, as DXVK creates a managed texture.
+  The `EngineTexture` gets the created description as `textureAttach` writes it (dims, format,
+  type, name, `totalBytes`) and the file information; it holds the texture in `gpuTexture`
+  (`Texture.h`, Vulkan build only) and has no D3D9 texture. `textureDtor` and `textureAttach`
+  free it. The D3D9-to-GPU format table moved from `D3D9Off.cpp` to `Texture/Formats.h` and is
+  shared.
+- Draw side: `texture::of(EngineTexture*)` gives the file load's texture or the bridge's copy of a
+  code-made one; `draw2d::Draw::gpuTexture` takes it. The font half draws its page from `m_texture`
+  that way and no longer reads the texture back from the effect.
+- Found while running, beyond the census: (1) the HUD minimap loads
+  `Menu/HUD/Texture/Ingame/Minimap/map_CombatArea32.dds` and locks it to read its alpha and draw the
+  combat area on the CPU (`MemeTexture::beginShape`, `applyCanvas`), whenever the active combat
+  area changes (five times on the fly-over). The census's "nothing reads a map texture back" holds
+  for map textures but not for this HUD texture. A lock of a GPU texture now reads the level back
+  (`textureLockGpu`: the stand-in's pass ended, a copy into a readback buffer, `finish`) into memory
+  that lives until the unlock, which uploads it (`textureUnlockGpu`); no copy is kept between locks.
+  (2) Nametag text is copied with `UpdateSurface` out of font pages loaded into the system-memory
+  pool (`fonts/bf1942_sys`, `menu/nametag/ranks`, `ranks_Woodland`): D3D9 makes those CPU
+  textures. A load into that pool runs the D3D9 load (kept as `loadTextureFromFileD3D9`, the
+  RendDX9 `.inc` included a second time under that name) and stays a stand-in texture, logged once
+  per name.
+- Runs (RelWithDebInfo, validation on, copied profile state, warm effect cache): the fly-over,
+  6753 frames, no validation messages, no file skipped; the menu walk, 16420 frames, text on every
+  screen (main menu and loaded-map captures checked). Same fly-over on the previous commit's build
+  for comparison: peak RSS 1377 MB before, 1095 MB now; the level sweep's pass 2 (638 textures)
+  1.57 s before, 1.48 s now; renderer level start to the sweep's end 9.87 s against 9.77 s (other
+  loading dominates). 713 textures, 290.8 MB went to the GPU directly. The D3D9 flavour builds.
+- Not exercised: texture release at a map unload and at device destruction (M2.11's reload and a
+  quit through the menu), non-DDS files (none in these runs: every load logged was DDS), cube and
+  volume loads drawn (they load; nothing draws them yet).
 
 ### 2026-11-27 — Plan check: retail structures
 

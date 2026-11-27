@@ -40,6 +40,7 @@
 #include <vector>
 #if defined(BF2_REND_VK)
 #include "../../../RendVk/Draw2D/Draw2D.h"   // rend-rewrite: used by the Vulkan draw half (flush)
+#include "../../../RendVk/Texture/Texture.h"  // rend-rewrite: the page's GPU texture (flush)
 #include <cstdio>
 #include <set>
 #endif

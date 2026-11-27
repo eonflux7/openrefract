@@ -157,6 +157,21 @@ BF2_INPUT_SCRIPT=$PWD/tools/rendvk/flyover.txt BF2_REND_VK_TIMING=$PWD/timing.tx
 tools/rendvk/frametimes.py timing.txt --skip loading,loaded
 ```
 
+### Textures
+
+Since M2.5 a texture `TextureManager` loads from a file goes straight to the GPU: the Vulkan
+`loadTextureFromFile` (`Code/RendVk/Texture/TextureManagerLoad.inc`) finds, watches and mip-skips
+the file as the D3D9 one does, reads the DDS file itself (no D3DX) and puts the image into a
+`gfx::Texture` that the `EngineTexture` holds (`gpuTexture`); it has no D3D9 texture and no CPU
+copy. Draw halves take a texture from its `EngineTexture` through `texture::of`
+(`Texture/Texture.h`), which also covers the code-made ones below. A lock of such a texture (the
+HUD minimap's combat area) reads the level back from the GPU and uploads it again at unlock. Two
+kinds stay D3D9 stand-in textures behind the bridge: textures made by code (`create2DOrVolumeTexture`,
+`createCubeTexture`, Swiff's, the high-DPI font atlases, video) and loads into the system-memory
+pool, which D3D9 makes CPU textures for copying from (the nametag text). A file that is not a DDS
+file, or whose format has no GPU format, is logged (`[rend-vk] texture ... not loaded`) and left
+without an image.
+
 ### Texture bridge
 
 Every texture the stand-in creates in the default or managed pool gets a GPU copy
@@ -213,6 +228,10 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   whether the reverse-Z projection matches the render view's own.
   `BF2_REND_VK_SCENE_GRID=<y>` draws a debug grid on the plane at height y (metres), to check the
   camera and depth without any ported geometry.
+- `Code/RendVk/Texture/` is the renderer's own texture loading (M2.5, Textures above):
+  `TextureManagerLoad.inc` (the Vulkan file load, included by `RendDX9/TextureManager.cpp`),
+  `Texture.{h,cpp}` (the DDS reader, `texture::of`, the GPU arm of `textureLock`, `EngineTexture`'s
+  GPU texture), and `Formats.h`, the D3D9-to-GPU format table the stand-in shares.
 - `Code/RendVk/Draw2D/` is the 2D draw helper (menu, HUD, fonts): one vertex format, one shader
   (`Shaders/ui.slang`), D3D9 clip space and pixel centres, the D3D9 blend, stencil, cull and
   alpha-test states. Its pipelines for the menu are made when the device is created.
@@ -247,7 +266,10 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   arithmetic depends on (`Platform/X87Compat.h`).
 - Hooks in shared files are `#if defined(BF2_REND_VK)` blocks, kept to a line or two. The first
   is in `Code/RendDX9Abi/PluginEntry.cpp` (`initDll`); `RendDX9/BF2Render.cpp` (the world half's
-  include, `Scene.h`) and `RendDX9/RenderQueues.cpp` (`renderQueuesDiscard`) have them since M2.3.
+  include, `Scene.h`) and `RendDX9/RenderQueues.cpp` (`renderQueuesDiscard`) have them since M2.3;
+  `RendDX9/Texture.h` (`gpuTexture`), `Texture.cpp` (release and lock) and `TextureManager.cpp`
+  (the load's include, with the D3D9 load kept as `loadTextureFromFileD3D9`) since M2.5. The
+  sweep's residency test is `textureResident` (`Texture.h`) in both flavours.
 
 ## How this is tracked
 

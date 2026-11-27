@@ -4,6 +4,7 @@
 #include "Census.h"
 #include "Generated/D3D9OffGenerated.h"
 #include "../Gfx/Device.h"
+#include "../Texture/Formats.h"
 
 #include <SDL3/SDL.h>
 
@@ -139,38 +140,7 @@ FormatInfo formatInfo(D3DFORMAT format)
 // the bump-map formats, palettes and the depth formats that can be textures (shadow maps, M4).
 bool gpuFormat(D3DFORMAT format, gfx::Format& out, gfx::Swizzle& swizzle)
 {
-    using C = gfx::Component;
-    swizzle = gfx::Swizzle();
-    const gfx::Swizzle opaque{C::identity, C::identity, C::identity, C::one};
-    switch (static_cast<int>(format))
-    {
-    case D3DFMT_A8R8G8B8: out = gfx::Format::bgra8Unorm; return true;
-    case D3DFMT_X8R8G8B8: out = gfx::Format::bgra8Unorm; swizzle = opaque; return true;
-    case D3DFMT_A8B8G8R8: out = gfx::Format::rgba8Unorm; return true;
-    case D3DFMT_X8B8G8R8: out = gfx::Format::rgba8Unorm; swizzle = opaque; return true;
-    case D3DFMT_R5G6B5: out = gfx::Format::r5g6b5Unorm; return true;
-    case D3DFMT_A1R5G5B5: out = gfx::Format::a1r5g5b5Unorm; return true;
-    case D3DFMT_X1R5G5B5: out = gfx::Format::a1r5g5b5Unorm; swizzle = opaque; return true;
-    // Bits 15-12 alpha, 11-8 red, 7-4 green, 3-0 blue, which B4G4R4A4 names blue, green, red, alpha.
-    case D3DFMT_A4R4G4B4: out = gfx::Format::b4g4r4a4Unorm; swizzle = {C::g, C::r, C::a, C::b}; return true;
-    case D3DFMT_X4R4G4B4: out = gfx::Format::b4g4r4a4Unorm; swizzle = {C::g, C::r, C::a, C::one}; return true;
-    case D3DFMT_A2B10G10R10: out = gfx::Format::rgb10a2Unorm; return true;
-    case D3DFMT_L8: out = gfx::Format::r8Unorm; swizzle = {C::r, C::r, C::r, C::one}; return true;
-    case D3DFMT_A8: out = gfx::Format::r8Unorm; swizzle = {C::zero, C::zero, C::zero, C::r}; return true;
-    // Luminance in the low byte, alpha in the high one.
-    case D3DFMT_A8L8: out = gfx::Format::rg8Unorm; swizzle = {C::r, C::r, C::r, C::g}; return true;
-    case D3DFMT_DXT1: out = gfx::Format::bc1Unorm; return true;
-    case D3DFMT_DXT2: case D3DFMT_DXT3: out = gfx::Format::bc2Unorm; return true;
-    case D3DFMT_DXT4: case D3DFMT_DXT5: out = gfx::Format::bc3Unorm; return true;
-    case fourcc('A', 'T', 'I', '1'): out = gfx::Format::bc4Unorm; return true;
-    case D3DFMT_R16F: out = gfx::Format::r16Float; return true;
-    case D3DFMT_G16R16F: out = gfx::Format::rg16Float; return true;
-    case D3DFMT_A16B16G16R16F: out = gfx::Format::rgba16Float; return true;
-    case D3DFMT_R32F: out = gfx::Format::r32Float; return true;
-    case D3DFMT_G32R32F: out = gfx::Format::rg32Float; return true;
-    case D3DFMT_A32B32G32R32F: out = gfx::Format::rgba32Float; return true;
-    default: return false;
-    }
+    return texture::gpuFormat(static_cast<uint32_t>(format), out, swizzle);
 }
 
 // "A8R8G8B8", "DXT1", or "fmt%u" for the rest; for the logs.
