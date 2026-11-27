@@ -47,6 +47,11 @@ struct DrawState
 // list.
 gfx::CommandList* pass(DrawState* state = nullptr);
 
+// Ends the pass that bridge::pass or a D3D9 clear left open, if any, so the caller can record passes
+// of its own on the frame's command list (device()->beginFrame(); the 3D scene, M2.3). The next
+// D3D9 draw or clear opens a new pass on the targets bound then, loading what they hold.
+void endPass();
+
 // The formats of the back buffer and of the automatic depth surface (undefined without one), for
 // pipelines made before the first draw. False while no device exists.
 bool backBufferFormats(gfx::Format& colour, gfx::Format& depth);

@@ -1,0 +1,79 @@
+// rend-rewrite M2.3: the 3D scene's frame.
+//
+// The world draws into a linear RGBA16F colour target with a D32F reverse-Z depth target (cleared
+// to 0, tested with greaterEqual), both the size of the swapchain. When the world is done, a
+// tonemap pass writes the scene into the UNORM swapchain in gamma space, and the menu and HUD draw
+// over it through the D3D9 stand-in as before. Shaders/frame.slang reads the frame's constants;
+// Shaders/scene.slang holds the tonemap. No D3D or engine type appears here: the world half
+// (Scene/BF2RenderWorld.inc) reads the camera from IRenderView and hands its matrices over.
+// Design: docs/rend-rewrite/ (M2.3).
+#ifndef RENDVK_SCENE_SCENE_H
+#define RENDVK_SCENE_SCENE_H
+
+#include "../Gfx/Device.h"
+
+#include <cstdint>
+
+namespace rendvk {
+namespace scene {
+
+// The scene targets' formats, for the pipelines of the passes that draw into them.
+constexpr gfx::Format kColourFormat = gfx::Format::rgba16Float;
+constexpr gfx::Format kDepthFormat = gfx::Format::d32Float;
+// Reverse-Z: near is 1, far is 0; nearer fragments pass with greater depth.
+constexpr gfx::CompareOp kDepthCompare = gfx::CompareOp::greaterEqual;
+
+// The camera of one frame. Matrices are D3D9's: a row vector times the matrix, 16 floats row by
+// row, and clip space with y up.
+struct View
+{
+    float worldToView[16];
+    float projection[16];      // reverse-Z
+    float viewProjection[16];  // worldToView times projection
+    float position[3];         // the camera in world space
+    float nearPlane = 0.0f;
+    float farPlane = 0.0f;     // the distance of the far plane, not near plus it
+};
+
+// Builds the frame's view from the render view's world-to-view matrix (IRenderView's inverse view
+// matrix), its D3D9 projection, and its near and far distances. A perspective projection is
+// rebuilt as reverse-Z from the near and far distances and the projection's x and y scales; an
+// orthographic one has its depth reversed (depth becomes 1 - depth).
+View makeView(const float* worldToView, const float* projection, const float* cameraPosition,
+              float nearPlane, float farPlane, bool orthographic);
+
+// The frame constants of the open scene, as a bindless buffer index and a byte offset in it
+// (Shaders/frame.slang, loadFrame). Valid while the scene pass is open.
+struct FrameRef
+{
+    uint32_t buffer = 0;
+    uint32_t offset = 0;
+};
+
+// Starts the frame's scene: ends a pass the D3D9 stand-in left open, makes or resizes the targets,
+// writes the frame constants and opens the scene pass, clearing colour and depth. Returns the
+// frame's command list with the pass open, its viewport the whole target with D3D9's depth range,
+// or null if the scene cannot draw this frame (no device, the window has no area, a target could not
+// be made; logged once per reason). A null return leaves the frame as it was: end() then does
+// nothing.
+gfx::CommandList* begin(const View& view);
+
+// The constants of the scene begun last (frame.slang).
+FrameRef frame();
+
+// Ends the scene pass and tonemaps the scene into the swapchain, replacing everything in it. Does
+// nothing if begin() did not open the scene this frame.
+void end();
+
+// Makes the scene's pipelines (the tonemap, and the debug grid with BF2_REND_VK_SCENE_GRID). Called
+// when the D3D9 stand-in has made its device, with the menu's pipelines; later calls do nothing.
+void prepare();
+
+// Logs, once per name, that a world pass is not drawn by this renderer yet and which task ports
+// it. Pass names are string literals.
+void skip(const char* pass, const char* task);
+
+} // namespace scene
+} // namespace rendvk
+
+#endif // RENDVK_SCENE_SCENE_H

@@ -2418,6 +2418,27 @@ void renderQueuesFlushWorldPass()
     static_cast<RenderQueueTable*>(g_renderQueues)->flushWorldPass();
 }
 
+#if defined(BF2_REND_VK)
+// rend-rewrite M2.3: the Vulkan world half (RendVk/Scene/BF2RenderWorld.inc) draws no Ra queue. It
+// empties every queue the frame filled - the fixed slots, both world-pass collections and the
+// default shader's queue - as a flush without draws does (flushWithArg(0)).
+void renderQueuesDiscard()
+{
+    RenderQueueTable* const table = static_cast<RenderQueueTable*>(g_renderQueues);
+    if (!table)
+        return;
+    for (unsigned int i = 0; i != 32; ++i)
+        if (table->slots[i])
+            table->queue(i)->flushWithArg(0);
+    std::vector<void*>* const collections[2] = { &table->worldQueues, &table->pointLightQueues };
+    for (unsigned int c = 0; c != 2; ++c)
+        for (std::vector<void*>::iterator it = collections[c]->begin(); it != collections[c]->end(); ++it)
+            static_cast<RenderQueue*>(*it)->flushWithArg(0);
+    if (table->defaultShader)
+        static_cast<RenderQueue*>(table->defaultShader->queue())->flushWithArg(0);
+}
+#endif
+
 namespace {
 
 // One Ra shader of the table's map: unbuild it, drop its effect and empty its technique map.

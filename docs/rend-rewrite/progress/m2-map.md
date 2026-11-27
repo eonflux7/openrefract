@@ -17,7 +17,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   (screenshots, validation, frame times), driven through the input script or a small debug camera
   hook in the Vulkan build, plus manual flying in single player. GPU timestamps per pass, and CPU
   frame time, logged and summarised per run (worst frame, percentiles).
-- [ ] **M2.3 Scene frame.** The 3D scene draws into a linear RGBA16F target with a D32F reverse-Z
+- [x] **M2.3 Scene frame.** Done: see the notes below. The 3D scene draws into a linear RGBA16F target with a D32F reverse-Z
   depth buffer (decision 5); projection and view come from `IRenderView`, converted to reverse-Z.
   A trivial tonemap writes the scene into the UNORM swapchain, and the menu and HUD draw over it in
   gamma space. The world function in `BF2Render.cpp` (the render-scene path that calls
@@ -108,6 +108,64 @@ new layer and does not work around retail structures where the boundary allows i
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M2.3 done
+
+- Move: the world half of `Renderer::renderFrame`, from `prepareLightFrame` to the last
+  first-person queue, is now `RendDX9/BF2RenderWorld.inc`, included in place inside the function.
+  Checked on the D3D9 flavour's object (`bf2_renddx9_static`, `BF2Render.cpp.o`): `.text` with
+  relocations, symbols, `.rodata`, `.data` and `.bss` identical before and after (only the debug
+  information differs). The D3D9 flavour (`out/build/rend-d3d9-check`) builds.
+- Vulkan world half, `Code/RendVk/Scene/BF2RenderWorld.inc`: the D3D9 half's order and CPU work
+  (light frame, post-production mode selector, particle frame begin, the `ObjectDrawer`'s queue
+  fill, the Ra constants: light colours, sun, road fade, fog, accumulation and hemi maps), the
+  scene opened before the first pass and tonemapped after the last. Every unported pass is logged
+  once and not called (`scene::skip`, with its task): shadow maps (M4), `RSMTZOnly` (M3), terrain
+  `renderWorldPassBegin`/`End` (M2.9), overgrowth, undergrowth, roads, decals, particles, water,
+  transparency, additive, fog and first-person queues, weather and rain (M3), the world queues
+  (M2.7), the sky dome pass 0 (M2.10), its pass 1 and post-production (M4). The Ra queues the
+  `ObjectDrawer` filled are emptied without drawing (`renderQueuesDiscard`: the 32 slots, both
+  world collections and the default shader's queue, through `flushWithArg(0)`). If the scene
+  cannot open (no device, the window has no area), the D3D9 frame clear runs instead. Passes after
+  the world half (sky pass 2, nametags, HUD, overlays, console) are unchanged and still reach the
+  stand-in.
+- Scene (`Scene/Scene.{h,cpp}`): RGBA16F colour and D32F depth, both `colorTarget`/`depthTarget`
+  at the swapchain's size (remade on resize), cleared to a dark blue-grey (linear 0.10, 0.13, 0.18,
+  until the sky dome) and to depth 0. Reverse-Z: the render view's perspective is rebuilt with
+  depth = -n / (F - n) + n F / ((F - n) z), F being near plus `getFarPlane` (the render view keeps
+  the far distance measured from the near plane); an orthographic projection gets depth 1 - depth.
+  Frame constants (`Shaders/frame.slang`: view-projection with y flipped into Vulkan's clip space,
+  world-to-view, camera position, near and far, target size) go into the frame's transient memory
+  and are read through the bindless buffer table, with the index and offset in a pass's push
+  constants (`scene::frame()`). The tonemap (`Shaders/scene.slang`) is a full-screen triangle into
+  the swapchain (`discard` load): clamp to 0..1 and sRGB encoding. Then a D3D9 `Clear` of depth
+  and stencil opens the stand-in's back-buffer pass for the overlays (`bridge::endPass` lets the
+  scene close the stand-in's open pass first).
+- Check: on its first frame the scene compares its projection with the render view's for points
+  from the near to the far plane in view space. Dalian Plant: near 0.041, far 610, x/y identical,
+  depth within 2.1e-8 of 1 minus the original. (An earlier version compared world-space
+  view-projections in floats: with the camera hundreds of metres from the origin and a 4 cm near
+  plane, rounding alone moves depth by 4e-4 near the camera, in both flavours alike.)
+- `BF2_REND_VK_SCENE_GRID=<y>` draws a debug grid on the plane y (10 m and 100 m lines, x axis
+  red, z axis blue, out to the far distance): the fly-over with the grid at y 100,
+  [m2/scene-grid.jpg](m2/scene-grid.jpg), follows the scripted views (the edge views at 300 to
+  450 m see little of it; ground and ground-turned are the same view, as in the D3D9 run).
+- Validation: the full-screen and grid shaders use `SV_VertexID`, which Slang lowers with the
+  `DrawParameters` capability; the device now requires `shaderDrawParameters` (Vulkan 1.1 core).
+  After that the fly-over runs without validation messages.
+- Timing, fly-over without captures, `game.lockFps 0`, RelWithDebInfo, validation on, RTX 2060,
+  1280x800: 5540 path frames, interval median 0.59 ms, p95 1.21, p99 1.47, max 2.68; GPU 0.07 ms
+  (scene clear 0.01, tonemap 0.03, the overlay pass 0.01). With every world pass skipped this is
+  the engine's CPU side alone.
+- Occlusion queries (open since M2.1): the stand-in answers every occlusion query with zero
+  pixels at once. Two readers act on the answer: `TerrainCuller::filterOccluded` (`QuadPatch.cpp`),
+  called only from the terrain's depth-complexity debug draw (`RPDirectX9DepthComplexity`), and the
+  sky dome's sun flare (`SkyDome.cpp`), skipped until M4. The frame's event queries (the render-ahead
+  fence ring) answer at once and never block. Nothing on the normal frame path changes.
+- Not shown: anything drawn over the scene in game. Every overlay after the world half - nametags,
+  the HUD and spawn screen (`QuadDrawer`), the frame-time overlay (`renderer.drawFps`) and the
+  console - still ends in the stand-in's skipped `DrawPrimitive` (M5), and the in-game menu has its
+  own opaque background. The menu over a drawn scene is checked in M2.11.
 
 ### 2026-11-27 — M2.2 done
 

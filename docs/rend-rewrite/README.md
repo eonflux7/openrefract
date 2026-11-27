@@ -187,14 +187,32 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   unit, they move into an `.inc` file that the unit includes in place, and the Vulkan build
   includes its own `.inc` from `Code/RendVk/` instead (an `#if defined(BF2_REND_VK)` hook); the
   first was `Geom/SwiffRenderDraw.inc` (M1.5), then `GeomMisc/FontSystem/FontRendererDraw.inc`
-  (M1.6) and `GeomMisc/MenuRend/FSMoviePlayerDraw.inc` (M1.8). Check the move by compiling the unit before and after and comparing the objects (when
-  functions change order, their instructions, symbols and `.rodata`).
+  (M1.6) and `GeomMisc/MenuRend/FSMoviePlayerDraw.inc` (M1.8). The world half of
+  `Renderer::renderFrame` moved the same way, into `RendDX9/BF2RenderWorld.inc`, included inside
+  the function's body (M2.3). Check the move by compiling the unit before and after and comparing
+  the objects (when functions change order, their instructions, symbols and `.rodata`).
 - A draw half keeps everything but the draw call: the effect's `Begin` and passes, the state it
   sets through the state manager, its statistics. Before each draw it calls
   `stateManagerPreDrawApply` as the renderer's draw wrappers do, so the deferred states reach the
   stand-in, and then records the draw through `Code/RendVk/Draw2D/` (2D) with the D3D9 states the
   stand-in holds (`bridge::DrawState`). Parameters the shader needs are read back from the effect,
   and vertices that sit in a D3D9 vertex buffer are read back through a read-only lock.
+- `Code/RendVk/Scene/` is the 3D scene's frame (M2.3). `Scene.h` owns the scene targets (linear
+  RGBA16F colour, D32F reverse-Z depth: cleared to 0, tested with `greaterEqual`), builds the
+  frame's camera from `IRenderView` (`makeView`: its world-to-view matrix, and its projection
+  rebuilt as reverse-Z from the near and far distances), writes the frame constants
+  (`Shaders/frame.slang`, read through the bindless table) and tonemaps the scene into the
+  swapchain (`Shaders/scene.slang`: clamp and sRGB encoding). `Scene/BF2RenderWorld.inc` is the
+  world half of `renderFrame` in the Vulkan build: it keeps the D3D9 half's order and CPU work
+  (light frame, particle frame, the `ObjectDrawer`'s queue fill, the Ra constants), opens the
+  scene, calls the ported passes in their places and logs each unported one once
+  (`scene::skip`, naming the task that ports it); the Ra queues the frame filled are emptied
+  without drawing (`renderQueuesDiscard`, `RenderQueues.cpp`). After the tonemap it clears the
+  back buffer's depth and stencil, and everything drawn after the world half (nametags, HUD,
+  console, menus) draws over the scene through the stand-in, as in M1. The first frame logs
+  whether the reverse-Z projection matches the render view's own.
+  `BF2_REND_VK_SCENE_GRID=<y>` draws a debug grid on the plane at height y (metres), to check the
+  camera and depth without any ported geometry.
 - `Code/RendVk/Draw2D/` is the 2D draw helper (menu, HUD, fonts): one vertex format, one shader
   (`Shaders/ui.slang`), D3D9 clip space and pixel centres, the D3D9 blend, stencil, cull and
   alpha-test states. Its pipelines for the menu are made when the device is created.
@@ -223,7 +241,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   Direct3D 9 does without `D3DCREATE_FPU_PRESERVE` (single precision), which the client's
   arithmetic depends on (`Platform/X87Compat.h`).
 - Hooks in shared files are `#if defined(BF2_REND_VK)` blocks, kept to a line or two. The first
-  is in `Code/RendDX9Abi/PluginEntry.cpp` (`initDll`).
+  is in `Code/RendDX9Abi/PluginEntry.cpp` (`initDll`); `RendDX9/BF2Render.cpp` (the world half's
+  include, `Scene.h`) and `RendDX9/RenderQueues.cpp` (`renderQueuesDiscard`) have them since M2.3.
 
 ## How this is tracked
 

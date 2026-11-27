@@ -2,6 +2,7 @@
 #include "Draw2D.h"
 
 #include "../D3D9Off/Bridge.h"
+#include "../Scene/Scene.h"
 #include "../Gfx/Device.h"
 
 #include <cstdio>
@@ -188,4 +189,5 @@ void prepare()
 extern "C" void rendvk_prepare_pipelines()
 {
     rendvk::draw2d::prepare();
+    rendvk::scene::prepare();
 }

@@ -126,13 +126,15 @@ bool hasInstanceExtension(const char* name)
 // them is not used.
 struct Features
 {
+    VkPhysicalDeviceVulkan11Features v11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
     VkPhysicalDeviceVulkan12Features v12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     VkPhysicalDeviceVulkan13Features v13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
     VkPhysicalDeviceFeatures2 core{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
 
     Features()
     {
-        core.pNext = &v12;
+        core.pNext = &v11;
+        v11.pNext = &v12;
         v12.pNext = &v13;
     }
     Features(const Features&) = delete;
@@ -142,6 +144,7 @@ struct Features
     void require()
     {
         core.features.samplerAnisotropy = VK_TRUE;
+        v11.shaderDrawParameters = VK_TRUE;  // Slang reads SV_VertexID as VertexIndex - BaseVertex
         v12.timelineSemaphore = VK_TRUE;
         v12.descriptorIndexing = VK_TRUE;
         v12.runtimeDescriptorArray = VK_TRUE;
@@ -160,6 +163,7 @@ struct Features
     const char* missing() const
     {
         if (!core.features.samplerAnisotropy) return "samplerAnisotropy";
+        if (!v11.shaderDrawParameters) return "shaderDrawParameters";
         if (!v12.timelineSemaphore) return "timelineSemaphore";
         if (!v12.descriptorIndexing) return "descriptorIndexing";
         if (!v12.runtimeDescriptorArray) return "runtimeDescriptorArray";

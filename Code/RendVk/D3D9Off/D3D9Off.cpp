@@ -2626,6 +2626,9 @@ public:
 
     gfx::Device* graphics() { return gfx_.get(); }
 
+    // bridge::endPass (Bridge.h).
+    void bridgeEndPass() { closePass(); }
+
     // bridge::backBufferFormats.
     void backBufferFormats(gfx::Format& colour, gfx::Format& depth)
     {
@@ -3471,6 +3474,12 @@ gfx::CommandList* pass(DrawState* state)
         return nullptr;
     }
     return d3d9off::g_device->bridgePass(state);
+}
+
+void endPass()
+{
+    if (d3d9off::g_device)
+        d3d9off::g_device->bridgeEndPass();
 }
 
 bool backBufferFormats(gfx::Format& colour, gfx::Format& depth)

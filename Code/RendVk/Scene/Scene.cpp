@@ -1,0 +1,368 @@
+// rend-rewrite M2.3: the 3D scene's frame; see Scene.h.
+#include "Scene.h"
+
+#include "../D3D9Off/Bridge.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <set>
+
+namespace rendvk {
+namespace scene {
+
+namespace {
+
+// Shaders/frame.slang, FrameConstants.
+struct FrameConstants
+{
+    float viewProjection[4][4];  // columns; y flipped into Vulkan's clip space
+    float worldToView[4][4];     // columns
+    float cameraPosition[4];
+    float depth[4];              // near, far
+    float target[4];             // width, height, 1 / width, 1 / height
+};
+static_assert(sizeof(FrameConstants) == 176, "FrameConstants matches frame.slang");
+
+// Shaders/scene.slang, Push.
+struct Push
+{
+    uint32_t scene;
+    uint32_t frameBuffer;
+    uint32_t frameOffset;
+    float height;
+};
+
+// The scene's clear colour (linear): what shows where nothing is drawn, until the sky dome (M2.10).
+const gfx::Colour kClearColour{0.10f, 0.13f, 0.18f, 1.0f};
+
+struct State
+{
+    gfx::Texture colour;
+    gfx::Texture depth;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    gfx::Pipeline tonemap;
+    gfx::Pipeline grid;
+    bool gridOn = false;
+    float gridHeight = 0.0f;
+    bool open = false;  // begin() opened the scene pass this frame
+    FrameRef frame;
+};
+
+State& state()
+{
+    static State s;
+    return s;
+}
+
+void logOnce(bool& logged, const char* what)
+{
+    if (logged)
+        return;
+    logged = true;
+    std::fprintf(stderr, "[rend-vk] scene: %s (logged once)\n", what);
+    std::fflush(stderr);
+}
+
+// out = a * b, D3D9 row-vector matrices.
+void multiply(const float* a, const float* b, float* out)
+{
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c)
+        {
+            float sum = 0.0f;
+            for (int k = 0; k < 4; ++k)
+                sum += a[r * 4 + k] * b[k * 4 + c];
+            out[r * 4 + c] = sum;
+        }
+}
+
+// The columns of a row-vector matrix: output component j is dot(float4(p, 1), column[j]).
+void columns(const float* m, float out[4][4])
+{
+    for (int j = 0; j < 4; ++j)
+        for (int i = 0; i < 4; ++i)
+            out[j][i] = m[i * 4 + j];
+}
+
+// Makes the pipelines once the device exists. Returns false while it does not.
+bool preparePipelines()
+{
+    State& s = state();
+    gfx::Device* device = bridge::device();
+    if (!device)
+        return false;
+    if (s.tonemap)
+        return true;
+
+    gfx::PipelineDesc tonemap;
+    tonemap.name = "scene tonemap";
+    tonemap.module = "scene";
+    tonemap.vertexEntry = "fullscreenVs";
+    tonemap.fragmentEntry = "tonemapPs";
+    tonemap.colourCount = 1;
+    tonemap.colourFormats[0] = device->swapchainFormat();
+    s.tonemap = device->createPipeline(tonemap);
+
+    if (const char* grid = std::getenv("BF2_REND_VK_SCENE_GRID"))
+    {
+        s.gridOn = true;
+        s.gridHeight = static_cast<float>(std::atof(grid));
+        gfx::PipelineDesc pd;
+        pd.name = "scene grid";
+        pd.module = "scene";
+        pd.vertexEntry = "gridVs";
+        pd.fragmentEntry = "gridPs";
+        pd.colourCount = 1;
+        pd.colourFormats[0] = kColourFormat;
+        pd.depthFormat = kDepthFormat;
+        pd.depthStencil.depthTest = true;
+        pd.depthStencil.depthWrite = true;
+        pd.depthStencil.depthCompare = kDepthCompare;
+        pd.blend[0].enable = true;
+        pd.blend[0].srcColour = pd.blend[0].srcAlpha = gfx::BlendFactor::srcAlpha;
+        pd.blend[0].dstColour = pd.blend[0].dstAlpha = gfx::BlendFactor::invSrcAlpha;
+        s.grid = device->createPipeline(pd);
+        std::fprintf(stderr, "[rend-vk] scene: debug grid at y %.2f (BF2_REND_VK_SCENE_GRID)\n", s.gridHeight);
+        std::fflush(stderr);
+    }
+    return true;
+}
+
+// Makes the targets at the swapchain's size, replacing targets of another size.
+bool prepareTargets(gfx::Device& device, uint32_t width, uint32_t height)
+{
+    State& s = state();
+    if (s.colour && s.depth && s.width == width && s.height == height)
+        return true;
+    device.destroy(s.colour);
+    device.destroy(s.depth);
+    s.colour = gfx::Texture();
+    s.depth = gfx::Texture();
+
+    gfx::TextureDesc colour;
+    colour.format = kColourFormat;
+    colour.usage = gfx::TextureUsage::colorTarget | gfx::TextureUsage::sampled;
+    colour.width = width;
+    colour.height = height;
+    colour.name = "scene colour";
+    gfx::TextureDesc depth = colour;
+    depth.format = kDepthFormat;
+    depth.usage = gfx::TextureUsage::depthTarget;
+    depth.name = "scene depth";
+    s.colour = device.createTexture(colour);
+    s.depth = device.createTexture(depth);
+    if (!s.colour || !s.depth)
+        return false;  // logged by the graphics layer
+    s.width = width;
+    s.height = height;
+    std::fprintf(stderr, "[rend-vk] scene: targets %ux%u (RGBA16F colour, D32F reverse-Z depth)\n", width, height);
+    std::fflush(stderr);
+    return true;
+}
+
+void drawGrid(gfx::CommandList& cmd)
+{
+    State& s = state();
+    if (!s.gridOn || !s.grid)
+        return;
+    Push push{0, s.frame.buffer, s.frame.offset, s.gridHeight};
+    cmd.setPipeline(s.grid);
+    cmd.pushConstants(&push, sizeof(push));
+    cmd.draw(6);
+}
+
+// Checks once that the scene's projection puts view-space points where the render view's own
+// projection `original` does, with depth reversed: for points ahead of the camera from the near
+// plane to the far plane, x/w and y/w must match and z/w must be 1 minus the original's. Logs the
+// largest differences. (A world-space view-projection in floats adds rounding of its own near the
+// camera, in both flavours alike; that is not what this checks.)
+void checkProjection(const View& v, const float* original)
+{
+    static bool done = false;
+    if (done || v.farPlane <= v.nearPlane)
+        return;
+    done = true;
+    const float distances[] = {v.nearPlane, v.nearPlane * 1.01f, v.nearPlane * 4.0f, 10.0f,
+                               v.farPlane * 0.5f, v.farPlane};
+    double maxXy = 0.0, maxZ = 0.0;
+    for (float d : distances)
+        for (int i = -1; i <= 1; ++i)
+            for (int j = -1; j <= 1; ++j)
+            {
+                const double p[4] = {d * 0.3 * i, d * 0.2 * j, d, 1.0};
+                double a[4] = {}, b[4] = {};
+                for (int c = 0; c < 4; ++c)
+                    for (int k = 0; k < 4; ++k)
+                    {
+                        a[c] += p[k] * original[k * 4 + c];
+                        b[c] += p[k] * v.projection[k * 4 + c];
+                    }
+                maxXy = std::max(maxXy, std::max(std::fabs(a[0] / a[3] - b[0] / b[3]), std::fabs(a[1] / a[3] - b[1] / b[3])));
+                maxZ = std::max(maxZ, std::fabs((1.0 - a[2] / a[3]) - b[2] / b[3]));
+            }
+    const bool ok = maxXy < 1e-5 && maxZ < 1e-5;
+    std::fprintf(stderr,
+                 "[rend-vk] scene: reverse-Z projection %s the render view's: near %.3f far %.1f, largest "
+                 "difference x/y %.2g, depth %.2g\n",
+                 ok ? "matches" : "DOES NOT MATCH", v.nearPlane, v.farPlane, maxXy, maxZ);
+    std::fflush(stderr);
+}
+
+} // namespace
+
+View makeView(const float* worldToView, const float* projection, const float* cameraPosition,
+              float nearPlane, float farPlane, bool orthographic)
+{
+    View v;
+    std::memcpy(v.worldToView, worldToView, sizeof(v.worldToView));
+    std::memcpy(v.projection, projection, sizeof(v.projection));
+    float* p = v.projection;
+    if (orthographic)
+    {
+        // depth' = w - depth in clip space; w is 1 for an orthographic projection.
+        for (int row = 0; row < 4; ++row)
+            p[row * 4 + 2] = p[row * 4 + 3] - p[row * 4 + 2];
+    }
+    else
+    {
+        // D3D9's perspective has depth = F / (F - n) - n F / ((F - n) z); reverse-Z maps the near
+        // plane to 1 and the far plane to 0: depth = -n / (F - n) + n F / ((F - n) z), with w = z.
+        const float range = farPlane - nearPlane;
+        p[2] = p[6] = 0.0f;
+        p[10] = range > 0.0f ? -nearPlane / range : 0.0f;
+        p[14] = range > 0.0f ? nearPlane * farPlane / range : nearPlane;
+        p[11] = 1.0f;
+        p[15] = 0.0f;
+    }
+    multiply(v.worldToView, v.projection, v.viewProjection);
+    std::memcpy(v.position, cameraPosition, sizeof(v.position));
+    v.nearPlane = nearPlane;
+    v.farPlane = farPlane;
+    checkProjection(v, projection);
+    return v;
+}
+
+gfx::CommandList* begin(const View& view)
+{
+    State& s = state();
+    s.open = false;
+    gfx::Device* device = bridge::device();
+    if (!device || !preparePipelines())
+    {
+        static bool logged = false;
+        logOnce(logged, "no graphics device; the scene is not drawn");
+        return nullptr;
+    }
+    bridge::endPass();
+    gfx::CommandList* cmd = device->beginFrame();
+    if (!cmd)
+        return nullptr;
+    uint32_t width = 0, height = 0;
+    device->swapchainExtent(width, height);
+    if (width == 0 || height == 0)
+        return nullptr;  // the window has no area; the frame draws nothing into the swapchain
+    if (!prepareTargets(*device, width, height))
+    {
+        static bool logged = false;
+        logOnce(logged, "the scene targets could not be made; the scene is not drawn");
+        return nullptr;
+    }
+
+    const gfx::TransientAllocation constants = device->transient(sizeof(FrameConstants), 256);
+    if (!constants)
+        return nullptr;  // logged by the graphics layer
+    FrameConstants f;
+    float flipped[16];
+    std::memcpy(flipped, view.viewProjection, sizeof(flipped));
+    for (int row = 0; row < 4; ++row)
+        flipped[row * 4 + 1] = -flipped[row * 4 + 1];  // D3D9 clip space has y up, Vulkan's down
+    columns(flipped, f.viewProjection);
+    columns(view.worldToView, f.worldToView);
+    f.cameraPosition[0] = view.position[0];
+    f.cameraPosition[1] = view.position[1];
+    f.cameraPosition[2] = view.position[2];
+    f.cameraPosition[3] = 1.0f;
+    f.depth[0] = view.nearPlane;
+    f.depth[1] = view.farPlane;
+    f.depth[2] = f.depth[3] = 0.0f;
+    f.target[0] = float(width);
+    f.target[1] = float(height);
+    f.target[2] = 1.0f / float(width);
+    f.target[3] = 1.0f / float(height);
+    std::memcpy(constants.data, &f, sizeof(f));
+    s.frame.buffer = device->descriptor(constants.buffer);
+    s.frame.offset = static_cast<uint32_t>(constants.offset);
+
+    gfx::PassDesc pass;
+    pass.name = "scene";
+    pass.colourCount = 1;
+    pass.colour[0].texture = s.colour;
+    pass.colour[0].load = gfx::LoadOp::clear;
+    pass.colour[0].clear = kClearColour;
+    pass.depth.texture = s.depth;
+    pass.depth.depthLoad = gfx::LoadOp::clear;
+    pass.depth.clearDepth = 0.0f;  // reverse-Z: the far plane
+    if (!cmd->beginPass(pass))
+    {
+        cmd->endPass();  // a refused pass still counts as open; logged by the graphics layer
+        return nullptr;
+    }
+    s.open = true;
+    drawGrid(*cmd);
+    return cmd;
+}
+
+FrameRef frame()
+{
+    return state().frame;
+}
+
+void end()
+{
+    State& s = state();
+    if (!s.open)
+        return;
+    s.open = false;
+    gfx::Device* device = bridge::device();
+    gfx::CommandList* cmd = device ? device->beginFrame() : nullptr;
+    if (!cmd)
+        return;
+    cmd->endPass();
+
+    gfx::PassDesc pass;
+    pass.name = "tonemap";
+    pass.colourCount = 1;
+    pass.colour[0].swapchain = true;
+    pass.colour[0].load = gfx::LoadOp::discard;
+    if (!cmd->beginPass(pass))
+    {
+        cmd->endPass();  // the window has no area, or logged by the graphics layer
+        return;
+    }
+    Push push{device->descriptor(s.colour), 0, 0, 0.0f};
+    cmd->setPipeline(s.tonemap);
+    cmd->pushConstants(&push, sizeof(push));
+    cmd->draw(3);
+    cmd->endPass();
+}
+
+void skip(const char* pass, const char* task)
+{
+    static std::set<const void*> logged;  // by address: the names are string literals
+    if (!logged.insert(pass).second)
+        return;
+    std::fprintf(stderr, "[rend-vk] world: %s is not drawn yet (%s) (logged once)\n", pass, task);
+    std::fflush(stderr);
+}
+
+void prepare()
+{
+    preparePipelines();
+}
+
+} // namespace scene
+} // namespace rendvk
