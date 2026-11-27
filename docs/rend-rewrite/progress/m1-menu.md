@@ -6,7 +6,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
 
 ## Tasks
 
-- [ ] **M1.1 Menu draw census.** Before porting anything, find out which code draws the menu. The
+- [x] **M1.1 Menu draw census.** Done: see the notes below. Before porting anything, find out which code draws the menu. The
   stand-in attributes each `DrawPrimitive`, `DrawPrimitiveUP`, `Clear`, `SetRenderTarget`,
   `StretchRect`, `UpdateSurface` and `GetRenderTargetData` call to its caller (return address
   resolved to a symbol), and logs the effect technique bound at each draw. Runs: intro videos, main
@@ -41,22 +41,31 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   line strips, masks, begin/end display) into their own `Code/BF2/` file, a pure move with the D3D9
   build unchanged. Then write the Vulkan version on the helper: the `Shape`,
   `ShapeTextureWrap`, `ShapeTextureClamp`, `Line` and `TS0`-`TS3` technique paths, the per-texture
-  technique map, colour transforms and masks. Menu shapes and bitmaps draw.
-- [ ] **M1.6 Fonts.** The glyph cache in `FontSystem.cpp` (glyphs copied into cache textures with
-  `UpdateSurface`/`StretchRect`) runs on the bridge's copies; `SwiffFont`'s glyph draw and the hi-DPI
-  font texture draw through the helper. Menu text draws, including edit fields and selection.
-- [ ] **M1.7 Menu quads and render targets.** `QuadDrawer`, `QuadOutputCache` (captured menu
+  technique map, colour transforms and masks. Menu shapes and bitmaps draw. The census reached
+  `Shape`, `ShapeTextureWrap`, `ShapeTextureClamp` and `Line` (masks through the stencil);
+  `TS0`-`TS3` were not reached and stay logged and skipped until something draws with them.
+- [ ] **M1.6 Fonts.** `FontRenderer` (`SwiffFont.cpp`) draws all menu text with
+  `mods/xpack/Shaders/Font` and its techniques `Regular`, `RegularScaled` (above unit scale, so
+  everything at 1280x800) and `SelectionQuad`; this draw half moves to the helper. Menu text
+  draws, including edit fields and selection. Revised by the census: no glyph-cache copy
+  (`UpdateSurface`/`StretchRect` from `FontSystem.cpp`) happened in the walk, so the cache only
+  needs the bridge's uploads; if a copy turns up, it goes through the bridge's GPU copies.
+- ~~**M1.7 Menu quads and render targets.**~~ Dropped by the census: none of these drew in the menu, and map previews are Swiff `ShapeTextureClamp` fills; they move to the HUD (M5). `QuadDrawer`, `QuadOutputCache` (captured menu
   geometry in vertex buffers), `MemeTexture` (menu textures, map previews, canvas editing),
   `FSQuadDrawer` and `OverlayTexture`, as far as the census shows the menu uses them. Render-to-
   texture works and map previews show in the map list.
 - [ ] **M1.8 Intro videos.** `Video.cpp` and `FSMoviePlayer.cpp`: each decoded Bink frame is uploaded
   into a texture (dynamic, through transient staging) and drawn full screen (decision 3).
   Skipping with a key and `--skip-intros` both leave a clean frame. A video that cannot be decoded
-  is skipped with a log line.
-- [ ] **M1.9 Loading screen.** `LoadingScreen.cpp` and the HUD loading screen draw while a map loads,
+  is skipped with a log line. The menu's background movie (`menu.bik`) is not this path: it is a
+  Swiff movie fill whose texture `Video.cpp` locks and fills every frame (dynamic X8R8G8B8), so
+  it draws once M1.3 uploads it and M1.5 draws the fill. The census ran with `--skip-intros`, so
+  the intro path is censused when this task starts.
+- ~~**M1.9 Loading screen.**~~ Dropped by the census: the loading and loaded-map screens drew only Swiff and font paths, and `LoadingScreen.cpp` drew nothing; M1.10's walk checks them. `LoadingScreen.cpp` and the HUD loading screen draw while a map loads,
   so M2 starts with a visible load. The map itself does not draw (M2).
-- [ ] **M1.10 Close.** A scripted walk through the menu (input script: every main menu page,
-  options, the map list, credits, back, quit through the Quit button), validation-clean with
+- [ ] **M1.10 Close.** A scripted walk through the menu (`tools/rendvk/menu-walk.txt`: every main
+  menu page, options, the map list, credits, a single-player start to the loading and loaded-map
+  screens, then quit through the Quit button), validation-clean with
   synchronization validation; screenshots of each page beside the D3D9 flavour's in the notes
   (to show nothing is missing, not for parity); the stand-in's call summary with no menu draw left
   in it; one `Reset` leaves the frame drawing (decision 4); the D3D9 flavour still builds; the
@@ -93,6 +102,67 @@ Owner decisions, 2026-11-27 (1 and 2 also in the README's decisions):
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M1.1 done
+
+Who draws the menu, from a census of the Vulkan build walking the whole menu.
+
+- Census mode in the stand-in (`D3D9Off/Census.{h,cpp}`, `BF2_REND_VK_CENSUS=<file>`): each draw,
+  clear, copy and render-target change is recorded with its call stack (glibc `backtrace`, stored
+  as module offsets), the effect technique and pass in use, and its target. The effect runtime
+  reports passes through `rendvk_census_pass`, a weak symbol called from `Metal/Effect.cpp` under
+  `BF2_REND_VK` (now defined for `bf2_dxvk_effect` in the Vulkan build). `tools/rendvk/census.py`
+  resolves stacks with `addr2line` and groups paths by owner, the first frame outside the state
+  manager's wrappers and the native vtable thunks. The README has the commands.
+- Walk: `tools/rendvk/menu-walk.txt`, `--skip-intros`, 1280x800. Login, main page, the BFHQ and
+  Join Internet "not online" dialogs, Join Local and Create Local, single player and three map
+  selections, community (both tabs), every options tab, credits, then Dalian Plant single player
+  through loading to the loaded-map screen. The same script on the D3D9 flavour captured every
+  page as expected. Script frames run ahead of presents while the map loads (10587 frames
+  against 9220 presents in one run), so the census logs its present count and the tool places
+  the phases by log order.
+
+Per frame, everywhere in the menu (20342 presents; target is the back buffer throughout):
+
+| Owner | Call | Technique | Per frame | Task |
+| --- | --- | --- | ---: | --- |
+| `FontRenderer::flush` (`GeomMisc/FontSystem/SwiffFont.cpp`) | `DrawPrimitive` | `RegularScaled` (Font) | 32.6 | M1.6 |
+| `sr_drawLineStrip` (`Geom/SwiffRender.cpp:1919`) | `DrawPrimitiveUP` | `Line` | 26.4 | M1.5 |
+| `flushStrip` (`Geom/SwiffRender.cpp`) | `DrawPrimitive` | `Shape` | 24.6 | M1.5 |
+| `flushStrip` | `DrawPrimitive` | `ShapeTextureWrap` | 3.1 | M1.5 |
+| `rendererBeginScene` (`RendDX9/RendDX9Draw.cpp`) | `Clear` | - | 1 | M1.2 |
+| `SwiffRender` begin display | `Clear` | - | 1 | M1.5 |
+
+On some pages:
+
+| Owner | Call | Technique | Per frame | Pages | Task |
+| --- | --- | --- | ---: | --- | --- |
+| `flushStrip` | `DrawPrimitive`, depth/stencil bound | `Shape` | 11.1 | login, MP, SP, community, options, credits, loading | M1.5 (masks) |
+| `FontRenderer::flush` | `DrawPrimitive`, depth/stencil bound | `RegularScaled` | 13.0 | same, inside masks | M1.6 |
+| `flushStrip` | `DrawPrimitive` | `ShapeTextureClamp` | 1.0 | MP, SP (map previews), community, options, loading | M1.5 |
+| `flushStrip` | `DrawPrimitive`, depth/stencil bound | `ShapeTextureWrap` | 6.0 | credits | M1.5 |
+
+Once, at startup (all stay skipped; none shows in the menu):
+
+- `rendererRenderProbe` (`RendDX9Init.cpp`), from `rendererProbeMultisample`: `Clear`, one
+  `DrawPrimitiveUP`, `StretchRect` from the back buffer and `GetRenderTargetData`. It reads the
+  pixels back to see whether edges were blended; the stand-in returns zeros, so a requested
+  multisample mode would be disabled. Matters with anti-aliasing (M4).
+- `createShadowResourcesBody` (`Geom/XpLightManager.cpp`): sets and clears the 1024x1024 shadow
+  map (format 111, with a D24S8 depth surface) and restores the back buffer, at creation and
+  again from `handleLostDevice` after the startup `Reset`. Shadows are M4.
+- `TextureManager::reupload` on that reset: two `UpdateSurface` copies (256x128 A8R8G8B8 and
+  128x128 DXT1), covered by M1.3.
+
+Not seen, and the plan changed for them: `QuadDrawer`, `QuadOutputCache`, `MemeTexture`,
+`FSQuadDrawer`, `OverlayTexture` and `LoadingScreen.cpp` drew nothing (M1.7 and M1.9 dropped);
+`FontSystem.cpp` made no glyph-cache copies (M1.6 revised); `TS0`-`TS3` and the font's `Regular`
+and `SelectionQuad` were not reached (no text was selected or typed). The menu background movie is
+a Swiff fill fed by `Video.cpp` (M1.8 note). The census does not see texture locks, so the texture
+formats the menu uses are listed by M1.3 itself.
+
+Not covered: the intro videos (the walk skips them), typing into edit fields, the server browser
+with servers in it, and the in-game menu.
 
 ### 2026-11-27 — M1 plan
 

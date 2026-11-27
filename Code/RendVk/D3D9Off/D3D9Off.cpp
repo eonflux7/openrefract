@@ -1,5 +1,6 @@
 // rend-rewrite: the D3D9-off stand-in; see D3D9Off.h.
 #include "D3D9Off.h"
+#include "Census.h"
 #include "Generated/D3D9OffGenerated.h"
 #include "../Gfx/Device.h"
 
@@ -12,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <vector>
 
 namespace rendvk {
@@ -282,6 +284,8 @@ public:
     HRESULT STDMETHODCALLTYPE ReleaseDC(HDC) override { return D3D_OK; }
 
     const Image& image() const { return *image_; }
+    bool isTextureLevel() const { return container_ != nullptr; }
+    DWORD usage() const { return info_.usage; }
 
 private:
     ResourceInfo info_;
@@ -959,6 +963,8 @@ public:
     {
         static Counter counter("IDirect3DDevice9::Present (Vulkan clear and check triangle)", Kind::note);
         counter.hit();
+        if (census::enabled())
+            census::present();
         return gfx_->present(gfx::Colour{0.10f, 0.14f, 0.22f, 1.0f}) ? D3D_OK : D3DERR_DEVICELOST;
     }
     HRESULT STDMETHODCALLTYPE GetBackBuffer(UINT swapChain, UINT index, D3DBACKBUFFER_TYPE,
@@ -1060,8 +1066,10 @@ public:
     {
         return createSurface(width, height, format, D3DMULTISAMPLE_NONE, 0, pool, out);
     }
-    HRESULT STDMETHODCALLTYPE GetRenderTargetData(IDirect3DSurface9*, IDirect3DSurface9*) override
+    HRESULT STDMETHODCALLTYPE GetRenderTargetData(IDirect3DSurface9* src, IDirect3DSurface9* dst) override
     {
+        if (census::enabled())
+            census::record("GetRenderTargetData", copyText(src, dst).c_str());
         static Counter counter("IDirect3DDevice9::GetRenderTargetData (nothing copied)", Kind::skip);
         counter.hit();
         return D3D_OK;
@@ -1071,6 +1079,8 @@ public:
     {
         if (index >= 4 || (index == 0 && !surface))
             return D3DERR_INVALIDCALL;
+        if (census::enabled())
+            census::record(index == 0 ? "SetRenderTarget" : "SetRenderTarget (MRT)", surfaceText(surface).c_str());
         rebind(renderTargets_[index], surface);
         return D3D_OK;
     }
@@ -1082,6 +1092,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetDepthStencilSurface(IDirect3DSurface9* surface) override
     {
+        if (census::enabled())
+            census::record("SetDepthStencilSurface", surfaceText(surface).c_str());
         rebind(depthStencil_, surface);
         return D3D_OK;
     }
@@ -1437,6 +1449,71 @@ public:
         return handOut(indices_, out, D3D_OK);
     }
 
+    // Census (BF2_REND_VK_CENSUS, Census.h): the draw, clear and copy calls, recorded and then
+    // skipped by the generated bodies.
+    using Base = Gen_IDirect3DDevice9<Device>;
+    HRESULT STDMETHODCALLTYPE Clear(DWORD n, const D3DRECT* rects, DWORD flags, D3DCOLOR colour, float z,
+                                    DWORD stencil) override
+    {
+        if (census::enabled())
+            census::record("Clear", drawTarget().c_str());
+        return Base::Clear(n, rects, flags, colour, z, stencil);
+    }
+    HRESULT STDMETHODCALLTYPE DrawPrimitive(D3DPRIMITIVETYPE type, UINT start, UINT count) override
+    {
+        if (census::enabled())
+            census::record("DrawPrimitive", drawTarget().c_str());
+        return Base::DrawPrimitive(type, start, count);
+    }
+    HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(D3DPRIMITIVETYPE type, INT base, UINT minIndex, UINT vertices,
+                                                   UINT start, UINT count) override
+    {
+        if (census::enabled())
+            census::record("DrawIndexedPrimitive", drawTarget().c_str());
+        return Base::DrawIndexedPrimitive(type, base, minIndex, vertices, start, count);
+    }
+    HRESULT STDMETHODCALLTYPE DrawPrimitiveUP(D3DPRIMITIVETYPE type, UINT count, const void* data,
+                                              UINT stride) override
+    {
+        if (census::enabled())
+            census::record("DrawPrimitiveUP", drawTarget().c_str());
+        return Base::DrawPrimitiveUP(type, count, data, stride);
+    }
+    HRESULT STDMETHODCALLTYPE DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE type, UINT minIndex, UINT vertices,
+                                                     UINT count, const void* indices, D3DFORMAT format,
+                                                     const void* data, UINT stride) override
+    {
+        if (census::enabled())
+            census::record("DrawIndexedPrimitiveUP", drawTarget().c_str());
+        return Base::DrawIndexedPrimitiveUP(type, minIndex, vertices, count, indices, format, data, stride);
+    }
+    HRESULT STDMETHODCALLTYPE StretchRect(IDirect3DSurface9* src, const RECT* srcRect, IDirect3DSurface9* dst,
+                                          const RECT* dstRect, D3DTEXTUREFILTERTYPE filter) override
+    {
+        if (census::enabled())
+            census::record("StretchRect", copyText(src, dst).c_str());
+        return Base::StretchRect(src, srcRect, dst, dstRect, filter);
+    }
+    HRESULT STDMETHODCALLTYPE UpdateSurface(IDirect3DSurface9* src, const RECT* srcRect, IDirect3DSurface9* dst,
+                                            const POINT* dstPoint) override
+    {
+        if (census::enabled())
+            census::record("UpdateSurface", copyText(src, dst).c_str());
+        return Base::UpdateSurface(src, srcRect, dst, dstPoint);
+    }
+    HRESULT STDMETHODCALLTYPE UpdateTexture(IDirect3DBaseTexture9* src, IDirect3DBaseTexture9* dst) override
+    {
+        if (census::enabled())
+            census::record("UpdateTexture", nullptr);
+        return Base::UpdateTexture(src, dst);
+    }
+    HRESULT STDMETHODCALLTYPE ColorFill(IDirect3DSurface9* dst, const RECT* rect, D3DCOLOR colour) override
+    {
+        if (census::enabled())
+            census::record("ColorFill", surfaceText(dst).c_str());
+        return Base::ColorFill(dst, rect, colour);
+    }
+
     HRESULT STDMETHODCALLTYPE CreateQuery(D3DQUERYTYPE type, IDirect3DQuery9** out) override
     {
         if (!out)
@@ -1530,6 +1607,45 @@ private:
     }
 
     void applyPresentParameters(D3DPRESENT_PARAMETERS& params);
+
+    // Census descriptions of a surface ("backbuffer", "rt 512x512 fmt21", "tex 256x256 fmt28"),
+    // of a copy ("src -> dst") and of a draw's target (colour target 0, "+ds" with a depth
+    // surface, "ff" without a vertex shader).
+    std::string surfaceText(IDirect3DSurface9* surface) const
+    {
+        if (!surface)
+            return "none";
+        if (internal(surface))
+            return "backbuffer";
+        const Surface* s = static_cast<const Surface*>(surface);
+        const Image& image = s->image();
+        const char* kind = s->isTextureLevel()                    ? "tex"
+                           : (s->usage() & D3DUSAGE_RENDERTARGET) ? "rt"
+                           : (s->usage() & D3DUSAGE_DEPTHSTENCIL) ? "depth"
+                                                                  : "surface";
+        char text[96];
+        const unsigned f = static_cast<unsigned>(image.format);
+        if (f > 0xFFFF)
+            std::snprintf(text, sizeof(text), "%s %ux%u %c%c%c%c", kind, image.width, image.height,
+                          static_cast<char>(f), static_cast<char>(f >> 8), static_cast<char>(f >> 16),
+                          static_cast<char>(f >> 24));
+        else
+            std::snprintf(text, sizeof(text), "%s %ux%u fmt%u", kind, image.width, image.height, f);
+        return text;
+    }
+    std::string copyText(IDirect3DSurface9* src, IDirect3DSurface9* dst) const
+    {
+        return surfaceText(src) + " -> " + surfaceText(dst);
+    }
+    std::string drawTarget() const
+    {
+        std::string text = surfaceText(renderTargets_[0]);
+        if (depthStencil_ && (renderStates_[D3DRS_ZENABLE] || renderStates_[D3DRS_STENCILENABLE]))
+            text += " +ds";
+        if (!vertexShader_)
+            text += " ff";
+        return text;
+    }
 
     Direct3D* d3d_;
     std::unique_ptr<gfx::Device> gfx_;   // the Vulkan device and swapchain on the window

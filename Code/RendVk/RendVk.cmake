@@ -65,7 +65,8 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     add_library(bf2_rendvk_forward STATIC EXCLUDE_FROM_ALL
         "${BF2_REND_VK_FORWARD}/GeneratedNative/ForwardWrappers.cpp"
         "${BF2_REND_VK_FORWARD}/GeneratedNative/ForwardFunctions.cpp"
-        "${BF2_REND_VK_DIR}/D3D9Off/D3D9Off.cpp")
+        "${BF2_REND_VK_DIR}/D3D9Off/D3D9Off.cpp"
+        "${BF2_REND_VK_DIR}/D3D9Off/Census.cpp")
     target_include_directories(bf2_rendvk_forward PRIVATE
         "${BF2_REND_VK_FORWARD}/Native" "${BF2_REND_VK_FORWARD}/GeneratedNative" "${BF2_DXVK_INCLUDE}")
     target_compile_features(bf2_rendvk_forward PRIVATE cxx_std_14)
@@ -73,7 +74,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
         DEDICATED=0 BF2_IMAGE_RENDDX9=1 BF2_GFX_FORWARD_TU=1 BF2_GFX_DXVK=1)
     target_compile_options(bf2_rendvk_forward PRIVATE
         "-include${CMAKE_CURRENT_SOURCE_DIR}/Code/BF2/Core/BuildConfig.h" -fno-strict-aliasing -Wall -Wextra)
-    target_link_libraries(bf2_rendvk_forward PUBLIC SDL3::SDL3 bf2_rendvk_gfx)
+    target_link_libraries(bf2_rendvk_forward PUBLIC SDL3::SDL3 bf2_rendvk_gfx ${CMAKE_DL_LIBS})
 
     # The shader pack (Gfx/ShaderPack.h): each Shaders/*.slang compiled by the pinned slangc into
     # one SPIR-V module, packed into rendvk/shaders.pak beside the client binary.

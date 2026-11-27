@@ -20,8 +20,8 @@ Tasks: [progress/m0-foundations.md](progress/m0-foundations.md)
 
 Goal: the main menu draws and responds through the new renderer.
 
-Done when: the Swiff menus draw with their fonts and bitmaps, menu render targets and map previews
-work, and the intro videos play or are skipped cleanly.
+Done when: the Swiff menus draw with their fonts, bitmaps and map previews, the loading screen
+shows, and the intro videos play or are skipped cleanly.
 
 Tasks: [progress/m1-menu.md](progress/m1-menu.md)
 

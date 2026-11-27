@@ -106,6 +106,21 @@ destroyed. The device is destroyed only when the game quits through the menu's Q
 window's close button, and the launcher's `--seconds` limit, end the process before the
 renderer shuts down.
 
+### Draw census
+
+`BF2_REND_VK_CENSUS=<file>` makes the stand-in record every draw, clear, copy and render-target
+change with its call stack, the effect technique in use and the target it lands on
+(`D3D9Off/Census.h`). The file is written at exit and every 1000 frames, and the present count
+goes to the log every 25 frames. `tools/rendvk/census.py <file> --log <client.log> --group`
+prints one row per caller. `tools/rendvk/menu-walk.txt` walks the menu up to a loaded map:
+
+```sh
+BF2_REND_VK_CENSUS=$PWD/census.txt BF2_INPUT_SCRIPT=$PWD/tools/rendvk/menu-walk.txt \
+    python3 tools/linux/client.py out/build/rend-vk/bin_linux/bf2_client --skip-intros \
+    --content ~/games/openbf2/bf2 --state <copy of the profile state> --output-root <runs> \
+    --purpose census --seconds 200
+```
+
 ### Where the code lives
 
 - `Code/RendVk/` holds all new renderer code. It sits outside `Code/BF2/` on purpose: every
