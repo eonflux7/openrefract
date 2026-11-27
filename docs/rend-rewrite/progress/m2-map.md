@@ -65,7 +65,10 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   shadow, point light. Revised by the plan check: `StaticMeshTemplate::initTechniques` builds a
   `RaShaderSTM.mfx` permutation per material at load, which compiles its effect. In the Vulkan
   build the template keeps its feature bits and builds no `RaShader`, so no static-mesh effect is
-  loaded or compiled.
+  loaded or compiled. Revised by the GPU-scene decision (README): the draw record is keyed by
+  geometry (`mesh::Geometry`), material and transform source, for every queued mesh type, not by
+  one retail entry per material per frame, so a GPU culling pass can fill the queue later. The
+  CPU cost of the static per-frame walk filling it is measured (M2.11 reads it).
 - [ ] **M2.8 Lighting inputs.** Base colour times baked lightmap, one directional sun and a
   hemisphere ambient from `LightManager`'s colours, alpha test (decision 4). One Slang shader for
   static meshes. The light colours the world function writes into the Ra constant table
@@ -121,6 +124,17 @@ new layer and does not work around retail structures where the boundary allows i
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — Decision: the per-frame CPU walk and a GPU scene
+
+Asked after M2.6 whether keeping the retail CPU halves limits the from-scratch renderer. Loading,
+the GPU data layout, shaders, lighting, the frame's passes and the queue are ours. The limit is the
+per-frame walk (`drawVanilla` and its counterparts: CPU culling, LOD and light gathering per
+instance, one entry per material), which rules out GPU culling and indirect draws while it stays.
+Recorded as a README decision: a persistent GPU scene is the way out, replacing the per-frame draw
+halves and keeping the load halves; M2.7's draw record is shaped so that it can be filled that way
+later; the timing is decided when M4 starts, or earlier if M2.11's frame times demand it. M2.7
+revised accordingly.
 
 ### 2026-11-27 — M2.6 done
 

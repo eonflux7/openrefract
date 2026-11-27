@@ -47,7 +47,9 @@ water all draw, on several maps.
 Goal: the look we want.
 
 Done when: HDR with tonemapping, cascaded shadows, ambient occlusion, anti-aliasing, fog and glow
-are in, and the visual direction is settled. The exact list is decided when M4 starts.
+are in, and the visual direction is settled. The exact list is decided when M4 starts. It also
+decides whether a persistent GPU scene (GPU culling and indirect draws) replaces the retail
+per-frame draw walks, unless M2.11's frame times force it earlier (README, decisions).
 
 ## M5: Playable (planned)
 

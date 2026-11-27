@@ -346,3 +346,16 @@ Newest last. A decision that replaces an earlier one says so.
   question of the M1 texture-bridge decision (owner decision, M2).
 - 2026-11-27: The 3D scene draws into a linear RGBA16F target with D32F reverse-Z depth and is
   tonemapped into the UNORM swapchain; the UI draws over it in gamma space (owner decision, M2).
+- 2026-11-27: The retail CPU halves stay, and their per-frame half is the known limit of this
+  approach. Loading is ours: since M2.6 the load halves fill pooled geometry in a record shared by
+  all mesh types, and the GPU data layout can change there without touching retail code. Shaders,
+  lighting, the frame's passes and the queue are ours too. What stays retail is the per-frame
+  walk: `drawVanilla` and its bundled and skinned counterparts cull, pick a level of detail and
+  gather lights for each instance on the CPU and emit one entry per material, so draws are fed
+  object by object and GPU culling and indirect draws are out (M2 decision 1). The way out is a
+  persistent GPU scene: instances registered once with their geometry and transform, culled and
+  drawn from the GPU, replacing the per-frame draw halves while the load halves stay. Until then
+  the queue's draw record is keyed by geometry, material and transform source, not by one retail
+  entry per material per frame, so a GPU culling pass can fill it later. When the GPU scene comes
+  is decided when M4 starts, or earlier if M2.11's frame times show the per-frame CPU walk in the
+  16.7 ms budget (owner decision, M2).
