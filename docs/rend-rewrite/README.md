@@ -27,18 +27,29 @@ settings and console rows; geometry code reads its fields. Only its device side 
 
 **Kept, draw half rewritten.** Each geometry renderer in `Geom/` and `GeomMisc/` keeps its CPU
 half (loading, culling, LOD, light gathering, animation, particle simulation) and gets its draw
-half rewritten. There is no single seam below them: the queued renderers (static, bundled and
+half rewritten. This was the approach of M1 and M2; from M3 on it is replaced by the target below. There is no single seam below them: the queued renderers (static, bundled and
 skinned meshes, terrain, overgrowth) fill render queue entries that carry effect and D3D
 pointers, and the rest (particles, decals, sky, roads, nametags, menu and font drawing, debug
 drawers) issue their own draws. The queued ones move to a new queue and material system, the
 immediate ones to a shared dynamic-geometry helper.
 
+**Target, from M3 (decisions).** Three layers. The *retail import layer* is the geometry
+renderers' load halves: it reads BF2's file formats and technique keys and produces native data,
+and it is the only code that knows retail's meanings. The *native material system* holds
+persistent PBR material instances (metal/roughness, linear) that new content can also use
+directly. The *GPU scene* holds instances registered once, culled, LOD-selected and drawn from the
+GPU; it replaces the per-frame draw halves (culling, LOD, light gathering and draw emission per
+object). The terrain gets its own GPU-driven heightfield renderer (M4), overgrowth and undergrowth
+are generated on the GPU and particles simulated in compute (M5), and point lights are clustered on
+the GPU (M6). Game state, physics, animation and the engine-facing interfaces above are not
+touched; the engine's bone matrices are uploaded and skinned on the GPU.
+
 **Replaced.** The draw layer in `RendDX9/`: `DiceEffect`, `Effect`, `FXParameter`,
 `ShaderManager`, `Ra/` (shaders and permutations), `StateManager`, `RenderQueues`,
-`PostProductionFrameWork`, `BufferManager`, `TextureManager`, and the D3DX dependency. Until M5
+`PostProductionFrameWork`, `BufferManager`, `TextureManager`, and the D3DX dependency. Until M7
 these are still built and partly run in the Vulkan flavour (the 2D halves read their parameters
-back from the retail effects; unported renderers fill the Ra queues); the last task of M5 removes
-them from the build (PLAN.md).
+back from the retail effects; unported renderers fill the Ra queues); the last task of M7 removes
+them, the D3D9 stand-in and the texture bridge from the build (PLAN.md).
 
 **Not touched.** The editor uses D3D9 directly and stays on `RendDX9`.
 
@@ -61,8 +72,9 @@ them from the build (PLAN.md).
 - Written from scratch. The retail `.fx` effects are not loaded; mods that ship their own effects
   will not render through this renderer.
 - Content inputs stay: diffuse, normal, specular and glow maps, baked lightmaps, terrain
-  hemi-maps, alpha-tested foliage. The technique names that mesh files carry are mapped to feature
-  sets in the new material system.
+  hemi-maps, alpha-tested foliage. From M3 the retail import layer translates them, with the
+  technique keys mesh files carry, into native PBR material instances; no material record carries
+  retail technique bits (decisions).
 
 ## Rules
 
@@ -195,7 +207,7 @@ each stream holds the bytes the D3D9 body writes. The streams (base, extra textu
 tangents) lie one after another in one pool range and the 16-bit indices in another; the
 template's `m_gpuGeometry` (`Mesh/Mesh.h`) holds them with each stream's offset, stride and
 elements (usage, set and `VertexElement` type), and they go back to the pool when the template is
-destroyed. The record is the same for every mesh type, so bundled and skinned meshes fill it in M3. The template has no
+destroyed. The record is the same for every mesh type, so bundled and skinned meshes fill it in M3 (M3.9, M3.10). The template has no
 D3D9 buffers: `m_vertexStream`, `m_uvStreams`, `m_tangentStream` and `m_indexBuffer` stay null, so
 the D3D9 draw paths that test them (`drawShadowMap`, the expansion pack's draw) return early; the
 Vulkan `drawVanilla` tests `m_gpuGeometry` instead (Queue and materials below). Each load logs a `StaticMesh:` line in the renderer log
@@ -220,8 +232,8 @@ half draws the opaque bucket where retail flushes its world queues and the trans
 vertices pulled through the bindless table, the layers composited in gamma space as authored, lit,
 and converted to linear. Static-mesh templates keep their technique bits
 but build no `RaShader`, so no static-mesh effect is loaded (`StaticMeshTemplate.cpp`; bundled and
-skinned meshes, which share the mask builder, keep theirs until M3). Water and road materials (M3),
-the point-light pass (M4) and the expansion pack's static-mesh draw are logged once and not drawn.
+skinned meshes, which share the mask builder, keep theirs until M3). Water and road materials (M5),
+the point-light pass (M6) and the expansion pack's static-mesh draw are logged once and not drawn.
 The timing file's `cpu:` items time the walk: `object drawer` (the whole `ObjectDrawer` call) and
 `static mesh walk` (the static meshes' draw calls in it).
 
@@ -236,7 +248,7 @@ texture-coordinate set the template's lightmap stream holds (`m_extraUvCount`), 
 light scale (`m_float25C`). The shader computes the light per vertex in world space and applies it
 per pixel as retail does: twice the light times the material colour, in gamma space, then
 converted to linear. Normal, specular and glow maps, shadows, fog and dynamic point lights are not
-drawn (M4). The world half writes nothing into the Ra constant table.
+drawn (M6). The world half writes nothing into the Ra constant table.
 
 ### Terrain
 
@@ -250,7 +262,7 @@ normals hold the bytes the D3D9 bodies write, in pool ranges that the owners' `m
 (`Terrain/Terrain.h`) hold and their destructors give back. The D3D9 buffers and the patch vertex
 declaration stay null. The detail layers' index buffers, which only retail's per-layer colour
 passes draw, are skipped in the file; the shadow ranges' dynamic index buffer (`Terrain::load`'s
-tail) is not made (M4). Each load logs a `terrain:` line with the patch and ring bytes and the pool.
+tail) is not made (M6). Each load logs a `terrain:` line with the patch and ring bytes and the pool.
 
 Draw: the Vulkan `Terrain::update`, `renderWorldPassBegin` and `renderWorldPassEnd`
 (`Terrain/TerrainWorldPass.inc`) keep the culler's step and the CPU half of `applyFrameConstants`
@@ -264,8 +276,8 @@ terrain's own sun and GI colours (`Terrain::getSunColorRaw`, `getGIColorRaw`, in
 constants), the colour map, the low-detail texture on three planes, and at LOD 0 the detail layers
 weighted by the detail maps and faded with the geomorph, in gamma space and converted to linear.
 The surrounding patches draw at `renderWorldPassEnd`, after the world queues, as retail draws them.
-Not drawn: the water and its constants, and the underwater tint and layer (M3); point lights,
-dynamic shadows, fog and the environment-mapped layers' reflection (M4). The timing file's
+Not drawn: the water and its constants, and the underwater tint and layer (M5); point lights,
+dynamic shadows, fog and the environment-mapped layers' reflection (M6). The timing file's
 `cpu:terrain walk` item times the draw lists' fill.
 
 ### Sky
@@ -280,7 +292,7 @@ retail places it (its rotation, scale and position, then the camera's rotation o
 with the scene's projection. Depth is the one deliberate change: retail projects the dome with a
 far plane of 2500 and tests it against the world's depth; here it sits on the far plane (depth 0 in
 reverse-Z), tested and not written, so it fills exactly the pixels the world left empty. The sun
-flare (`drawFlare` passes 1 and 2, with its occlusion query) is M4.
+flare (`drawFlare` passes 1 and 2, with its occlusion query) is M6.
 
 ### Texture bridge
 
@@ -489,3 +501,41 @@ Newest last. A decision that replaces an earlier one says so.
   they stay in the build, and ports add no new dependency on them. Whether the D3D9 stand-in goes
   too is decided in that task. Settles the open question of the M2 plan check (owner decision,
   M2).
+- 2026-11-27: The renderer gets its own material system: PBR metal/roughness, shaded in linear space,
+  with persistent material instances in a GPU buffer. Retail content is translated into it by an
+  import layer when it loads, and only that layer knows retail's technique bits; new content can use
+  the material system directly. Retail's look is not matched; the translation is tuned by eye. M2's
+  retail-shaped material record (`queue::Material`'s feature bits, `queue::Lighting`, the gamma-space
+  retail formulas in `mesh.slang` and `terrain.slang`) is replaced in M3 (owner decision, M3).
+- 2026-11-27: A persistent GPU scene comes in M3: instances registered once, culled, LOD-selected and
+  drawn from the GPU with indirect draws. The geometry renderers' per-frame draw halves are replaced,
+  not ported; their load halves stay as the import layer. Replaces the decision that the retail CPU
+  halves stay with their per-frame walk, and narrows the first decision: only the load halves of
+  `Geom/` are kept. Game state, physics, animation and the engine-facing interfaces are not touched;
+  the engine's bone matrices are uploaded and the meshes skinned on the GPU (owner decision, M3).
+- 2026-11-27: The terrain gets its native material in M3, on the retail patch geometry, and its own
+  GPU-driven heightfield renderer, drawn from the level's raw heightmaps, in a milestone of its own
+  (M4). Chosen over replacing both in M3, which already carries the material system and the scene;
+  the material is written against position, normal and texture coordinates only, so the geometry can
+  change under it (owner decision, M3).
+- 2026-11-27: The end state has no retail draw code and no per-object CPU draw logic: the 2D halves
+  draw through the graphics layer directly, and the D3D9 stand-in and the texture bridge leave the
+  Vulkan build with the D3D9 draw layer (M7); overgrowth and undergrowth are generated and particles
+  simulated on the GPU (M5); point lights are clustered on the GPU (M6). Settles the open question of
+  the decision on removing the D3D9 layer (owner decision, M3).
+- 2026-11-27: Milestones renumbered: M3 native base, M4 terrain, M5 world complete, M6 new look,
+  M7 playable. PLAN.md maps the old numbers that code and closed milestone files still use.
+- 2026-11-27: Retail's baked lightmaps are kept as imported inputs until M6, which decides what
+  replaces them: retail's lightmaps kept, our own bake tool, or runtime global illumination. Until
+  then the lightmap reaches the shaders only as optional per-instance occlusion, shadow and indirect
+  inputs that the import layer fills, so the choice does not change the material system (owner
+  decision, M3).
+- 2026-11-28: Readers of visibility outside drawing (M3.1) get it from the GPU: the culling pass
+  writes a visibility bit per instance and the CPU reads last frame's bits without waiting. A CPU
+  bounds test is kept only for a reader that needs the answer in the same frame (owner decision, M3).
+- 2026-11-28: Draw distance (M6) splits the world by whether it moves. The render view's far plane,
+  which the engine reads for its client update radius (`ObjectManager::updateObjects`), stays as
+  retail sets it, so game behaviour and its CPU cost do not change. Static content draws further,
+  with far representations where needed; moving objects draw to the full-update radius and fade
+  there. Raising that radius (`objectManager-cullHandleUpdateOnClientFactor`) is a separate,
+  measured choice. The fog is decided in M6 (owner decision, M3).

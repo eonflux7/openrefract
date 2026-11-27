@@ -35,35 +35,79 @@ draw placeholders.
 
 Tasks: [progress/m2-map.md](progress/m2-map.md)
 
-## M3: World complete (planned)
+## M3: Native base (planned)
 
-Goal: everything visible in a map draws.
+Goal: the renderer's own material system and GPU scene, with retail content imported into them.
 
-Done when: bundled and skinned meshes, overgrowth and undergrowth, roads, decals, particles and
-water all draw, on several maps.
+Done when: static, bundled and skinned meshes draw from a persistent GPU scene, culled and
+LOD-selected on the GPU and drawn with indirect draws, with PBR materials (metal/roughness, linear)
+that a retail import layer builds when the content loads. Skinned meshes are skinned on the GPU from
+the bone matrices the engine computes. The terrain draws with its own native material, still on the
+retail patch geometry. No per-frame CPU draw walk remains for meshes, and no material record
+carries retail technique bits or retail lighting formulas. Several maps draw, validation-clean, and
+a map reload works.
 
-## M4: New look (planned)
+Tasks: [progress/m3-native-base.md](progress/m3-native-base.md)
+
+## M4: Terrain (planned)
+
+Goal: our own GPU-driven heightfield renderer.
+
+Done when: the terrain is drawn from the level's raw heightmaps (`HeightmapPrimary.raw` and the
+`HeightmapSecondary_*.raw` ring), with its level of detail chosen and its tiles culled on the GPU
+(the scheme, CDLOD, clipmaps or another, is chosen when M4 starts). Near the camera it is drawn at
+the heightmap's full resolution, so roads, decals and the physics ground agree with it. The M3
+terrain material is used unchanged. Retail's patch geometry, its LOD tables and its CPU culler are
+out of the Vulkan build.
+
+## M5: World complete (planned)
+
+Goal: everything else visible in a map draws.
+
+Done when: overgrowth and undergrowth (instances generated on the GPU, not by retail's per-cell CPU
+placement), roads, decals, particles (simulated in compute, not on the CPU), water, and weather and
+rain all draw through the native materials and the GPU scene, on several maps.
+
+## M6: New look (planned)
 
 Goal: the look we want.
 
-Done when: HDR with tonemapping, cascaded shadows, ambient occlusion, anti-aliasing, fog and glow
-are in, and the visual direction is settled. The exact list is decided when M4 starts. It also
-decides whether a persistent GPU scene (GPU culling and indirect draws) replaces the retail
-per-frame draw walks (README, decisions); M2.11's frame times did not force it earlier.
+Done when: clustered lighting for point lights (replacing retail's per-object light gathering),
+cascaded shadows, ambient occlusion, anti-aliasing, fog, glow and the sun flare, and tonemapping are
+in, and the visual direction is settled. The exact list is decided when M6 starts. M6 also
+decides what replaces the retail baked lighting, if anything: keeping retail's lightmaps (with
+their sun shadow giving way to the cascaded shadows), our own bake tool, or runtime global
+illumination. It also sets the draw distance together with the fog; the fog itself is decided
+then. The engine reads the render view's far plane: the client updates objects fully only within
+far plane / fov * 0.5, clamped to 200..2000 m (`ObjectManager::updateObjects`), and less often
+beyond. The planned approach (README, decisions): the far plane the engine reads stays as retail
+sets it; static content (terrain, static meshes, vegetation) draws further, with far
+representations (impostors or merged meshes) where retail's lowest levels of detail are too heavy
+at range; moving objects draw out to the full-update radius and fade there instead of stepping.
+Checked with moving objects, after finding out whether the server sends clients the state of far
+objects at all.
 
-## M5: Playable (planned)
+## M7: Playable (planned)
 
-Goal: a full session works without problems.
+Goal: a full session works without problems, and no Direct3D 9 is left in the Vulkan build.
 
 Done when: HUD, nametags and video options work; a map reload and a reconnect work; a stability
-run passes; and the D3D9 draw layer is out of the Vulkan build. The run's length and configuration
-are set when M5 starts.
+run passes; the 2D halves (menu, fonts, movies, HUD, nametags) draw through the graphics layer
+directly; and the D3D9 draw layer, the D3D9 stand-in (`D3D9Off`) and the texture bridge are out of
+the Vulkan build. The run's length and configuration are set when M7 starts.
 
-The removal is a task of its own, last in M5, once nothing draws through the D3D9 layer: the 2D
-halves (menu, fonts, movies, HUD, nametags) set their own shader parameters instead of reading them
-back from the retail effects, and `BF2_REND_VK_REPLACED` (`RendVk.cmake`) lists `DiceEffect`,
-`Effect`, `FXParameter`, `ShaderManager`, `Ra/`, `StateManager`, `RenderQueues`,
-`PostProductionFrameWork`, `BufferManager` and `TextureManager`'s draw-layer parts, with D3DX
-gone, until the Vulkan build links without them. Ports in M3 and M4 add no new dependency on these
-files. Whether the D3D9 stand-in (`D3D9Off`) can then go too is decided in that task (README,
-decisions).
+The removal is the last task of M7, once nothing draws through the D3D9 layer: the 2D halves set
+their own shader parameters instead of reading them back from the retail effects, code-made
+textures (Swiff, fonts, video, `create2DOrVolumeTexture`, `createCubeTexture`) are made as
+`gfx::Texture`s, the `Renderer` object's device side calls no D3D9, and `BF2_REND_VK_REPLACED`
+(`RendVk.cmake`) lists `DiceEffect`, `Effect`, `FXParameter`, `ShaderManager`, `Ra/`,
+`StateManager`, `RenderQueues`, `PostProductionFrameWork`, `BufferManager` and `TextureManager`'s
+draw-layer parts, with D3DX gone, until the Vulkan build links without them and without the
+stand-in. Ports in M3 to M6 add no new dependency on these files.
+
+## Milestone numbers before 2026-11-27
+
+The plan was renumbered when M3 started (README, decisions). Older references in code, log lines
+and the closed milestone files use the old numbers: old M3 (world complete) is split between M3
+(bundled and skinned meshes) and M5 (everything else), old M4 (new look) is M6, and old M5
+(playable) is M7. Log lines and comments are retagged when the code they sit in is next changed.
