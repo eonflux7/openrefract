@@ -630,6 +630,9 @@ void staticMeshReleaseShadersAndStreams(StaticMeshTemplate* self)
             ::dice::hfe::dx9rend::vertexBufferRelease(self->m_uvStreams[i]);
     if (self->m_tangentStream)
         ::dice::hfe::dx9rend::vertexBufferRelease(self->m_tangentStream);
+#if defined(BF2_REND_VK)
+    ::rendvk::mesh::release(self->m_gpuGeometry);   // rend-rewrite M2.6: the pool ranges
+#endif
 }
 
 } // anonymous namespace
@@ -1053,7 +1056,9 @@ void StaticMeshTemplate::releaseDeviceResources()
         resourcePreload(m_tangentStream);
 
     // No null test, exactly as shipped - see resourcePreload's note.
+#if !defined(BF2_REND_VK)   // rend-rewrite M2.6: no D3D9 index buffer; pool geometry stays resident
     resourcePreload(m_indexBuffer);
+#endif
 
     if (!m_materials.empty())
     {

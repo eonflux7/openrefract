@@ -2565,9 +2565,13 @@ bool Renderer::renderFrame(double time, float deltaTime)
             // not null-test the SkyDome global; this function guards it like its other sky calls.
             if (sw(1714) && sw(1715) && geom::g_SkyDome)
             {
+#if defined(BF2_REND_VK)   // rend-rewrite M2.6: the flare mesh has no D3D9 buffers; the flare is M4
+                ::rendvk::scene::skip("SkyDome pass 2 (sun flare)", "M4");
+#else
                 typedef void (__thiscall* SkyFn)(void*, int);
                 reinterpret_cast<SkyFn>((*reinterpret_cast<void***>(geom::g_SkyDome))[42])(
                     geom::g_SkyDome, 2);
+#endif
             }
 
             if (sw(1713) && m_hudManager)

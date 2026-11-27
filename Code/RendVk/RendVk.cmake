@@ -17,7 +17,8 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/RendVk.cpp"
         "${BF2_REND_VK_DIR}/Draw2D/Draw2D.cpp"
         "${BF2_REND_VK_DIR}/Scene/Scene.cpp"
-        "${BF2_REND_VK_DIR}/Texture/Texture.cpp")
+        "${BF2_REND_VK_DIR}/Texture/Texture.cpp"
+        "${BF2_REND_VK_DIR}/Mesh/Mesh.cpp")
 
     foreach(rel IN LISTS BF2_REND_VK_REPLACED)
         list(FIND BF2_RENDDX9_STATIC_SOURCES "${BF2_ROOT}/${rel}" found)

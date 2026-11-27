@@ -172,6 +172,23 @@ pool, which D3D9 makes CPU textures for copying from (the nametag text). A file 
 file, or whose format has no GPU format, is logged (`[rend-vk] texture ... not loaded`) and left
 without an image.
 
+### Mesh geometry
+
+Since M2.6 a static mesh template's geometry goes straight into the geometry pool when the
+template loads: the Vulkan `buildVertexBuffers` and `buildIndexBuffer`
+(`Code/RendVk/Mesh/StaticMeshBuffers.inc`) are the D3D9 bodies with only their buffers replaced, so
+the template's CPU fields (compression scales, vegetation normals and copies) come out the same and
+each stream holds the bytes the D3D9 body writes. The streams (base, extra texture coordinates,
+tangents) lie one after another in one pool range and the 16-bit indices in another; the
+template's `m_gpuGeometry` (`Mesh/Mesh.h`) holds them with each stream's offset, stride and
+elements (usage, set and `VertexElement` type), and they go back to the pool when the template is
+destroyed. The record is the same for every mesh type, so bundled and skinned meshes fill it in M3. The template has no
+D3D9 buffers: `m_vertexStream`, `m_uvStreams`, `m_tangentStream` and `m_indexBuffer` stay null, so
+the D3D9 draw paths that test them (`StaticMesh::drawVanilla`, `drawShadowMap`) return early until
+M2.7 gives static meshes their own queue. Each load logs a `StaticMesh:` line in the renderer log
+with the running totals and the pool's state. Bundled and skinned meshes keep their D3D9 vertex
+and index buffers (`MeshTemplate::buildIndexBuffer` is unchanged) until M3 ports them.
+
 ### Texture bridge
 
 Every texture the stand-in creates in the default or managed pool gets a GPU copy
@@ -204,7 +221,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   first was `Geom/SwiffRenderDraw.inc` (M1.5), then `GeomMisc/FontSystem/FontRendererDraw.inc`
   (M1.6) and `GeomMisc/MenuRend/FSMoviePlayerDraw.inc` (M1.8). The world half of
   `Renderer::renderFrame` moved the same way, into `RendDX9/BF2RenderWorld.inc`, included inside
-  the function's body (M2.3). Check the move by compiling the unit before and after and comparing
+  the function's body (M2.3). Load halves move the same way: `RendDX9/TextureManagerLoad.inc`
+  (M2.5), `Geom/StaticMeshBuffers.inc` (M2.6). Check the move by compiling the unit before and after and comparing
   the objects (when functions change order, their instructions, symbols and `.rodata`).
 - A draw half keeps everything but the draw call: the effect's `Begin` and passes, the state it
   sets through the state manager, its statistics. Before each draw it calls
@@ -232,6 +250,10 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   `TextureManagerLoad.inc` (the Vulkan file load, included by `RendDX9/TextureManager.cpp`),
   `Texture.{h,cpp}` (the DDS reader, `texture::of`, the GPU arm of `textureLock`, `EngineTexture`'s
   GPU texture), and `Formats.h`, the D3D9-to-GPU format table the stand-in shares.
+- `Code/RendVk/Mesh/` is mesh geometry in the pool (M2.6, Mesh geometry above):
+  `StaticMeshBuffers.inc` (the Vulkan `StaticMeshTemplate::buildVertexBuffers` and
+  `buildIndexBuffer`, included by `Geom/StaticMeshMaterial.cpp`) and `Mesh.{h,cpp}` (the template's
+  `Geometry`, uploading into and releasing from the pool, the load totals).
 - `Code/RendVk/Draw2D/` is the 2D draw helper (menu, HUD, fonts): one vertex format, one shader
   (`Shaders/ui.slang`), D3D9 clip space and pixel centres, the D3D9 blend, stencil, cull and
   alpha-test states. Its pipelines for the menu are made when the device is created.
@@ -269,7 +291,11 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   include, `Scene.h`) and `RendDX9/RenderQueues.cpp` (`renderQueuesDiscard`) have them since M2.3;
   `RendDX9/Texture.h` (`gpuTexture`), `Texture.cpp` (release and lock) and `TextureManager.cpp`
   (the load's include, with the D3D9 load kept as `loadTextureFromFileD3D9`) since M2.5. The
-  sweep's residency test is `textureResident` (`Texture.h`) in both flavours.
+  sweep's residency test is `textureResident` (`Texture.h`) in both flavours. Since M2.6:
+  `Geom/StaticMeshMaterial.cpp` (the buffers' include), `Geom/StaticMeshTemplate.h`
+  (`m_gpuGeometry`), `Geom/StaticMeshTemplate.cpp` (releasing it, and no preload of the D3D9 index
+  buffer the template no longer has) and `RendDX9/BF2Render.cpp` (sky pass 2, the sun flare, is
+  skipped: its mesh has no D3D9 buffers).
 
 ## How this is tracked
 

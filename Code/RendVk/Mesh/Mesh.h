@@ -1,0 +1,113 @@
+// rend-rewrite M2.6: mesh geometry in the device's geometry pool.
+//
+// A mesh template's vertex and index data go into pool ranges when the template loads and stay
+// there until the template is destroyed; the template then has no D3D9 buffers. Static meshes since
+// M2.6 (the Vulkan StaticMeshTemplate::buildVertexBuffers and buildIndexBuffer,
+// Mesh/StaticMeshBuffers.inc); bundled and skinned meshes keep D3D9 buffers until M3. The streams
+// hold the bytes the D3D9 bodies write into their buffers, so a stream is decoded as D3D9 reads
+// that buffer; shaders read them through the bindless table (Shaders/bindless.slang, loadElement).
+// No D3D type appears in this header. Design: docs/rend-rewrite/ (M2.6).
+#ifndef RENDVK_MESH_MESH_H
+#define RENDVK_MESH_MESH_H
+
+#include "../Gfx/Resources.h"
+
+#include <cstdint>
+
+namespace rendvk {
+namespace mesh {
+
+// What a vertex element holds.
+enum class Usage : uint8_t
+{
+    position,
+    normal,
+    texcoord,
+    tangent,
+    blendWeight,
+    blendIndices,
+};
+
+// One element of a stream's vertex: what it holds (`usage`, `index` telling sets of the same
+// usage apart), how it is stored (`type`, decoded by loadElement in Shaders/bindless.slang) and
+// where it starts in the vertex.
+struct Element
+{
+    Usage usage = Usage::position;
+    uint8_t index = 0;
+    gfx::VertexElement type = gfx::VertexElement::unused;
+    uint8_t offset = 0;
+};
+
+// One vertex stream of a vertex range: its first vertex starts `offset` bytes after the range's
+// start, vertices are `stride` bytes apart, and each holds `elementCount` elements. A stride of 0
+// means the stream does not exist.
+struct Stream
+{
+    static const int kMaxElements = 4;
+    uint32_t offset = 0;
+    uint32_t stride = 0;
+    Element elements[kMaxElements];
+    uint8_t elementCount = 0;
+
+    // Appends an element; returns false when the stream already holds kMaxElements.
+    bool add(Usage usage, uint8_t index, gfx::VertexElement type, uint8_t offset);
+};
+
+// A mesh template's geometry, for every mesh type: its vertex streams one after another in
+// `vertices`, and its 16-bit indices in `indices`. Materials address them with the template's own
+// vertex and index starts, as D3D9 draws do. Each type fills the stream slots in its own order;
+// what a stream holds is told by its elements, and the bytes are the ones the type's D3D9 body
+// writes into the matching D3D9 buffer.
+//
+// Static meshes (Mesh/StaticMeshBuffers.inc), slot by slot as the template's D3D9 buffers:
+// - 0, m_vertexStream: position, normal and the first texture coordinates. Compressed
+//   (StaticMeshTemplate::getCompressVertexData, 16 bytes): position short4 at 0, x, y, z to be
+//   multiplied by the template's decompress scale, w the vertex's bend weight (1 for roads); normal
+//   dec3n or colour at 8, as the device's caps chose (packNormal); texture coordinates short2 at
+//   12, times the template's uv scale. Uncompressed (32 bytes): float3, float3, float2.
+// - 1 to 5, m_uvStreams[0..4]: the extra texture coordinate sets D3D9 creates (texcoord 1 to 5),
+//   short2 (compressed) or float2.
+// - 6, m_tangentStream: one or two tangents, dec3n or colour (compressed) or float3.
+struct Geometry
+{
+    static const int kMaxStreams = 8;
+    gfx::PoolRange vertices;
+    gfx::PoolRange indices;
+    Stream streams[kMaxStreams];
+    uint32_t vertexCount = 0;
+    uint32_t indexCount = 0;
+};
+
+// The static mesh's stream slots (Geometry).
+enum StaticSlot
+{
+    staticBase = 0,
+    staticUv0 = 1,   // to staticUv0 + 4
+    staticTangent = 6,
+};
+
+// Lays out `stream`'s `count` vertices of `stride` bytes at the end of a range being planned that
+// is `size` bytes long so far, 16-byte aligned, and grows `size` past it. Its elements are kept.
+void place(Stream& stream, uint64_t& size, uint32_t count, uint32_t stride);
+
+// Allocates a pool range of `size` bytes and uploads `data` into it. Returns the null range, after
+// logging why with `name`, when there is no device or the pool refuses.
+gfx::PoolRange upload(const void* data, uint64_t size, const char* name);
+
+// Logs to stderr that a template's geometry was not loaded, and why.
+void logNotLoaded(const char* name, const char* why);
+
+// Gives the geometry's ranges back to the pool (once the GPU is done with them) and clears it.
+// Without a device (destroyed at quit before the template) there is nothing left to give back.
+void release(Geometry& geometry);
+
+// Counts one template's uploaded bytes, and gives the running totals (since start-up, freed ranges
+// included) and the pool's state as a line for the load log.
+void countLoad(uint64_t vertexBytes, uint64_t indexBytes);
+const char* totalsLine();
+
+} // namespace mesh
+} // namespace rendvk
+
+#endif // RENDVK_MESH_MESH_H

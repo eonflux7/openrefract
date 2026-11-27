@@ -7,6 +7,9 @@
 #define BF2_GEOM_STATICMESHTEMPLATE_H
 
 #include "MeshTemplate.h"
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Mesh/Mesh.h"   // rend-rewrite: StaticMeshTemplate::m_gpuGeometry
+#endif
 
 #include <map>
 #include <set>
@@ -379,6 +382,9 @@ public:
     int                 m_dword2B4;             // +0x2B4
     int                 m_dword2B8;             // +0x2B8
     OccluderGroupVector m_occluderGroups;       // +0x2BC
+#if defined(BF2_REND_VK)
+    ::rendvk::mesh::Geometry m_gpuGeometry;   // rend-rewrite M2.6: in place of the buffers
+#endif
 };
 
 // Accessors used across translation units (SkyDome reads the first geom's first lod's first

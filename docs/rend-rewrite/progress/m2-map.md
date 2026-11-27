@@ -46,7 +46,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   a texture from the `EngineTexture` through one accessor (its own GPU texture, or the bridge's
   copy for a code-made one); the M1 font half takes its page from `m_texture` that way instead of
   reading the D3D9 texture back from the effect.
-- [ ] **M2.6 Mesh load half.** The buffer creation in `StaticMeshTemplate`/`MeshTemplate` moves into
+- [x] **M2.6 Mesh load half.** Done: see the notes below; bundled and skinned index buffers stay D3D9 until M3 (notes). The buffer creation in `StaticMeshTemplate`/`MeshTemplate` moves into
   an `.inc` (a pure move, objects compared, D3D9 build unchanged); the Vulkan version fills the
   geometry pools and keeps no D3D9 buffers. Revised by the census: the sites are
   `StaticMeshTemplate::buildVertexBuffers` (in `StaticMeshMaterial.cpp`) and
@@ -121,6 +121,54 @@ new layer and does not work around retail structures where the boundary allows i
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M2.6 done
+
+- Move: `StaticMeshTemplate::buildVertexBuffers`, `buildIndexBuffer` and the packing helpers before
+  them are now `Geom/StaticMeshBuffers.inc`, included in place in `StaticMeshMaterial.cpp`. D3D9
+  flavour objects (`bf2_renddx9_static`: `StaticMeshMaterial`, `StaticMeshTemplate`, `BF2Render`)
+  compared before and after the whole change, with code and relocations, symbols, `.rodata`,
+  `.data`, `.bss` and section sizes: identical. The D3D9 flavour builds.
+- Vulkan version (`Code/RendVk/Mesh/StaticMeshBuffers.inc`): the D3D9 file with only its buffers
+  replaced; `diff` between the two files shows nothing else. The CPU work stays as it is (the
+  declaration's classification, the compression scales, the vegetation normals and copies, the
+  packing, the vegetation index copies, the declaration released, the source data freed), so the
+  template's CPU fields come out the same. The streams D3D9 creates are laid out one after another
+  in one block of memory, packed there and uploaded into one pool range; the indices go into a
+  second range, in place of the tail call to `MeshTemplate::buildIndexBuffer`. The bytes are the
+  ones the D3D9 body writes. The uv-stream loop is bounded by the template's five streams, which
+  the D3D9 loop is not. A template without tangents (D3D9 refuses its zero-byte tangent buffer and
+  fills nothing) is logged and gets no geometry; none on Dalian Plant.
+- The record (`Mesh/Mesh.h`, `mesh::Geometry`, the template's `m_gpuGeometry`) is the same for every
+  mesh type: the two ranges and up to eight streams, each with its offset, stride and elements
+  (usage, set, `VertexElement` type, offset). Static meshes fill slots in the D3D9 buffers' order:
+  0 base, 1 to 5 the extra uv sets, 6 tangents. Made type-neutral before the commit so bundled and
+  skinned meshes fill the same record in M3 rather than a parallel one; M2.7's draw record should
+  likewise carry geometry, material and transform source for every queued type.
+- Bundled and skinned index buffers stay D3D9 until M3. `MeshTemplate::buildIndexBuffer` is
+  unchanged; only the static override stops calling it. Their vertex buffers stay D3D9 until M3
+  anyway, and retail code that still runs for them reads `m_indexBuffer`
+  (`BundledMeshTemplate`'s material setup, `SkinnedMeshTemplate::finalizeMaterials`), so moving the
+  indices alone would gain nothing and leave those readers with null buffers.
+- Readers of the static template's D3D9 buffers in the Vulkan build, now null: `drawVanilla`,
+  `staticMeshDrawExpansion` and `drawShadowMap` test `m_vertexStream` and return (no Ra entries
+  are queued for static meshes now; M2.7 replaces that gate along with the queue fill);
+  `releaseDeviceResources`, reached every frame through the streaming scan, preloaded the index
+  buffer without a null test, so that one line is left out of the Vulkan build (pool geometry is
+  resident); the sun flare (`SkyDome::drawFlare(2)`, sky pass 2 after the nametags, still run in
+  M2.3) binds the flare mesh's buffers, so pass 2 is skipped and logged like pass 1 (M4).
+  `getMemoryUsage` reports no vertex or index bytes for static templates. Not reached:
+  `mergeShadowIndexRanges` (from `drawShadowMap`), the lightmap generator
+  (`StaticMeshLightmapGeneration.cpp`, a console tool) and `getTriangleIndices` (no caller).
+- Runs (RelWithDebInfo, validation on, copied profile state, warm effect cache): the fly-over, 6755
+  frames, no validation messages, exit 0, twice (once with the census). 181 static templates
+  loaded: 22.8 MiB of vertices (the census's 23.9 MB of `buildVertexBuffers` buffers) and 2.3 MiB
+  of indices, in one pool block, 362 ranges; 179 compressed, 2 uncompressed (`skydome` and
+  `flaresprite`, the sky's templates, which M2.10 draws). Census: no `StaticMeshTemplate::buildVertexBuffers`
+  buffer (717 in M2.1); `MeshTemplate::buildIndexBuffer` 230 (411 less the 181 static ones). Peak
+  RSS 1043 MB against M2.5's 1095 MB.
+- Not exercised: the release of the ranges at a map unload (M2.11's reload) and the GPU bytes being
+  read by a shader (M2.7 draws them).
 
 ### 2026-11-27 — M2.5 done
 
