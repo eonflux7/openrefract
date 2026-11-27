@@ -769,7 +769,8 @@ std::unique_ptr<Device> Device::create(const DeviceDesc& desc)
     }
     impl->rebuild = false;
     std::unique_ptr<Device> device(new Device(std::move(impl)));
-    if (!device->impl_->createCheckResources(*device) || !device->impl_->checkPasses(*device))
+    if (!device->impl_->createCheckResources(*device) || !device->impl_->checkPasses(*device) ||
+        !device->impl_->checkSwizzles(*device))
         return nullptr;  // the destructor logs and cleans up
     return device;
 }

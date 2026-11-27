@@ -4,7 +4,7 @@
 // renderer has bound. A draw half keeps binding targets and setting the viewport through D3D9 (that
 // is state, not drawing) and records its draws into the command list it gets here. No D3D type
 // appears in this header, so renderer code can include it beside the engine's own headers; the
-// functions are defined in D3D9Off.cpp (bf2_rendvk_forward). Design: docs/rend-rewrite/ (M1.2).
+// functions are defined in D3D9Off.cpp (bf2_rendvk_forward). Design: docs/rend-rewrite/ (M1.2, M1.3).
 #ifndef RENDVK_D3D9OFF_BRIDGE_H
 #define RENDVK_D3D9OFF_BRIDGE_H
 
@@ -23,6 +23,14 @@ gfx::Device* device();
 // device exists or the render target has no GPU texture. The pass can be a skipped one (the
 // window has no area): draws into it are dropped by the command list.
 gfx::CommandList* pass();
+
+// The GPU texture behind one of the renderer's D3D9 textures (the IDirect3DBaseTexture9 pointer it
+// holds), with the images changed since their last upload uploaded now. Sample it through
+// device()->descriptor; its swizzle makes it read as D3D9 reads its format. Returns the null
+// handle, counted and logged once, for a null pointer, while no device exists, and for textures
+// without a GPU copy: system-memory and scratch textures, and formats with no GPU format yet
+// (D3D9Off.cpp, gpuFormat).
+gfx::Texture texture(const void* d3dTexture);
 
 } // namespace bridge
 } // namespace rendvk

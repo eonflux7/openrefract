@@ -41,9 +41,9 @@ public:
     // Creates the instance, picks a Vulkan 1.3 GPU with the features the renderer needs, and
     // creates the device, its memory allocator and a swapchain on the window. It then loads the
     // shader pack, which stays loaded for createPipeline, and checks the upload path and the pass
-    // path once, each by reading results back: an upload round trip (M0.6) and two offscreen passes
-    // with a stencil mask, an in-pass clear, a scissored blend and a sampled render target
-    // (Shaders/check.slang, M1.2). Validation is on unless the build is a release build; the
+    // path once, each by reading results back: an upload round trip (M0.6), two offscreen passes
+    // with a stencil mask, an in-pass clear, a scissored blend and a sampled render target (M1.2),
+    // and textures sampled through swizzles and blitted (M1.3; Gfx/Check.cpp). Validation is on unless the build is a release build; the
     // environment variable BF2_REND_VK_VALIDATION=0 or 1 overrides that. Returns null, after
     // logging why, if any step fails.
     static std::unique_ptr<Device> create(const DeviceDesc& desc);
@@ -203,6 +203,16 @@ public:
     // buffer at `offset`, rows tightly packed. Outside a pass only. Returns false, after logging
     // why, for a stale handle or a range outside the buffer.
     bool copyToBuffer(Texture texture, uint32_t mip, uint32_t layer, Buffer buffer, uint64_t offset = 0);
+
+    // Copies a rectangle of one texture or of the frame's swapchain image into a rectangle of
+    // another, scaling with `filter` where the sizes differ (D3D9's StretchRect). The source is a
+    // texture made with TextureUsage::copySource, or the swapchain once a pass of this frame has
+    // drawn into it; the destination is a sampled texture (sampled textures can be copied into)
+    // or the swapchain. Both are colour formats this GPU can blit, and they are different images.
+    // Outside a pass only. Returns false, after logging why, if any of that does not hold or a
+    // rectangle is empty or reaches outside its image, and without logging if the swapchain is
+    // involved while the window has no area.
+    bool blit(const BlitRegion& src, const BlitRegion& dst, Filter filter);
 
     // Copies the frame's swapchain image, as drawn so far, into a buffer at `offset`, rows tightly
     // packed, in Device::swapchainFormat. Outside a pass only. Returns false if no pass of this

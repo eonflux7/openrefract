@@ -22,7 +22,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   no Vulkan types above the layer. The M0 check triangle and mip blit go. The frame is driven by the
   renderer's existing begin-scene / present path (`RendDX9Draw.cpp`), with the engine's clear
   colour. The swapchain stays UNORM and the menu draws into it in gamma space (decision 2).
-- [ ] **M1.3 Texture bridge.** Every texture the stand-in creates gets a `gfx::Texture` and a bindless
+- [x] **M1.3 Texture bridge.** Done: see the notes below. Every texture the stand-in creates gets a `gfx::Texture` and a bindless
   index. Contents are uploaded when a lock is released, on `UpdateSurface`, and when D3DX fills a
   level. D3D formats map to `gfx::Format` (A8, L8, A8L8, A8R8G8B8, X8R8G8B8, R5G6B5, DXT1/3/5 at
   least; the census lists what the menu uses). M1.2 left the pieces for the copies: render-target
@@ -104,6 +104,71 @@ Owner decisions, 2026-11-27 (1 and 2 also in the README's decisions):
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M1.3 done
+
+Every texture the stand-in creates has a GPU copy where it can, and render targets live on the GPU.
+Nothing samples them yet; M1.4 and M1.5 do.
+
+- Graphics layer: `TextureDesc::swizzle` (our own `Component`/`Swizzle`, for the sampled view
+  only), `Format::b4g4r4a4Unorm` (A4R4G4B4 through a swizzle, as the format Vulkan guarantees), and
+  `CommandList::blit` (a rectangle of a texture or the swapchain into another, scaled, for
+  `StretchRect`). A start-up swizzle check (`Gfx/Check.cpp`) samples one-texel X8R8G8B8, L8, A8L8,
+  A8 and A4R4G4B4 textures through their swizzles, blits the result to twice its size and reads it
+  back.
+- Stand-in (`D3D9Off.cpp`): each texture's images and its `gfx::Texture` form a `Mirror`. Default
+  and managed pool textures with a GPU format get one; system-memory and scratch textures stay on
+  the CPU. A lock without `D3DLOCK_READONLY` marks its image changed at unlock (that is how the
+  D3DX loaders fill levels), as do `UpdateSurface`, `UpdateTexture` (CPU copies) and
+  `AddDirtyRect`. Changed images are uploaded whole when a draw half looks the texture up and
+  before every present, not at each unlock: a glyph cache or video texture locked several times in
+  a frame is uploaded once.
+- Render targets: render-target textures (level 0) and `CreateRenderTarget` surfaces are pass
+  targets now, with sampled, colour-target and copy-source usage. `StretchRect` is a GPU blit,
+  `GetRenderTargetData` and a lock of a render target read back through `Device::finish`.
+  `ColorFill` stays skipped, multisampled targets get one sample, and passes on a lower mip level
+  or a cube face are counted and skipped.
+- `bridge::texture(const void*)` (`Bridge.h`) takes the renderer's `IDirect3DBaseTexture9` pointer,
+  unwraps it with the forwarding layer's own `bf2fwd::Real_IDirect3DBaseTexture9` (the function its
+  generated `SetTexture` calls on every binding), uploads what changed and returns the handle.
+  Nothing calls it yet.
+- Formats mapped: A8R8G8B8, X8R8G8B8, A8B8G8R8, X8B8G8R8, R5G6B5, A1R5G5B5, X1R5G5B5,
+  A4R4G4B4, X4R4G4B4, A2B10G10R10, L8, A8, A8L8, DXT1-5, ATI1, and the 16- and 32-bit float
+  formats. Not mapped (logged once per format, the texture stays on the CPU): ATI2 (its channel
+  order against BC5 is unchecked), L16, G16R16, A16B16G16R16, bump-map formats and depth textures.
+  None of them was created in the walk.
+
+Formats the walk created (menu, Dalian Plant loaded, Escape into the game and quit), counted by
+the stand-in: DXT1 474 and 2 cubes, DXT5 312, A8R8G8B8 98 and a cube, R5G6B5 31 and a volume,
+A4R4G4B4 25, DXT3 10, R16F 6 (render targets), X8R8G8B8 3 and a cube. The menu alone (login, main,
+single player, quit): A8R8G8B8 85, A4R4G4B4 25, DXT5 22, DXT1 6, R16F 6, X8R8G8B8 3, DXT3 1. Ten
+were in the system-memory pool; every other one got a GPU copy.
+
+Checked:
+
+- `bf2_client` builds in `out/build/rend-vk` without warnings from the changed files.
+- The swizzle check passes at every start.
+- Full walk (`tools/rendvk/menu-walk.txt` plus Escape, Escape, Quit, YES from the loaded map; the
+  copy is in the run notes below), `--skip-intros`, 1280x800, copied profile state, warm effect
+  cache, `BF2_REND_VK_TEXTURE_CHECK=1`, synchronization validation on: 7586 uploads (907 MB)
+  read back identical to the CPU images, including the cube and volume textures; 357207 texture
+  bindings, all of textures with a GPU copy; 8932 presents; the device destroyed with 0
+  validation errors and 0 warnings and nothing left alive. All 22 captures were written. The
+  menu-only walk gave 589 uploads, 0 differences, 17882 bindings with a GPU copy.
+- Copies seen: two `UpdateSurface` at the startup `Reset` (`TextureManager::reupload`), 49 more
+  in the game; the startup probe's `StretchRect` from the back buffer and its
+  `GetRenderTargetData`, as a blit and a readback; 374 passes on render targets (the probe, the
+  shadow map, and in-game targets once Escape entered the game).
+
+Run notes: the walk's quit from the loaded-map screen is `key escape`, wait 4 s, `key escape`,
+wait 3 s, `click 1083 19`, wait 2 s, `click 692 406` (the first Escape enters the game, the second
+opens the menu bar); found on the D3D9 flavour, where the captures show the screens.
+
+Not checked: `UpdateTexture`, a lock of a render target, `StretchRect` into the swapchain or
+between textures, and the blit of formats other than RGBA8 (none happened in the walk;
+`UpdateTexture` and the blits stay as written until something uses them). The upload limit of
+decision 1 holds: an image changed after a draw in the same frame shows the new contents. The
+D3D9 flavour was not rebuilt: no file it compiles changed.
 
 ### 2026-11-27 — M1.2 done
 

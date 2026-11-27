@@ -30,8 +30,9 @@ struct Texture
 
 // Pixel formats. Names list the components in memory order for byte formats and from the most
 // significant bit for the packed 16-bit ones, as Vulkan does. The D3D9 formats that BF2 content
-// uses map as: A8R8G8B8 and X8R8G8B8 to bgra8, R5G6B5 to r5g6b5, A1R5G5B5 to a1r5g5b5, L8 to r8,
-// A8L8 to rg8 (with a swizzle that the material system sets), DXT1/3/5 to bc1/bc2/bc3.
+// uses map as: A8R8G8B8 and X8R8G8B8 to bgra8, R5G6B5 to r5g6b5, A1R5G5B5 and X1R5G5B5 to
+// a1r5g5b5, A4R4G4B4 to b4g4r4a4, L8 and A8 to r8, A8L8 to rg8, DXT1/3/5 to bc1/bc2/bc3; the
+// formats without alpha, the luminance and alpha formats and A4R4G4B4 are read through a Swizzle.
 enum class Format : uint8_t
 {
     undefined,
@@ -43,6 +44,7 @@ enum class Format : uint8_t
     bgra8Srgb,
     r5g6b5Unorm,
     a1r5g5b5Unorm,
+    b4g4r4a4Unorm,
     rgb10a2Unorm,
     r16Float,
     rg16Float,
@@ -135,6 +137,30 @@ struct BufferDesc
     const char* name = nullptr;  // shown in validation messages; may be null
 };
 
+// Where a sampled view's component comes from. `identity` is the same component; Vulkan's
+// convention (VkComponentSwizzle).
+enum class Component : uint8_t
+{
+    identity,
+    zero,
+    one,
+    r,
+    g,
+    b,
+    a,
+};
+
+// How a sampled texture's components are read: for example {r, r, r, one} reads an r8 texture as
+// luminance, {zero, zero, zero, r} as alpha only. Applies to the sampled view only; passes and
+// copies see the stored components.
+struct Swizzle
+{
+    Component r = Component::identity;
+    Component g = Component::identity;
+    Component b = Component::identity;
+    Component a = Component::identity;
+};
+
 enum class TextureType : uint8_t
 {
     tex2D,
@@ -152,6 +178,7 @@ struct TextureDesc
     uint32_t depth = 1;      // tex3D only; 1 otherwise
     uint32_t mipLevels = 1;  // at least 1, at most the full chain
     uint32_t layers = 1;     // array layers; 6 for a cube
+    Swizzle swizzle;         // for a sampled colour texture; identity otherwise
     const char* name = nullptr;
 };
 

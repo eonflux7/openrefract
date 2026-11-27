@@ -31,6 +31,7 @@ constexpr FormatEntry kFormats[] = {
     {VK_FORMAT_B8G8R8A8_SRGB, {4, 1, 1, false, false}},
     {VK_FORMAT_R5G6B5_UNORM_PACK16, {2, 1, 1, false, false}},
     {VK_FORMAT_A1R5G5B5_UNORM_PACK16, {2, 1, 1, false, false}},
+    {VK_FORMAT_B4G4R4A4_UNORM_PACK16, {2, 1, 1, false, false}},
     {VK_FORMAT_A2B10G10R10_UNORM_PACK32, {4, 1, 1, false, false}},
     {VK_FORMAT_R16_SFLOAT, {2, 1, 1, false, false}},
     {VK_FORMAT_R16G16_SFLOAT, {4, 1, 1, false, false}},
@@ -125,6 +126,27 @@ VkImageAspectFlags aspectOf(const FormatInfo& info)
 }
 
 namespace {
+
+VkComponentSwizzle vkComponent(Component c)
+{
+    switch (c)
+    {
+    case Component::identity: return VK_COMPONENT_SWIZZLE_IDENTITY;
+    case Component::zero: return VK_COMPONENT_SWIZZLE_ZERO;
+    case Component::one: return VK_COMPONENT_SWIZZLE_ONE;
+    case Component::r: return VK_COMPONENT_SWIZZLE_R;
+    case Component::g: return VK_COMPONENT_SWIZZLE_G;
+    case Component::b: return VK_COMPONENT_SWIZZLE_B;
+    case Component::a: return VK_COMPONENT_SWIZZLE_A;
+    }
+    return VK_COMPONENT_SWIZZLE_IDENTITY;
+}
+
+bool isIdentity(const Swizzle& s)
+{
+    return s.r == Component::identity && s.g == Component::identity && s.b == Component::identity &&
+           s.a == Component::identity;
+}
 
 VkImageUsageFlags vkUsage(TextureUsage usage)
 {
@@ -560,6 +582,8 @@ Texture Device::createTexture(const TextureDesc& desc)
         return refuse("more mip levels than the full chain");
     if (desc.usage == TextureUsage::none)
         return refuse("no usage");
+    if (!isIdentity(desc.swizzle) && (fi->depth || !has(desc.usage, TextureUsage::sampled)))
+        return refuse("a swizzle on a texture that is not a sampled colour texture");
     if (fi->depth ? has(desc.usage, TextureUsage::colorTarget) || has(desc.usage, TextureUsage::storage)
                   : has(desc.usage, TextureUsage::depthTarget))
         return refuse("a usage that does not fit the format");
@@ -608,6 +632,8 @@ Texture Device::createTexture(const TextureDesc& desc)
                         : desc.layers > 1                ? VK_IMAGE_VIEW_TYPE_2D_ARRAY
                                                          : VK_IMAGE_VIEW_TYPE_2D;
         view.format = info.format;
+        view.components = {vkComponent(desc.swizzle.r), vkComponent(desc.swizzle.g), vkComponent(desc.swizzle.b),
+                           vkComponent(desc.swizzle.a)};
         view.subresourceRange = all;
         view.subresourceRange.aspectMask = fi->depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
         if (!check(vkCreateImageView(d.device, &view, nullptr, &r.view), "vkCreateImageView"))

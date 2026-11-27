@@ -333,6 +333,7 @@ struct Device::Impl
     bool createCheckResources(Device& owner);
     bool verifyCheckResources(Device& owner);
     bool checkPasses(Device& owner);  // Check.cpp
+    bool checkSwizzles(Device& owner);  // Check.cpp
     bool buildSwapchain();
     void destroySwapchain(VkSwapchainKHR keep);
     VkPresentModeKHR choosePresentMode() const;

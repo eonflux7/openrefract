@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace rendvk {
 namespace gfx {
@@ -698,6 +699,132 @@ bool CommandList::copyToBuffer(Texture texture, uint32_t mip, uint32_t layer, Bu
     dep.memoryBarrierCount = 1;
     dep.pMemoryBarriers = &host;
     vkCmdPipelineBarrier2(cmd, &dep);
+    return true;
+}
+
+bool CommandList::blit(const BlitRegion& src, const BlitRegion& dst, Filter filter)
+{
+    Device::Impl& d = d_;
+    if (d.pass.open)
+    {
+        d.warnOnce("blit inside a pass; skipped");
+        return false;
+    }
+    if ((src.swapchain || dst.swapchain) && !d.acquire())
+        return false;  // no swapchain image this frame (minimised)
+    if (src.swapchain && (d.imageLayout == VK_IMAGE_LAYOUT_UNDEFINED || !d.swapchainCopyable))
+    {
+        d.warnOnce(d.swapchainCopyable ? "blit from the swapchain before anything drew into it; skipped"
+                                       : "blit: the surface does not allow copies from its images; skipped");
+        return false;
+    }
+    if (src.swapchain && dst.swapchain)
+    {
+        logf("blit: source and destination are both the swapchain image");
+        return false;
+    }
+
+    // Resolves one side: its image, format, extent and the texture record (null for the swapchain).
+    struct Side
+    {
+        TextureRecord* t = nullptr;
+        VkImage image = VK_NULL_HANDLE;
+        VkFormat format = VK_FORMAT_UNDEFINED;
+        VkExtent2D extent{0, 0};
+    };
+    auto resolve = [&](const BlitRegion& r, bool source, Side& side) {
+        if (r.swapchain)
+        {
+            side.image = d.images[d.image];
+            side.format = d.format;
+            side.extent = d.extent;
+            return true;
+        }
+        side.t = d.textures.get(r.texture);
+        if (!side.t)
+        {
+            logf("blit: stale texture handle %u/%u", r.texture.index, r.texture.generation);
+            return false;
+        }
+        const TextureDesc& desc = side.t->desc;
+        if (formatInfo(desc.format)->depth || desc.type == TextureType::tex3D || r.mip >= desc.mipLevels ||
+            r.layer >= desc.layers)
+        {
+            logf("blit: texture %u is not a 2D colour texture with mip %u layer %u", r.texture.index, r.mip, r.layer);
+            return false;
+        }
+        if (!has(desc.usage, source ? TextureUsage::copySource : TextureUsage::sampled))
+        {
+            logf("blit: texture %u was not made with %s", r.texture.index, source ? "copySource" : "sampled");
+            return false;
+        }
+        side.image = side.t->image;
+        side.format = vkFormat(desc.format);
+        side.extent = {std::max(desc.width >> r.mip, 1u), std::max(desc.height >> r.mip, 1u)};
+        return true;
+    };
+    Side s, t;
+    if (!resolve(src, true, s) || !resolve(dst, false, t))
+        return false;
+    if (s.image == t.image)
+    {
+        logf("blit: source and destination are the same image");
+        return false;
+    }
+    auto inside = [](const Rect& r, VkExtent2D e) {
+        return r.x >= 0 && r.y >= 0 && r.width && r.height && uint64_t(r.x) + r.width <= e.width &&
+               uint64_t(r.y) + r.height <= e.height;
+    };
+    if (!inside(src.rect, s.extent) || !inside(dst.rect, t.extent))
+    {
+        logf("blit: a rectangle is empty or reaches outside its image");
+        return false;
+    }
+    VkFormatProperties sp, tp;
+    vkGetPhysicalDeviceFormatProperties(d.gpu, s.format, &sp);
+    vkGetPhysicalDeviceFormatProperties(d.gpu, t.format, &tp);
+    const VkFormatFeatureFlags needSrc =
+        VK_FORMAT_FEATURE_BLIT_SRC_BIT |
+        (filter == Filter::linear ? VkFormatFeatureFlags(VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) : VkFormatFeatureFlags(0));
+    if ((sp.optimalTilingFeatures & needSrc) != needSrc || !(tp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT))
+    {
+        d.warnOnce("blit between formats " + std::to_string(s.format) + " and " + std::to_string(t.format) +
+                   " that this GPU cannot blit with this filter; skipped");
+        return false;
+    }
+
+    const VkImageLayout srcRest = s.t ? s.t->layout : d.imageLayout;
+    const VkImageLayout dstRest = t.t ? t.t->layout : d.imageLayout;
+    if (s.t)
+        d.transition(*s.t, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    else
+        d.swapchainTransition(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    if (t.t)
+        d.transition(*t.t, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    else
+        d.swapchainTransition(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+
+    VkImageBlit region{};
+    region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, src.swapchain ? 0u : src.mip, src.swapchain ? 0u : src.layer, 1};
+    region.srcOffsets[0] = {src.rect.x, src.rect.y, 0};
+    region.srcOffsets[1] = {src.rect.x + int32_t(src.rect.width), src.rect.y + int32_t(src.rect.height), 1};
+    region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, dst.swapchain ? 0u : dst.mip, dst.swapchain ? 0u : dst.layer, 1};
+    region.dstOffsets[0] = {dst.rect.x, dst.rect.y, 0};
+    region.dstOffsets[1] = {dst.rect.x + int32_t(dst.rect.width), dst.rect.y + int32_t(dst.rect.height), 1};
+    vkCmdBlitImage(d.frames[d.frameIndex].cmd, s.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, t.image,
+                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region,
+                   filter == Filter::linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
+
+    // Back to where each rested. A swapchain image that had not been drawn into stays a copy
+    // destination; the next pass or the present moves it on.
+    if (s.t)
+        d.transition(*s.t, srcRest == VK_IMAGE_LAYOUT_UNDEFINED ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : srcRest);
+    else
+        d.swapchainTransition(srcRest);
+    if (t.t)
+        d.transition(*t.t, dstRest == VK_IMAGE_LAYOUT_UNDEFINED ? VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : dstRest);
+    else if (dstRest != VK_IMAGE_LAYOUT_UNDEFINED)
+        d.swapchainTransition(dstRest);
     return true;
 }
 

@@ -84,6 +84,17 @@ struct PassDesc
     const char* name = nullptr;  // shown in validation messages and logs; may be null
 };
 
+// One mip level and layer of a texture, or the frame's swapchain image, and a rectangle in it
+// (CommandList::blit).
+struct BlitRegion
+{
+    Texture texture;
+    bool swapchain = false;  // the frame's swapchain image; `texture`, `mip` and `layer` are ignored
+    uint32_t mip = 0;
+    uint32_t layer = 0;
+    Rect rect;
+};
+
 // A clear inside an open pass (CommandList::clear).
 struct ClearValues
 {
