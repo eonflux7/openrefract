@@ -37,8 +37,15 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   measured against the bridge. Revised by the census: every map texture comes through
   `TextureManager::loadTextureFromFile` (from the sweep's `reupload`, `refreshFileSuffix` and
   `getTexture`), and nothing reads one back. The menu's own `TextureManager` textures (the font
-  pages, `Renderer::initialize`'s) go the same way and are drawn by M1's halves through the bridge,
-  so the new path keeps those drawing. Baseline in the notes.
+  pages, `Renderer::initialize`'s) go the same way, and M1's halves must keep drawing them. Baseline
+  in the notes. Revised by the plan check: a file
+  load fills a GPU texture held by the `EngineTexture` and leaves its D3D9 texture null, with no
+  stand-in texture made to stand for it. Textures made by code (`create2DOrVolumeTexture`,
+  `createCubeTexture`: locked and filled by their owners) stay stand-in textures behind the bridge.
+  The sweep's residency test (`baseTexture`) becomes an accessor that knows both. Draw halves take
+  a texture from the `EngineTexture` through one accessor (its own GPU texture, or the bridge's
+  copy for a code-made one); the M1 font half takes its page from `m_texture` that way instead of
+  reading the D3D9 texture back from the effect.
 - [ ] **M2.6 Mesh load half.** The buffer creation in `StaticMeshTemplate`/`MeshTemplate` moves into
   an `.inc` (a pure move, objects compared, D3D9 build unchanged); the Vulkan version fills the
   geometry pools and keeps no D3D9 buffers. Revised by the census: the sites are
@@ -55,12 +62,18 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   (`RaShaderLeaf`, `RaShaderTrunkSTMDetail` materials), and a few static meshes are flushed in the
   transparency queue after the sky, so the queue has an alpha-blended bucket. The static-mesh
   feature bits seen: base, detail, ndetail, dirt, crack, parallax detail, lightmap, alpha test,
-  shadow, point light.
+  shadow, point light. Revised by the plan check: `StaticMeshTemplate::initTechniques` builds a
+  `RaShaderSTM.mfx` permutation per material at load, which compiles its effect. In the Vulkan
+  build the template keeps its feature bits and builds no `RaShader`, so no static-mesh effect is
+  loaded or compiled.
 - [ ] **M2.8 Lighting inputs.** Base colour times baked lightmap, one directional sun and a
   hemisphere ambient from `LightManager`'s colours, alpha test (decision 4). One Slang shader for
   static meshes. The light colours the world function writes into the Ra constant table
   (`raShaderConstantsAt`) move into our frame constants. Point lights (the `pointlight`
-  permutations and terrain passes 1 and 13) are outside the scope, with shadows (M4).
+  permutations and terrain passes 1 and 13) are outside the scope, with shadows (M4). Revised by the
+  plan check: the frame constants read the sources (`LightManager`'s colours, the terrain's sun,
+  `HemiMapManager`), not the Ra table, and the Vulkan world half stops writing the Ra constants:
+  no `RaShader` draws in that build, so nothing reads them.
 - [ ] **M2.9 Terrain.** Terrain's buffer creation and draw half move the same way (`Terrain.cpp`,
   `TerrainDraw.cpp`). One shader for the colour map, detail textures and lightmap, not retail's
   passes; the surrounding patches out to the horizon. CPU LOD and culling stay. Water is M3.
@@ -108,6 +121,34 @@ new layer and does not work around retail structures where the boundary allows i
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — Plan check: retail structures
+
+The plan and the code so far, checked against the milestone's rule that M2 does not work around
+retail structures where the boundary allows it. Shared code: the M2 changes under `Code/BF2/` are
+the pure move of the world half (objects compared), the `renderQueuesDiscard` hook and the `[TEMP]`
+input-script camera; nothing retail-faithful changed behaviour. Found, and folded into the tasks
+above:
+
+- The Vulkan world half (M2.3) writes the Ra constant table as the D3D9 half does, but no
+  `RaShader` draws in that build, so nothing reads it. M2.8 now reads the sources directly and
+  drops those writes. The Ra queues the `ObjectDrawer` fills and `renderQueuesDiscard` empties stay
+  until their renderers fill our queue (static meshes M2.7, the rest M3).
+- M2.5 said the menu's `TextureManager` textures would be loaded directly and still drawn through
+  the bridge. The bridge needs a stand-in texture, which a direct load has none of; making one to
+  stand for each GPU texture would be the workaround. The font half takes its page from the
+  `EngineTexture` instead. Also, the sweep treats a texture without a D3D9 texture as not loaded and
+  would reload it at every sweep. Both are now in M2.5. The README's decision said fonts make
+  their own D3D9 textures: the font pages come from `TextureManager` (only Swiff and the high-DPI
+  glyph pages in `SwiffFont.cpp` make their own).
+- M2.7 did not say that static-mesh templates build `RaShader` permutations, and compile their
+  effects, at load. Now it does.
+- Open, for the owner: the README lists `DiceEffect`, `Effect`, `FXParameter`, `ShaderManager`,
+  `Ra/`, `StateManager`, `RenderQueues`, `PostProductionFrameWork`, `BufferManager`,
+  `TextureManager` and D3DX as replaced, but `BF2_REND_VK_REPLACED` is empty: all of them are
+  still built and run in the Vulkan flavour. M1's 2D halves run the retail effects to read their
+  parameters back, so they cannot leave before those halves set their own parameters. M2 takes
+  static meshes, terrain and the sky off them; no milestone yet takes them out of the build.
 
 ### 2026-11-27 — M2.4 done
 
