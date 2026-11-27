@@ -125,6 +125,14 @@ new layer and does not work around retail structures where the boundary allows i
 
 Newest first. Tag each entry with the task ID.
 
+### 2026-11-27 — Decision: removing the D3D9 layer
+
+The plan check's open question (the README lists the D3D9 draw layer as replaced, but
+`BF2_REND_VK_REPLACED` is empty and no milestone removes it) is settled: the layer leaves the Vulkan
+build in a task of its own at the end of M5, once the 2D halves set their own parameters and
+nothing draws through it (PLAN.md, M5; README, decisions). Until then M2 to M4 add no new
+dependency on it.
+
 ### 2026-11-27 — M2.7 done
 
 - Move: `StaticMesh::draw` and `drawVanilla` are now `Geom/StaticMeshDraw.inc`, included in place in

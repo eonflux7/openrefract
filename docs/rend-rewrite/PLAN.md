@@ -56,4 +56,14 @@ per-frame draw walks, unless M2.11's frame times force it earlier (README, decis
 Goal: a full session works without problems.
 
 Done when: HUD, nametags and video options work; a map reload and a reconnect work; a stability
-run passes. The run's length and configuration are set when M5 starts.
+run passes; and the D3D9 draw layer is out of the Vulkan build. The run's length and configuration
+are set when M5 starts.
+
+The removal is a task of its own, last in M5, once nothing draws through the D3D9 layer: the 2D
+halves (menu, fonts, movies, HUD, nametags) set their own shader parameters instead of reading them
+back from the retail effects, and `BF2_REND_VK_REPLACED` (`RendVk.cmake`) lists `DiceEffect`,
+`Effect`, `FXParameter`, `ShaderManager`, `Ra/`, `StateManager`, `RenderQueues`,
+`PostProductionFrameWork`, `BufferManager` and `TextureManager`'s draw-layer parts, with D3DX
+gone, until the Vulkan build links without them. Ports in M3 and M4 add no new dependency on these
+files. Whether the D3D9 stand-in (`D3D9Off`) can then go too is decided in that task (README,
+decisions).

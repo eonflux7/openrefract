@@ -35,7 +35,10 @@ immediate ones to a shared dynamic-geometry helper.
 
 **Replaced.** The draw layer in `RendDX9/`: `DiceEffect`, `Effect`, `FXParameter`,
 `ShaderManager`, `Ra/` (shaders and permutations), `StateManager`, `RenderQueues`,
-`PostProductionFrameWork`, `BufferManager`, `TextureManager`, and the D3DX dependency.
+`PostProductionFrameWork`, `BufferManager`, `TextureManager`, and the D3DX dependency. Until M5
+these are still built and partly run in the Vulkan flavour (the 2D halves read their parameters
+back from the retail effects; unported renderers fill the Ra queues); the last task of M5 removes
+them from the build (PLAN.md).
 
 **Not touched.** The editor uses D3D9 directly and stays on `RendDX9`.
 
@@ -393,3 +396,9 @@ Newest last. A decision that replaces an earlier one says so.
   entry per material per frame, so a GPU culling pass can fill it later. When the GPU scene comes
   is decided when M4 starts, or earlier if M2.11's frame times show the per-frame CPU walk in the
   16.7 ms budget (owner decision, M2).
+- 2026-11-27: The D3D9 draw layer leaves the Vulkan build in a task of its own at the end of M5,
+  once nothing draws through it: the 2D halves set their own shader parameters, and
+  `BF2_REND_VK_REPLACED` lists the replaced files until the build links without them. Until then
+  they stay in the build, and ports add no new dependency on them. Whether the D3D9 stand-in goes
+  too is decided in that task. Settles the open question of the M2 plan check (owner decision,
+  M2).
