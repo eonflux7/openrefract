@@ -50,20 +50,21 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   `FSQuadDrawer` and `OverlayTexture`, as far as the census shows the menu uses them. Render-to-
   texture works and map previews show in the map list.
 - [ ] **M1.8 Intro videos.** `Video.cpp` and `FSMoviePlayer.cpp`: each decoded Bink frame is uploaded
-  into a texture (dynamic, through transient staging) and drawn full screen. Skipping with a key
-  and `--skip-intros` both leave a clean frame. A video that cannot be decoded is skipped with a
-  log line.
+  into a texture (dynamic, through transient staging) and drawn full screen (decision 3).
+  Skipping with a key and `--skip-intros` both leave a clean frame. A video that cannot be decoded
+  is skipped with a log line.
 - [ ] **M1.9 Loading screen.** `LoadingScreen.cpp` and the HUD loading screen draw while a map loads,
   so M2 starts with a visible load. The map itself does not draw (M2).
 - [ ] **M1.10 Close.** A scripted walk through the menu (input script: every main menu page,
   options, the map list, credits, back, quit through the Quit button), validation-clean with
   synchronization validation; screenshots of each page beside the D3D9 flavour's in the notes
   (to show nothing is missing, not for parity); the stand-in's call summary with no menu draw left
-  in it; the D3D9 flavour still builds; the summary written.
+  in it; one `Reset` leaves the frame drawing (decision 4); the D3D9 flavour still builds; the
+  summary written.
 
 ## Decisions
 
-Owner decisions, 2026-11-27 (also in the README's decisions):
+Owner decisions, 2026-11-27 (1 and 2 also in the README's decisions):
 
 1. **Texture bridge, not a new texture manager (M1.3).** The stand-in mirrors its textures to the
    GPU; `TextureManager` and the D3DX loaders stay as they are. Replacing `TextureManager` alone
@@ -83,17 +84,11 @@ Owner decisions, 2026-11-27 (also in the README's decisions):
    a linear HDR target, tonemapped into the swapchain, the UI drawn over it in gamma space. An
    offscreen HDR target can be added under the menu when a map first draws (M2) or in M4; HDR
    display output is M4 or later.
-
-## Open questions
-
-Decide during M1:
-
-1. **Videos: play or skip.** The done condition allows either. Recommendation: play them
-   (M1.8). The Bink decoder is already in the tree, and per-frame texture uploads are a path M2
-   and the HUD need anyway.
-2. **Device reset and mode changes.** `Reset` from the video options menu, minimise and alt-tab are
-   in M5 ("video options work"). Recommendation: M1 only makes sure a `Reset` does not break the
-   frame; resolution changes stay unchecked until M5.
+3. **Intro videos play (M1.8).** The done condition allows skipping them, but the Bink decoder is
+   already in the tree, and per-frame texture uploads are a path M2 and the HUD need anyway.
+4. **Device reset and mode changes stay in M5.** M1 only makes sure a `Reset` does not break the
+   frame. Resolution changes from the video options menu, minimise and alt-tab stay unchecked until
+   M5 ("video options work").
 
 ## Notes
 
