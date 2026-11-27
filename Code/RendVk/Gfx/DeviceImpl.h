@@ -27,6 +27,25 @@ bool check(VkResult r, const char* what);
 
 constexpr uint32_t kFramesInFlight = 2;
 
+// The bindless table's bindings (Bindless.cpp, Shaders/bindless.slang). The texture bindings share
+// one index space: a texture's index is written into the binding of its view type only.
+enum TableBinding : uint32_t
+{
+    kBindingTex2D = 0,
+    kBindingTex2DArray = 1,
+    kBindingTexCube = 2,
+    kBindingTex3D = 3,
+    kBindingSamplers = 4,
+    kBindingBuffers = 5,
+    kTextureBindings = 4,
+    kTableBindings = 6,
+};
+
+// Every pipeline uses one layout: the table as set 0 and this many bytes of push constants,
+// visible to every stage.
+constexpr uint32_t kPushConstantBytes = 128;
+constexpr VkShaderStageFlags kPushStages = VK_SHADER_STAGE_ALL_GRAPHICS | VK_SHADER_STAGE_COMPUTE_BIT;
+
 // Slots addressed by Buffer and Texture handles. A slot's generation changes when it is freed, so
 // a handle to a destroyed resource never reaches the slot's next resource.
 template <typename T>
@@ -116,6 +135,7 @@ struct BufferRecord
     Memory memory = Memory::gpu;
     void* mapped = nullptr;
     uint64_t address = 0;
+    uint32_t descriptor = 0;  // index in the table's buffer binding; 0 if not a storage buffer
 };
 
 struct TextureRecord
@@ -124,6 +144,7 @@ struct TextureRecord
     VmaAllocation allocation = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;  // the whole texture, for sampling; null if not sampled
     TextureDesc desc;
+    uint32_t descriptor = 0;  // index in the table's texture bindings; 0 if not sampled
 };
 
 // Vulkan objects waiting for the GPU to pass `serial` before they are destroyed.
@@ -134,6 +155,10 @@ struct Garbage
     VkImage image = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;
     VmaAllocation allocation = VK_NULL_HANDLE;
+    // Table entries to point back at the placeholders and free with the object.
+    uint32_t textureDescriptor = 0;
+    uint32_t textureBinding = 0;
+    uint32_t bufferDescriptor = 0;
 };
 
 // Host-visible memory that uploads are copied through. Chunks are filled front to back while their
@@ -157,12 +182,21 @@ struct UploadBatch
 
 struct Device::Impl
 {
+    // One frame in flight. The slot is reused once the timeline reaches `serial`, the value its
+    // last submission signalled.
     struct Frame
     {
         VkCommandPool pool = VK_NULL_HANDLE;
         VkCommandBuffer cmd = VK_NULL_HANDLE;
-        VkFence done = VK_NULL_HANDLE;
         VkSemaphore acquired = VK_NULL_HANDLE;
+        uint64_t serial = 0;
+
+        // Transient memory (Transient.cpp): upload-memory blocks filled front to back while the
+        // frame is built, reset when the slot is opened again.
+        std::vector<Buffer> transientBlocks;
+        size_t transientBlock = 0;   // the block being filled
+        uint64_t transientUsed = 0;  // bytes used in that block
+        uint64_t transientBytes = 0; // bytes handed out this frame
     };
 
     SDL_Window* window = nullptr;
@@ -190,16 +224,49 @@ struct Device::Impl
     bool rebuild = true;
     PresentMode presentMode = PresentMode::vsync;
 
-    // The check pipeline (M0.5): Shaders/triangle.slang. Since M0.6 it reads its vertices from a
-    // gpu buffer through a pointer, and a mip-mapped texture is copied into the frame's corner.
-    VkPipelineLayout checkLayout = VK_NULL_HANDLE;
+    // The check pipeline (M0.5): Shaders/triangle.slang. It reads its vertices from a gpu buffer
+    // and samples a mip-mapped texture through the bindless table, and its per-frame constants
+    // from transient memory (M0.7). The texture's levels are also copied into the frame's corner.
     VkPipeline checkPipeline = VK_NULL_HANDLE;
     Buffer checkVertices;
     Texture checkTexture;
+    uint32_t checkSampler = 0;
 
     Frame frames[kFramesInFlight];
     uint32_t frameIndex = 0;
+    bool frameOpen = false;  // frames[frameIndex] has been waited for and may be written
     uint64_t presented = 0;
+    uint64_t transientPeak = 0;  // most transient bytes one frame used
+
+    // The bindless table (Bindless.cpp): one descriptor set, bound for every draw and dispatch.
+    VkDescriptorSetLayout tableLayout = VK_NULL_HANDLE;
+    VkDescriptorPool tablePool = VK_NULL_HANDLE;
+    VkDescriptorSet table = VK_NULL_HANDLE;
+    VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
+    uint32_t tableTextures = 0;  // entries in each texture binding
+    uint32_t tableBuffers = 0;
+    uint32_t tableSamplers = 0;
+    uint32_t nextTextureDescriptor = 1;  // index 0 is the placeholder
+    uint32_t nextBufferDescriptor = 1;
+    std::vector<uint32_t> freeTextureDescriptors;
+    std::vector<uint32_t> freeBufferDescriptors;
+    struct SamplerEntry
+    {
+        SamplerDesc desc;
+        VkSampler sampler = VK_NULL_HANDLE;
+    };
+    std::vector<SamplerEntry> samplers;  // index = table index; 0 is SamplerDesc()
+    float maxAnisotropy = 1.0f;
+    // What index 0 and freed entries point at: a 1x1 opaque black texture of each view type and a
+    // zeroed 256-byte buffer.
+    VkImage placeholderImage = VK_NULL_HANDLE;  // 1x1, 6 layers, cube-compatible
+    VmaAllocation placeholderImageMemory = VK_NULL_HANDLE;
+    VkImage placeholderVolume = VK_NULL_HANDLE;  // 1x1x1
+    VmaAllocation placeholderVolumeMemory = VK_NULL_HANDLE;
+    VkImageView placeholderViews[kTextureBindings] = {};
+    VkBuffer placeholderBuffer = VK_NULL_HANDLE;
+    VmaAllocation placeholderBufferMemory = VK_NULL_HANDLE;
+    bool tearingDown = false;  // set while the device is destroyed: freed entries are not rewritten
 
     // Resources (Resources.cpp).
     SlotPool<BufferRecord> buffers;
@@ -222,12 +289,15 @@ struct Device::Impl
     bool createFrames();
     bool chooseFormat();
     bool createCheckPipeline(const ShaderPack& pack);
+    bool openFrame();     // waits for the current slot's previous submission and resets it
+    void discardFrame();  // drops what the open frame allocated; nothing was submitted for it
     bool createCheckResources(Device& owner);
     bool verifyCheckResources(Device& owner);
     bool buildSwapchain();
     void destroySwapchain(VkSwapchainKHR keep);
     VkPresentModeKHR choosePresentMode() const;
-    bool record(Frame& f, uint32_t image, const Colour& colour);
+    // `frameConstants`: the GPU address of the check's per-frame constants.
+    bool record(Frame& f, uint32_t image, const Colour& colour, uint64_t frameConstants);
     void destroy();
 
     // Resources.cpp
@@ -244,7 +314,20 @@ struct Device::Impl
     bool stage(uint64_t size, VkBuffer& buffer, uint64_t& offset, uint8_t*& ptr);
     void nameObject(VkObjectType type, uint64_t handle, const char* name);
     void releaseGarbage(const Garbage& g);
+
+    // Bindless.cpp
+    bool createTable();     // after createResourceState: the table, its placeholders, the pipeline layout
+    void destroyTable();    // before the allocator goes
+    uint32_t addTexture(VkImageView view, uint32_t binding);  // 0 if the table is full
+    uint32_t addBuffer(VkBuffer buffer);
+    void removeTexture(uint32_t index, uint32_t binding);
+    void removeBuffer(uint32_t index);
+    int addSampler(const SamplerDesc& desc);  // the table index, or -1 after logging why
+    void bindTable(VkCommandBuffer cmd, VkPipelineBindPoint point) const;
 };
+
+// The texture binding that a texture's view belongs in.
+uint32_t textureBinding(const TextureDesc& desc);
 
 } // namespace gfx
 } // namespace rendvk

@@ -91,7 +91,9 @@ that `BF2_SLANG_ROOT` names. Configure stops if `slangc` is missing or reports a
 
 Shaders are compiled at build time. Each `Code/RendVk/Shaders/*.slang` listed in
 `BF2_REND_VK_SHADERS` (`RendVk.cmake`) becomes one SPIR-V module, and the modules are packed into
-`bin_linux/rendvk/shaders.pak` beside the client binary. The device loads the pack when it is
+`bin_linux/rendvk/shaders.pak` beside the client binary. Modules without entry points, such as
+`bindless.slang` (the bindless table every shader imports), are not listed; they are found through
+the include path and rebuild their importers through the depfile. The device loads the pack when it is
 created and builds its pipelines then. `BF2_REND_VK_SHADER_PACK=<path>` loads another pack. If the
 pack is missing or malformed, device creation fails with a log line and the client does not
 start. A client built this way logs
@@ -122,7 +124,8 @@ renderer shuts down.
   the Vulkan state shared by the layer's own files only.
 - `Code/RendVk/External/` holds vendored third-party code: VMA (`External/vma/README.md` names
   the release and checksums).
-- `Code/RendVk/Shaders/` holds the Slang sources. The pack format is described in
+- `Code/RendVk/Shaders/` holds the Slang sources. `bindless.slang` declares the bindless table
+  and must match `Gfx/Bindless.cpp`. The pack format is described in
   `Gfx/ShaderPack.h`, which reads it; `tools/rendvk/pack_shaders.py` writes it.
 - `Code/RendVk/D3D9Off/` is the D3D9 stand-in that replaces DXVK in the Vulkan build. It is
   compiled against DXVK's D3D9 headers into `bf2_rendvk_forward`, never into the renderer image.

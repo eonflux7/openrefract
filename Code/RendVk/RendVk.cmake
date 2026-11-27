@@ -40,8 +40,10 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     # The graphics layer: Vulkan, SDL and VMA only, no D3D or engine headers (Gfx/Device.h).
     find_package(Vulkan 1.3 REQUIRED)
     add_library(bf2_rendvk_gfx STATIC EXCLUDE_FROM_ALL
+        "${BF2_REND_VK_DIR}/Gfx/Bindless.cpp"
         "${BF2_REND_VK_DIR}/Gfx/Device.cpp"
         "${BF2_REND_VK_DIR}/Gfx/Resources.cpp"
+        "${BF2_REND_VK_DIR}/Gfx/Transient.cpp"
         "${BF2_REND_VK_DIR}/Gfx/ShaderPack.cpp"
         "${BF2_REND_VK_DIR}/Gfx/Vma.cpp")
     target_compile_features(bf2_rendvk_gfx PRIVATE cxx_std_17)
@@ -90,18 +92,24 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     endif()
     message(STATUS "rend-vk: slangc ${slangc_version} (${BF2_SLANGC})")
 
+    # Shaders with entry points, each compiled into one module. Modules they import (such as
+    # bindless.slang) are found through -I and tracked by the depfile.
     set(BF2_REND_VK_SHADERS triangle)
     set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/rendvk_shaders")
     get_target_property(client_dir bf2_client RUNTIME_OUTPUT_DIRECTORY)
     set(shader_pack "${client_dir}/rendvk/shaders.pak")
     set(pack_args)
     set(spirv_files)
+    # Warning 41012 ("profile implicitly upgraded") is off: Slang reports the capabilities of
+    # every possible lowering of an intrinsic such as Texture2D.Sample (sparse residency, min-lod,
+    # derivative control), not those it emits. spirv-val and the validation layer's shader checks
+    # see the capabilities a module really declares.
     foreach(name IN LISTS BF2_REND_VK_SHADERS)
         set(src "${BF2_REND_VK_DIR}/Shaders/${name}.slang")
         set(spv "${shader_dir}/${name}.spv")
         add_custom_command(OUTPUT "${spv}"
             COMMAND "${BF2_SLANGC}" "${src}" -target spirv -profile spirv_1_6 -fvk-use-entrypoint-name
-                    -warnings-as-errors all -I "${BF2_REND_VK_DIR}/Shaders" -depfile "${spv}.d" -o "${spv}"
+                    -warnings-as-errors all -warnings-disable 41012 -I "${BF2_REND_VK_DIR}/Shaders" -depfile "${spv}.d" -o "${spv}"
             DEPENDS "${src}" "${BF2_SLANGC}"
             DEPFILE "${spv}.d"
             COMMENT "slangc ${name}.slang"

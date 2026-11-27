@@ -154,6 +154,7 @@ void Device::Impl::destroyResourceState()
     if (!device)
         return;
     // The caller has waited for the device, so nothing is in use.
+    tearingDown = true;
     if (openBatch >= 0)
     {
         vkEndCommandBuffer(batches[openBatch].cmd);
@@ -183,6 +184,7 @@ void Device::Impl::destroyResourceState()
     });
     buffers = SlotPool<BufferRecord>();
     textures = SlotPool<TextureRecord>();
+    destroyTable();
 
     auto freeChunk = [this](const StagingChunk& c) { vmaDestroyBuffer(allocator, c.buffer, c.allocation); };
     std::for_each(openStaging.begin(), openStaging.end(), freeChunk);
@@ -235,6 +237,10 @@ bool Device::Impl::waitFor(uint64_t serial)
 
 void Device::Impl::releaseGarbage(const Garbage& g)
 {
+    if (g.textureDescriptor)
+        removeTexture(g.textureDescriptor, g.textureBinding);
+    if (g.bufferDescriptor)
+        removeBuffer(g.bufferDescriptor);
     if (g.view)
         vkDestroyImageView(device, g.view, nullptr);
     if (g.image)
@@ -300,7 +306,7 @@ VkCommandBuffer Device::Impl::uploadCmd()
     // overwrite.
     VkMemoryBarrier2 before{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
     before.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    before.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    before.dstStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
     cmdBarrier(cmd, &before, nullptr);
     return cmd;
 }
@@ -312,9 +318,10 @@ bool Device::Impl::submitUploads()
     UploadBatch& batch = batches[openBatch];
     openBatch = -1;
 
-    // Everything later in the queue, and the CPU reading readback buffers, sees the copies.
+    // Everything later in the queue, and the CPU reading readback buffers, sees the copies and
+    // clears.
     VkMemoryBarrier2 after{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
-    after.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    after.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
     after.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
     after.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_2_HOST_BIT;
     after.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT | VK_ACCESS_2_HOST_READ_BIT;
@@ -467,6 +474,8 @@ Buffer Device::createBuffer(const BufferDesc& desc)
     addr.buffer = r.buffer;
     r.address = vkGetBufferDeviceAddress(d.device, &addr);
     d.nameObject(VK_OBJECT_TYPE_BUFFER, reinterpret_cast<uint64_t>(r.buffer), desc.name);
+    if (has(desc.usage, BufferUsage::storage))
+        r.descriptor = d.addBuffer(r.buffer);
     return d.buffers.add<Buffer>(r);
 }
 
@@ -485,6 +494,7 @@ void Device::destroy(Buffer buffer)
     g.serial = d.lastUseSerial();
     g.buffer = r->buffer;
     g.allocation = r->allocation;
+    g.bufferDescriptor = r->descriptor;
     d.garbage.push_back(g);
     d.buffers.remove(buffer);
     d.collect();
@@ -576,7 +586,7 @@ Texture Device::createTexture(const TextureDesc& desc)
         }
 
         // A sampled texture rests in the shader-read layout from the start, so uploads and draws
-        // never meet an undefined layout. Render-target layouts come with render passes (M0.7).
+        // never meet an undefined layout. Render-target layouts come with render passes (M1).
         VkCommandBuffer cmd = d.uploadCmd();
         if (!cmd)
         {
@@ -590,6 +600,7 @@ Texture Device::createTexture(const TextureDesc& desc)
         toRead.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
         toRead.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
         cmdBarrier(cmd, nullptr, &toRead);
+        r.descriptor = d.addTexture(r.view, textureBinding(desc));
     }
     return d.textures.add<Texture>(r);
 }
@@ -610,6 +621,8 @@ void Device::destroy(Texture texture)
     g.image = r->image;
     g.view = r->view;
     g.allocation = r->allocation;
+    g.textureDescriptor = r->descriptor;
+    g.textureBinding = textureBinding(r->desc);
     d.garbage.push_back(g);
     d.textures.remove(texture);
     d.collect();

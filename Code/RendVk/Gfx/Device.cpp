@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -139,6 +140,7 @@ struct Features
     // Sets exactly the required features, for device creation.
     void require()
     {
+        core.features.samplerAnisotropy = VK_TRUE;
         v12.timelineSemaphore = VK_TRUE;
         v12.descriptorIndexing = VK_TRUE;
         v12.runtimeDescriptorArray = VK_TRUE;
@@ -155,6 +157,7 @@ struct Features
     // Names the first required feature that `this` (as queried from a GPU) lacks, or null.
     const char* missing() const
     {
+        if (!core.features.samplerAnisotropy) return "samplerAnisotropy";
         if (!v12.timelineSemaphore) return "timelineSemaphore";
         if (!v12.descriptorIndexing) return "descriptorIndexing";
         if (!v12.runtimeDescriptorArray) return "runtimeDescriptorArray";
@@ -368,10 +371,6 @@ bool Device::Impl::createFrames()
         alloc.commandBufferCount = 1;
         if (!check(vkAllocateCommandBuffers(device, &alloc, &f.cmd), "vkAllocateCommandBuffers"))
             return false;
-        VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-        fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-        if (!check(vkCreateFence(device, &fence, nullptr, &f.done), "vkCreateFence"))
-            return false;
         VkSemaphoreCreateInfo sem{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         if (!check(vkCreateSemaphore(device, &sem, nullptr, &f.acquired), "vkCreateSemaphore"))
             return false;
@@ -417,17 +416,6 @@ bool Device::Impl::createCheckPipeline(const ShaderPack& pack)
     VkShaderModule module = VK_NULL_HANDLE;
     if (!check(vkCreateShaderModule(device, &moduleInfo, nullptr, &module), "vkCreateShaderModule"))
         return false;
-
-    // One push constant: the address of the vertex buffer (Shaders/triangle.slang).
-    VkPushConstantRange push{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(uint64_t)};
-    VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    layoutInfo.pushConstantRangeCount = 1;
-    layoutInfo.pPushConstantRanges = &push;
-    if (!check(vkCreatePipelineLayout(device, &layoutInfo, nullptr, &checkLayout), "vkCreatePipelineLayout"))
-    {
-        vkDestroyShaderModule(device, module, nullptr);
-        return false;
-    }
 
     VkPipelineShaderStageCreateInfo stages[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO},
                                                  {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}};
@@ -476,7 +464,7 @@ bool Device::Impl::createCheckPipeline(const ShaderPack& pack)
     info.pMultisampleState = &multisample;
     info.pColorBlendState = &blend;
     info.pDynamicState = &dynamic;
-    info.layout = checkLayout;
+    info.layout = pipelineLayout;
     const VkResult r = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &checkPipeline);
     vkDestroyShaderModule(device, module, nullptr);
     if (!check(r, "vkCreateGraphicsPipelines"))
@@ -487,6 +475,24 @@ bool Device::Impl::createCheckPipeline(const ShaderPack& pack)
 }
 
 namespace {
+
+// The check's push constants and per-frame constants, as Shaders/triangle.slang declares them.
+struct CheckPush
+{
+    uint64_t frame;         // address of the frame's CheckFrame, in transient memory
+    uint32_t vertexBuffer;  // table indices
+    uint32_t texture;
+    uint32_t sampler;
+    uint32_t pad;
+};
+static_assert(sizeof(CheckPush) <= kPushConstantBytes, "push constants");
+
+struct CheckFrame
+{
+    float rotation[2];  // cos, sin of the triangle's angle
+    float pad[2];
+    float tint[4];
+};
 
 // The check's vertex buffer: positions and colours of the M0.5 triangle, read by triangle.slang.
 struct CheckVertex
@@ -547,6 +553,10 @@ bool Device::Impl::createCheckResources(Device& owner)
     checkTexture = owner.createTexture(td);
     if (!checkTexture)
         return false;
+    // Nearest filtering, so the checkerboard stays sharp on the triangle; not sampler 0.
+    SamplerDesc sd;
+    sd.magFilter = sd.minFilter = Filter::nearest;
+    checkSampler = owner.sampler(sd);
     for (uint32_t mip = 0; mip < kCheckTextureMips; ++mip)
     {
         std::vector<uint8_t> texels = checkMip(mip);
@@ -761,7 +771,7 @@ bool Device::Impl::buildSwapchain()
     return true;
 }
 
-bool Device::Impl::record(Frame& f, uint32_t image, const Colour& colour)
+bool Device::Impl::record(Frame& f, uint32_t image, const Colour& colour, uint64_t frameConstants)
 {
     vkResetCommandPool(device, f.pool, 0);
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -802,10 +812,15 @@ bool Device::Impl::record(Frame& f, uint32_t image, const Colour& colour)
     VkViewport viewport{0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f};
     VkRect2D scissor{{0, 0}, extent};
     vkCmdBindPipeline(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, checkPipeline);
+    bindTable(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS);
     vkCmdSetViewport(f.cmd, 0, 1, &viewport);
     vkCmdSetScissor(f.cmd, 0, 1, &scissor);
-    const uint64_t vertices = buffers.get(checkVertices)->address;
-    vkCmdPushConstants(f.cmd, checkLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(vertices), &vertices);
+    CheckPush push{};
+    push.frame = frameConstants;
+    push.vertexBuffer = buffers.get(checkVertices)->descriptor;
+    push.texture = textures.get(checkTexture)->descriptor;
+    push.sampler = checkSampler;
+    vkCmdPushConstants(f.cmd, pipelineLayout, kPushStages, 0, sizeof(push), &push);
     vkCmdDraw(f.cmd, 3, 1, 0, 0);
     vkCmdEndRendering(f.cmd);
 
@@ -872,13 +887,10 @@ void Device::Impl::destroy()
         vkDeviceWaitIdle(device);
         destroySwapchain(VK_NULL_HANDLE);
         if (checkPipeline) vkDestroyPipeline(device, checkPipeline, nullptr);
-        if (checkLayout) vkDestroyPipelineLayout(device, checkLayout, nullptr);
         checkPipeline = VK_NULL_HANDLE;
-        checkLayout = VK_NULL_HANDLE;
         for (Frame& f : frames)
         {
             if (f.acquired) vkDestroySemaphore(device, f.acquired, nullptr);
-            if (f.done) vkDestroyFence(device, f.done, nullptr);
             if (f.pool) vkDestroyCommandPool(device, f.pool, nullptr);
             f = Frame();
         }
@@ -936,7 +948,7 @@ std::unique_ptr<Device> Device::create(const DeviceDesc& desc)
     impl->window = static_cast<SDL_Window*>(desc.window);
     impl->presentMode = desc.presentMode;
     if (!impl->createInstance(validationWanted()) || !impl->pickGpu() || !impl->createDevice() ||
-        !impl->createResourceState() || !impl->createFrames() || !impl->chooseFormat() ||
+        !impl->createResourceState() || !impl->createTable() || !impl->createFrames() || !impl->chooseFormat() ||
         !impl->createCheckPipeline(*pack) || !impl->buildSwapchain())
     {
         impl->destroy();
@@ -955,9 +967,19 @@ Device::~Device()
 {
     destroy(impl_->checkVertices);
     destroy(impl_->checkTexture);
+    size_t transientBlocks = 0;
+    for (Impl::Frame& f : impl_->frames)
+    {
+        transientBlocks += f.transientBlocks.size();
+        for (Buffer b : f.transientBlocks)
+            destroy(b);
+        f.transientBlocks.clear();
+    }
     impl_->destroy();
-    logf("device destroyed after %llu presents; validation: %u errors, %u warnings",
-         static_cast<unsigned long long>(impl_->presented), g_validationErrors.load(),
+    logf("device destroyed after %llu presents; transient memory: %zu blocks, at most %llu bytes in "
+         "one frame; validation: %u errors, %u warnings",
+         static_cast<unsigned long long>(impl_->presented), transientBlocks,
+         static_cast<unsigned long long>(impl_->transientPeak), g_validationErrors.load(),
          g_validationWarnings.load());
 }
 
@@ -972,6 +994,10 @@ void Device::setPresentMode(PresentMode mode)
 bool Device::present(const Colour& colour)
 {
     Impl& d = *impl_;
+    // The slot's previous frame must be done before its command pool, acquire semaphore and
+    // transient memory are reused.
+    if (!d.openFrame())
+        return false;
     // Uploads recorded since the last frame go first, so this frame sees them.
     if (!d.submitUploads())
         return false;
@@ -984,19 +1010,18 @@ bool Device::present(const Colour& colour)
     }
     if (!d.swapchain)
     {
-        // Minimised: look again next time.
+        // Minimised: look again next time. Nothing was submitted, so the slot stays as it is.
+        d.discardFrame();
         d.rebuild = true;
         return true;
     }
 
     Impl::Frame& f = d.frames[d.frameIndex];
-    if (!check(vkWaitForFences(d.device, 1, &f.done, VK_TRUE, UINT64_MAX), "vkWaitForFences"))
-        return false;
-
     uint32_t image = 0;
     VkResult r = vkAcquireNextImageKHR(d.device, d.swapchain, UINT64_MAX, f.acquired, VK_NULL_HANDLE, &image);
     if (r == VK_ERROR_OUT_OF_DATE_KHR)
     {
+        d.discardFrame();
         d.rebuild = true;
         return true;
     }
@@ -1005,8 +1030,14 @@ bool Device::present(const Colour& colour)
     else if (!check(r, "vkAcquireNextImageKHR"))
         return false;
 
-    vkResetFences(d.device, 1, &f.done);
-    if (!d.record(f, image, colour))
+    // The check's per-frame constants: the triangle turns, one degree per frame.
+    const TransientAllocation constants = transient(sizeof(CheckFrame));
+    if (!constants)
+        return false;
+    const float angle = static_cast<float>(d.presented % 360) * 0.0174532925f;
+    const CheckFrame frame{{std::cos(angle), std::sin(angle)}, {0.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f}};
+    std::memcpy(constants.data, &frame, sizeof(frame));
+    if (!d.record(f, image, colour, constants.address))
         return false;
 
     VkSemaphoreSubmitInfo wait{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
@@ -1030,9 +1061,11 @@ bool Device::present(const Colour& colour)
     submit.pCommandBufferInfos = &cmd;
     submit.signalSemaphoreInfoCount = 2;
     submit.pSignalSemaphoreInfos = signal;
-    if (!check(vkQueueSubmit2(d.queue, 1, &submit, f.done), "vkQueueSubmit2"))
+    if (!check(vkQueueSubmit2(d.queue, 1, &submit, VK_NULL_HANDLE), "vkQueueSubmit2"))
         return false;
     d.submitted = serial;
+    f.serial = serial;
+    d.frameOpen = false;
 
     VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     present.waitSemaphoreCount = 1;

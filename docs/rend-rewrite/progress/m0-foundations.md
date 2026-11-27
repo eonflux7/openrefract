@@ -36,12 +36,81 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   pipeline from it (a fullscreen triangle is enough).
 - [x] **M0.6 Resources.** Done: see the notes below. Our own handles for buffers and textures, VMA allocation, staging
   uploads, and the format and usage enums that keep Vulkan types out of the renderer.
-- [ ] **M0.7 Frame loop and bindless.** Frames in flight on timeline semaphores, per-frame
+- [x] **M0.7 Frame loop and bindless.** Done: see the notes below. Frames in flight on timeline semaphores, per-frame
   transient allocations, and one bindless descriptor table for textures and buffers.
 
 ## Notes
 
 Newest first. Tag each entry with the task ID.
+
+### 2026-11-27 — M0.7 done
+
+Frames in flight pace on the device timeline, each frame has transient memory, and one bindless
+descriptor table holds every sampled texture, storage buffer and sampler. The check triangle now
+reads its vertices and samples its texture through the table, takes its rotation from transient
+memory, and turns one degree per frame.
+
+- Frames: the per-frame fences are gone. Each of the two frame slots records the serial its submit
+  signalled. A slot is opened by the first transient allocation or present after the previous
+  present, and opening waits on the timeline for that serial, two presents back, as the fence wait
+  did. A frame that presents nothing (minimised window, out-of-date acquire) drops its transient
+  memory and keeps its slot. The acquire semaphore and command pool are reused only after the wait.
+- Transient memory (`Gfx/Transient.cpp`, `Device::transient(size, alignment)`): each slot owns a
+  list of 4 MB upload-memory blocks (`Memory::upload` buffers, so they have handles and a GPU
+  address and can be bound as vertex, index, uniform, storage or indirect data). Allocations are
+  linear at a power-of-two alignment up to 256. A frame that needs more gets another block, which
+  the slot keeps; the device logs when a slot grows past one block and reports the block count and
+  the largest frame at destruction.
+- Bindless table (`Gfx/Bindless.cpp`, `Shaders/bindless.slang`): one descriptor set with
+  update-after-bind and partially-bound bindings: 2D, 2D-array, cube and 3D textures (0-3, one
+  shared index space, a texture written only into the binding of its view type), samplers (4) and
+  storage buffers as `ByteAddressBuffer` (5). Sizes on this GPU: 16384 per texture binding, 8192
+  buffers, 256 samplers; each is lowered to the GPU's update-after-bind limits and the device is
+  refused below 1024/1024/64. A sampled texture and a storage buffer get their index at creation
+  (`Device::descriptor`); the index is pointed back at a placeholder and reused once the timeline
+  passes the resource's last use. Index 0 of every binding is a placeholder: an opaque black texel
+  (what D3D9 reads without a texture) in each view type, and a zeroed 256-byte buffer. Samplers
+  (`Device::sampler(SamplerDesc)`) are created on first use and kept; sampler 0 is the default
+  (linear, wrap). `SamplerDesc` covers the D3D9 sampler states: min/mag/mip filters (mip "none"
+  clamps to one level), address modes, three border colours, anisotropy, mip bias and min LOD.
+  The device now enables `samplerAnisotropy`.
+- One pipeline layout for every pipeline: the table as set 0 and 128 bytes of push constants for
+  all stages. Buffers are still reachable by device address too; the check reads its vertices
+  through the table and its per-frame constants through a pointer, so both paths are used.
+- Upload batches now open and close with `ALL_TRANSFER` barriers instead of `COPY`, so clears and
+  fills recorded into a batch (the placeholders) are covered.
+- Slang: `-warnings-disable 41012`. Slang reports `Texture2D.Sample` as a profile upgrade, listing
+  the capabilities of every lowering (sparse residency, min-LOD, derivative control); the module it
+  emits declares only `Shader`, `RuntimeDescriptorArray` and `PhysicalStorageBufferAddresses`.
+  spirv-val and the validation layer still check what a module declares.
+- Slang refuses two arrays at one binding (E39001, overlap), so the texture view types have a
+  binding each instead of aliasing one. Writable storage buffers need a decision when the first
+  compute pass comes: a `RWByteAddressBuffer` view of binding 5 would alias it the same way.
+
+Checked (same machine as M0.4):
+
+- `bf2_rendvk_gfx`, `bf2_rendvk_forward` and `bf2_client` build with no warnings. `triangle.spv`
+  passes `spirv-val --target-env vulkan1.3`.
+- Quit through the menu's Quit button after 500 frames: the table was created at the sizes above,
+  the upload check read back intact, and the device was destroyed after 515 presents with 0 errors
+  and 0 warnings, no live resources reported, 2 transient blocks, at most 32 bytes in one frame.
+- The same with synchronization validation for 2000 frames: 0 errors, 0 warnings.
+- A stress build, not committed, run under synchronization validation for 600 frames and quit
+  through the menu: 4 KB transient blocks and 1000 allocations per frame at alignments 16 and 256
+  (each address checked), so each slot grew to 48 blocks; a 4x4 texture and a storage buffer
+  created, uploaded and destroyed every frame while two frames were in flight, the triangle
+  sampling the new texture every other second. 0 errors, 0 warnings; texture indices never went
+  above 4 with three alive, so freed indices were reused. Frames read back from the swapchain in
+  the same build showed the checkerboard through the table at the expected angle, and the texture
+  created that frame at a reused index (its colour, not the placeholder).
+
+- The D3D9 flavour (`linux-client` preset, option off) configured and built `bf2_client` from
+  this tree in a fresh directory, with no `RendVk` sources in it. This is the first full D3D9
+  rebuild since M0.2.
+
+Not checked: a minimised window and an out-of-date acquire (the paths that drop a frame), cube,
+3D and array textures in the table (only their placeholders were written), samplers other than
+the default and the nearest one, a full table, and anisotropic filtering on screen.
 
 ### 2026-11-27 — M0.6 done
 

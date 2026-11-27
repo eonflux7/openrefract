@@ -2,7 +2,7 @@
 //
 // No Vulkan types: the renderer names buffers and textures through these handles and enums only,
 // and the device (Device.h) maps them to Vulkan inside the layer. Design and progress:
-// docs/rend-rewrite/ (M0.6).
+// docs/rend-rewrite/ (M0.6, M0.7).
 #ifndef RENDVK_GFX_RESOURCES_H
 #define RENDVK_GFX_RESOURCES_H
 
@@ -153,6 +153,68 @@ struct TextureDesc
     uint32_t mipLevels = 1;  // at least 1, at most the full chain
     uint32_t layers = 1;     // array layers; 6 for a cube
     const char* name = nullptr;
+};
+
+enum class Filter : uint8_t
+{
+    nearest,
+    linear,
+};
+
+enum class MipFilter : uint8_t
+{
+    none,  // mip 0 only
+    nearest,
+    linear,
+};
+
+enum class AddressMode : uint8_t
+{
+    wrap,
+    mirror,
+    clamp,
+    border,
+};
+
+enum class BorderColour : uint8_t
+{
+    transparentBlack,
+    opaqueBlack,
+    opaqueWhite,
+};
+
+// How a shader samples a texture. Samplers live in the bindless table (Device::sampler); the
+// default value is the table's sampler 0.
+struct SamplerDesc
+{
+    Filter magFilter = Filter::linear;
+    Filter minFilter = Filter::linear;
+    MipFilter mipFilter = MipFilter::linear;
+    AddressMode addressU = AddressMode::wrap;
+    AddressMode addressV = AddressMode::wrap;
+    AddressMode addressW = AddressMode::wrap;
+    BorderColour border = BorderColour::transparentBlack;
+    uint8_t maxAnisotropy = 1;  // 1 is off; clamped to what the GPU offers
+    float mipBias = 0.0f;
+    float minLod = 0.0f;        // the most detailed level sampled
+};
+
+inline bool operator==(const SamplerDesc& a, const SamplerDesc& b)
+{
+    return a.magFilter == b.magFilter && a.minFilter == b.minFilter && a.mipFilter == b.mipFilter &&
+           a.addressU == b.addressU && a.addressV == b.addressV && a.addressW == b.addressW &&
+           a.border == b.border && a.maxAnisotropy == b.maxAnisotropy && a.mipBias == b.mipBias &&
+           a.minLod == b.minLod;
+}
+
+// Memory for the frame being built (Device::transient).
+struct TransientAllocation
+{
+    void* data = nullptr;  // CPU address, write-only; null if the allocation failed
+    uint64_t address = 0;  // GPU address of the same bytes
+    Buffer buffer;         // the block holding them, for binding as vertex, index or indirect data
+    uint64_t offset = 0;   // their offset in `buffer`
+    explicit operator bool() const { return data != nullptr; }
 };
 
 } // namespace gfx

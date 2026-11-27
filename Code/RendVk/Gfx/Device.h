@@ -5,7 +5,7 @@
 // include D3D headers, and the D3D9-off stand-in, which does, never includes Vulkan headers.
 //
 // Not thread-safe: one thread creates the device, its resources, uploads, presents and destroys
-// it. Design and progress: docs/rend-rewrite/ (M0.4 to M0.6).
+// it. Design and progress: docs/rend-rewrite/ (M0.4 to M0.7).
 #ifndef RENDVK_GFX_DEVICE_H
 #define RENDVK_GFX_DEVICE_H
 
@@ -60,13 +60,24 @@ public:
     // A different mode rebuilds the swapchain before the next present.
     void setPresentMode(PresentMode mode);
 
-    // Submits pending uploads, acquires the next swapchain image, clears it to `colour`, draws the
-    // check pipeline's triangle (Shaders/triangle.slang) over it, copies the check texture's mip
-    // levels into the top-left corner and presents it. The swapchain
+    // Ends the frame being built. Submits pending uploads, acquires the next swapchain image,
+    // clears it to `colour`, draws the check pipeline's triangle (Shaders/triangle.slang) over it,
+    // copies the check texture's mip levels into the top-left corner and presents it. The swapchain
     // follows the window's size in pixels; it is rebuilt when the surface reports a change. While
-    // the window has no area (minimised) nothing is presented. Returns false only on a device
-    // error, which is logged.
+    // the window has no area (minimised) nothing is presented and the frame's transient memory is
+    // dropped. Returns false only on a device error, which is logged.
+    //
+    // Up to two frames are in flight. The next frame starts with the first transient allocation
+    // or present after this one; it first waits for the GPU to finish the frame that last used its
+    // slot, two presents earlier.
     bool present(const Colour& colour);
+
+    // Reserves `size` bytes that the CPU writes and the GPU reads in the frame being built only:
+    // per-draw constants, dynamic vertices and indices. Valid until that frame's present; the GPU
+    // reads them during that frame, and the memory is reused two frames later. `alignment` is a
+    // power of two up to 256 (256 covers uniform-buffer offsets on every GPU). Returns an empty
+    // allocation, after logging why, on a bad size or alignment, or when memory runs out.
+    TransientAllocation transient(uint64_t size, uint32_t alignment = 16);
 
     // Resources. Creation returns the null handle, after logging why, if the description is
     // invalid or memory runs out. Destruction takes effect once the GPU has finished every
@@ -83,6 +94,19 @@ public:
 
     // The buffer's GPU address, for shaders that read it through a pointer. 0 for a stale handle.
     uint64_t address(Buffer buffer) const;
+
+    // Bindless table indices (Shaders/bindless.slang). A sampled texture is in the texture binding
+    // of its view type (2D, 2D array, cube, 3D), a storage buffer in the buffer binding, both from
+    // creation until it is destroyed; the index is then reused once the GPU is done with it.
+    // Index 0 of every binding is a placeholder (an opaque black texel, a zeroed buffer), returned
+    // for a stale handle or a resource that is not in the table.
+    uint32_t descriptor(Texture texture) const;
+    uint32_t descriptor(Buffer buffer) const;
+
+    // The table index of a sampler with this description, created on first use and kept for the
+    // device's life. Returns 0, the default sampler, after logging why, if the table's samplers
+    // are used up.
+    uint32_t sampler(const SamplerDesc& desc);
 
     // Copies `size` bytes into a gpu buffer at `offset` through staging memory. The copy is
     // recorded now and runs before the next frame, or at flushUploads; `data` can be reused at
