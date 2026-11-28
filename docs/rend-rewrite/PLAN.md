@@ -43,7 +43,8 @@ Done when: static, bundled and skinned meshes draw from a persistent GPU scene, 
 LOD-selected on the GPU and drawn with indirect draws, with native PBR materials (metal/roughness,
 linear) that the retail import layer builds when the content loads. An engine adapter replaces the
 `ObjectDrawer`: it keeps the calls the engine relies on and hands the scene a per-frame update, and
-no retail draw half, sort or occluder runs for meshes. Skinned meshes are skinned on the GPU from the
+no retail draw half, sort or occluder runs for meshes. Distance levels of detail are generated at
+import; retail's distance LODs are not used, and its environment maps are not loaded. Skinned meshes are skinned on the GPU from the
 bone matrices the engine computes. The terrain draws with its own native material, still on the
 retail patch geometry. No native system names a retail concept (the layering rule, README). Several
 maps draw, validation-clean, and a map reload works. Trees are not drawn yet: every vanilla tree is
@@ -57,7 +58,8 @@ Goal: our own GPU-driven heightfield renderer.
 
 Done when: the terrain is drawn from the level's raw heightmaps (`HeightmapPrimary.raw` and the
 `HeightmapSecondary_*.raw` ring), with its level of detail chosen and its tiles culled on the GPU
-(the scheme, CDLOD, clipmaps or another, is chosen when M4 starts). Near the camera it is drawn at
+(the scheme is chosen when M4 starts; CDLOD is the lead candidate, since a whole vanilla heightmap
+fits in GPU memory and the streaming that favours clipmaps is not needed). Near the camera it is drawn at
 the heightmap's full resolution, so roads, decals and the physics ground agree with it. The M3
 terrain material is used unchanged. Retail's patch geometry, its LOD tables and its CPU culler are
 out of the Vulkan build.
@@ -77,7 +79,9 @@ Goal: the look we want.
 
 Done when: clustered lighting for point lights (replacing retail's per-object light gathering),
 two-phase occlusion culling against a depth pyramid (moved from M3), cascaded shadows, ambient
-occlusion, anti-aliasing, fog, glow and the sun flare, and tonemapping are in, and the visual
+occlusion, anti-aliasing, fog, glow and the sun flare, a physical sky and atmosphere with clouds
+(replacing the sky dome), reflections (screen-space over the captured sky cube, with local probes
+and ray tracing as options), and tonemapping are in, and the visual
 direction is settled. The exact list is decided when M6 starts. M6 also
 decides what replaces the retail baked lighting, if anything: keeping retail's lightmaps (with
 their sun shadow giving way to the cascaded shadows), our own bake tool, or runtime global

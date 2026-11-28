@@ -48,9 +48,11 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   here and decided later; the instance structure must not depend on retail's. Result: a README
   section, `Code/RendVk/Material/` and the shader modules.
 - [ ] **M3.3 PBR shading baseline.** The standard surface lit by the sun as a directional light,
-  with diffuse ambient from the sky and specular ambient from an environment cube prefiltered when
-  the level loads, and with occlusion and shadow inputs. The shading takes any cube; which one a level
-  uses is the import layer's choice (M3.4). An exposure and a standard filmic tonemap replace the
+  with diffuse ambient from the sky and specular ambient from an environment cube, and with occlusion
+  and shadow inputs. The cube is captured from the scene's own sky when the level loads and
+  prefiltered (decision 8); the capture takes whatever sky draws, so M6's atmosphere replaces the
+  dome without changing it. Specular occlusion from the occlusion input keeps sheltered surfaces
+  from reflecting the open sky. An exposure and a standard filmic tonemap replace the
   clamp, so PBR output is viewable; M6 settles the look. The sky moves into the same light units so it
   sits with the scene. Checked against a reference (a furnace test and a few known materials), not
   against retail.
@@ -58,14 +60,14 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   code that knows their technique names. At template load each retail material becomes a native
   material instance: base to base colour (sRGB decoded to linear); detail and its normal map to the
   detail map, which covers 65% of the materials completely (M3.12); alpha test to cutout; parallax
-  detail to plain detail; roughness from the gloss data retail stores (where that is, the census did
-  not read: finding it is part of this task). Dirt and crack, in 21% of the materials, read tiling
+  detail to plain detail; roughness and metalness from the surface-class table (decision 11), with no
+  search for a gloss source in static content. Dirt and crack, in 21% of the materials, read tiling
   texture coordinate sets of their own and cannot be baked at load (M3.12), so they go to a retail
   surface module that the import layer owns: it composites base, detail, dirt and crack per pixel
   from their sets and hands the standard surface's inputs to the native lighting. The baked
   lightmap's channels become the instance's occlusion and shadow inputs, through its atlas offset;
   no material reads the lightmap itself, so M6 can replace the baked lighting (README, decisions).
-  The level's `Envmaps/EnvMap0.dds` becomes M3.3's environment cube. The translation is tuned by eye
+  The levels' `Envmaps/EnvMap0.dds` is not loaded (decision 8). The translation is tuned by eye
   on several maps; retail's look is not matched. The retail-shaped parts of the M2 queue
   (`queue::Material`'s feature bits, `queue::Lighting` and the retail formulas in `mesh.slang`)
   leave the build, and so do the leaf and trunk arms: no vanilla static object reaches them, since
@@ -101,9 +103,23 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   leave the per-frame list. A map unload empties the scene: the reload script requires exactly zero
   instances, cached objects included. The counters come first (live instances and changed matrices
   per frame, per mesh type), on a populated map with bots and vehicles.
+- [ ] **M3.14 Generated levels of detail.** Distance levels of detail are generated from each geom's
+  LOD 0 at import with meshoptimizer (decision 10), vendored and pinned as VMA is, and retail's
+  distance LODs are not imported. Each generated level records its simplification error, so the
+  culling pass (M3.6) selects by projected error. A bundled mesh is simplified per part, since its
+  parts move on their own, and borders between parts and between materials are locked; skinned
+  meshes keep their bone indices and weights, which simplification preserves because it only
+  collapses onto existing vertices. The generated levels keep LOD 0's texture coordinates and so
+  read LOD 0's lightmap. The LODs the engine selects explicitly are content states, not distance
+  levels: a weapon's hide LOD (`SingleFireComp`, `DefaultZoomComp`), the empty RPG
+  (`SoldierAnimation.cpp`) and a vehicle's cockpit LOD (`Camera.cpp`). The import layer keeps every
+  authored LOD as a variant the adapter selects explicitly, drawn as authored; automatic selection
+  (-1) uses the chain generated from LOD 0. The load-time cost is measured on the M3.11 maps, and the
+  results are cached with the effect cache if it is too high.
 - [ ] **M3.6 GPU culling and indirect draws.** A compute pass over the frame's live list tests each
-  instance's box against the frustum, picks its level of detail (keeping an explicit override) and
-  writes the draws per pipeline, drawn with indirect count draws. The distance cull and fade are the
+  instance's box against the frustum, picks its level of detail from M3.14's chain by projected error
+  (or the authored variant when the engine set one) and writes the draws per pipeline, drawn with
+  indirect count draws. The distance cull and fade are the
   engine's, applied before the adapter's list, until M6 sets the draw distance with the fog (PLAN.md).
   The transparent bucket is a small CPU list sorted at update time: fading instances and blended
   materials (1 static and 61 bundled in vanilla, mostly glass and cockpits; M3.12). Statistics of
@@ -120,16 +136,25 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   weights, the low-detail texture and the lightmap. Drawn on the retail patch geometry and CPU culler
   exactly as M2.9 left them, which stay in the retail layer until M4 replaces them; the terrain does
   not join the GPU scene. The hemi map is imported where the meshes that read it need it (M3.9).
+  Compact terrain is not ported unless vanilla content uses it (decision 12): the load logs the
+  compact flag, and if no vanilla level sets it, that arm logs and stops.
 - [ ] **M3.9 Bundled meshes.** The import layer puts the template's geometry into the pool in a
   packed layout of the renderer's own (vanilla uses one vertex declaration for 500 of its 506 bundled
-  files; M3.12), not through retail's buffer build. Materials: colour to base colour, the gloss in
-  the colour map's alpha (the `colormapgloss` techniques) to roughness, the normal map, the GI map
+  files; M3.12), not through retail's buffer build. Materials: colour to base colour, roughness and
+  metalness from the surface-class table, with the gloss in the colour map's alpha (the
+  `colormapgloss` techniques) varying roughness within the class's range (decision 11), the normal
+  map, the GI map
   (133 materials; retail multiplies diffuse and specular by it) to occlusion (whether the maps are
   coloured is checked here), the alpha modes to cutout and blended, and animated UVs (6 materials) to
   a per-instance UV transform. The SpecularLUT is dropped, and the env-mapped techniques need no
   translation (M3.3's specular ambient). Instances come through the adapter with a transform per part
   (M3.13). The depth-only queue (`RSMTZOnly`), transparency and the first-person draws go with them:
-  first person uses the renderer's second view (`+0xD4`) and draws after the world. Meshes drawn as
+  first person uses the renderer's second view (`+0xD4`) and draws after the world. Before the
+  depth-only queue is mapped, find what content reaches it; if it masks surfaces (water inside
+  hulls, for example) it becomes a native depth-mask material. The terrain's hemi map becomes a
+  general ambient input for these meshes: sky visibility and ground colour over the terrain, read at
+  the instance's position, so a vehicle under a building or in a valley is not lit by the open sky
+  before M6 has shadows and ambient occlusion. M6 decides whether its lighting replaces it. Meshes drawn as
   particles (`MeshParticleMesh`, most of `effects/`) are M5. Vehicles and props draw on several maps.
 - [ ] **M3.10 Skinned meshes.** The import layer puts the geometry into the pool in a packed layout
   of the renderer's own (two bones per vertex in vanilla). The engine's bone matrices (the pointer
@@ -144,8 +169,8 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   synchronization validation, each with a long shallow view for the transparent bucket; Release frame
   times against M2.11's with the CPU parts listed, including the adapter and the visual updates; a map
   reload with the zero-instance check; the menu over the scene; the D3D9 flavour still builds; and the
-  summary written. No map draws trees until M5, since every vanilla tree is overgrowth. Compact
-  terrain is checked by M3.8's load log and may not exist in vanilla content.
+  summary written. No map draws trees until M5, since every vanilla tree is overgrowth. The close
+  reports whether M3.8's load log found compact terrain in any vanilla level.
 
 ## Decisions
 
@@ -180,6 +205,30 @@ Owner decisions, 2026-11-28 (also in the README's decisions).
    M3 scene is small. Two-phase occlusion culling comes with the trees and the longer draw distances.
 7. **Trees and the foliage model are M5.** Every vanilla tree is overgrowth (M3.12), so M3 draws none
    and defines no foliage model; both come with overgrowth in M5.
+8. **Retail environment maps are dropped.** No env-mapped technique is translated, and the levels'
+   `Envmaps/EnvMap0.dds` is not loaded. The specular ambient cube is captured from the scene's own sky
+   when the level loads (M3.3), so it agrees with the lighting and new levels need no authored cube.
+   Specular occlusion from the occlusion input stands in for what the cube cannot know. M6 layers
+   reflections over it: screen-space reflections traced on the depth pyramid that two-phase
+   occlusion culling builds, local probes where the sky is wrong (towns, interiors), and ray-traced
+   reflections from the GPU scene as an option.
+9. **The sky dome is dropped.** A physical sky and atmosphere with clouds replaces it in M6, with the
+   sun and its colours imported from the level's sky settings. Until then the M2 dome draws as it
+   does, and no new work builds on it: M3.3's capture takes whatever sky draws.
+10. **Retail's distance LODs are dropped.** Distance levels of detail are generated at import with
+    meshoptimizer and selected by projected error (M3.14). The authored LODs the engine selects
+    explicitly (weapon states, cockpits) stay as variants drawn as authored.
+11. **Roughness and metalness come from a surface-class table.** Retail content has neither: its
+    gloss is a specular-strength mask for a fixed highlight, so any conversion to roughness is a
+    guess. The import layer classifies each material by its texture paths (metal, painted metal,
+    concrete, wood, glass and so on) and takes roughness and metalness from the class, tuned by eye.
+    Metalness is 0 except for bare metal, since paint is a dielectric. Gloss is not searched for in
+    static content; the bundled meshes' gloss in the colour map's alpha, which is already known,
+    varies roughness within the class's range.
+12. **Compact terrain is ported only if vanilla uses it** (M3.8). The target is vanilla content.
+13. **The lightmap's sun shadow is temporary.** Whatever M6 decides about baked lighting, the baked
+    sun shadow gives way to the cascaded shadows; only the occlusion and indirect channels can stay.
+    Nothing in M3 depends on the shadow channel beyond reading it as an input.
 
 ## Summary
 

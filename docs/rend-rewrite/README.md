@@ -71,8 +71,10 @@ them, the D3D9 stand-in and the texture bridge from the build (PLAN.md).
   loads, never at first draw.
 - Written from scratch. The retail `.fx` effects are not loaded; mods that ship their own effects
   will not render through this renderer.
-- Content inputs stay: diffuse, normal, specular and glow maps, baked lightmaps, terrain
-  hemi-maps, alpha-tested foliage. From M3 the retail import layer translates them, with the
+- Content inputs stay: base colour, normal, detail, dirt and crack layers, the bundled meshes' gloss
+  and GI maps, baked lightmaps, terrain hemi-maps, alpha. Retail techniques do not: environment maps,
+  the SpecularLUT, the sky dome and retail's distance LODs are dropped (decisions). From M3 the
+  retail import layer translates the inputs, with the
   technique keys mesh files carry, into native PBR material instances; no material record carries
   retail technique bits (decisions).
 
@@ -574,3 +576,12 @@ Newest last. A decision that replaces an earlier one says so.
 - 2026-11-28: The GPU visibility readback (decision of 2026-11-28 above) is not built in M3, since no
   reader outside drawing needs it. If it is built, an answer read without waiting is up to two frames
   old, with two frames in flight. Amends that decision.
+- 2026-11-28: Retail techniques are dropped where a native system replaces them; retail data is
+  converted. Retail's environment maps are not loaded: the specular ambient cube is captured from the
+  scene's own sky at level load, and M6 adds screen-space reflections over it (local probes and ray
+  tracing as options). The sky dome is replaced by a physical sky and atmosphere in M6. Retail's
+  distance LODs are replaced by levels generated at import with meshoptimizer; the authored LODs the
+  engine selects explicitly (weapon states, cockpits) stay as variants. Roughness and metalness come
+  from a surface-class table, not from a search for retail gloss. Compact terrain is ported only if
+  vanilla uses it. The lightmap's baked sun shadow gives way to cascaded shadows whatever M6 decides
+  about baked lighting. CDLOD is the lead candidate for M4's terrain (owner decision, M3).
