@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Survey the material layers of BF2 mesh files (M3.2 input).
+"""Survey the material layers of BF2 mesh files (M3.2, the content census).
 
 Reads every .staticmesh, .bundledmesh and .skinnedmesh in the given content archives the way the
 renderer's loaders read them (Geom/MeshTemplate.cpp loadFromStream and the three templates'

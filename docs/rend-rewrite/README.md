@@ -232,7 +232,7 @@ each stream holds the bytes the D3D9 body writes. The streams (base, extra textu
 tangents) lie one after another in one pool range and the 16-bit indices in another; the
 template's `m_gpuGeometry` (`Mesh/Mesh.h`) holds them with each stream's offset, stride and
 elements (usage, set and `VertexElement` type), and they go back to the pool when the template is
-destroyed. The record is the same for every mesh type, so bundled and skinned meshes fill it in M3 (M3.9, M3.10). The template has no
+destroyed. The record is the same for every mesh type, so bundled and skinned meshes fill it in M3 (M3.11, M3.12). The template has no
 D3D9 buffers: `m_vertexStream`, `m_uvStreams`, `m_tangentStream` and `m_indexBuffer` stay null, so
 the D3D9 draw paths that test them (`drawShadowMap`, the expansion pack's draw) return early; the
 Vulkan `drawVanilla` tests `m_gpuGeometry` instead (Queue and materials below). Each load logs a `StaticMesh:` line in the renderer log
@@ -460,14 +460,21 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
 ## How this is tracked
 
 - [PLAN.md](PLAN.md) lists the milestones, each with its goal, done condition and status.
-- `progress/mN-name.md` holds a milestone's tasks and notes. It is written when the milestone
-  starts. Task status lives only there.
-- Tasks are numbered `M<milestone>.<task>`, for example M0.3. Numbers are never reused; a dropped
-  task is struck through, not deleted.
+- `progress/mN-name.md` is a milestone's index, written when the milestone starts: a table of its
+  tasks with their status and what each builds on, the milestone's decisions in one line each (the
+  full entries are below), its summary and its milestone-wide notes. Task status lives only in that
+  table.
+- `progress/mN/NN-slug.md` holds one task: its scope, its done condition and its dated notes,
+  newest first. Images for the notes sit in the same folder. M0 to M2 predate this split and keep
+  their tasks and notes in the single milestone file.
+- Tasks are numbered `M<milestone>.<task>` in the order they are worked, for example M0.3. A task
+  that no commit cites yet can be renumbered or removed when the plan changes, and every reference
+  to it is updated in the same change. Once a commit cites a number, it stays; a dropped task that
+  has commits stays in the table as `dropped`.
 - Commit messages start with the task ID: `rend M0.3: clear the swapchain each frame`.
-  `git log --grep M0.3` then shows a task's history.
-- When a milestone ends, its file gets a short summary of what was learned and what changed in the
-  plan, and is not edited afterwards.
+  `git log --grep 'M0.3:'` then shows a task's history; the colon keeps M3.1 from matching M3.12.
+- When a milestone ends, its index gets a short summary of what was learned and what changed in the
+  plan, and its files are not edited afterwards.
 
 ## Decisions
 
