@@ -17,10 +17,16 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   back. Readers outside drawing still need their answer once the GPU culls. The default is the
   culling pass's per-instance visibility, read back a frame late without waiting (decision 4); a
   cheap CPU test on bounds is kept only for a reader that needs the answer in the same frame.
-  Retail's walk is not kept for them. For bundled meshes, how their parts' transforms arrive (wheels, turrets, doors); for
-  skinned meshes, where the bone matrices are and when they are final for the frame; the
-  first-person queues' own projection. Result: the scene's registration and update hooks, how readers
-  outside drawing get their visibility answer, and revisions to the tasks below.
+  Retail's walk is not kept for them. For each reader, where its answer comes from: the engine's own
+  distance or relevance test (as `Emitter::handleVisualUpdate` stamps `m_visibleFrame` from the view
+  distance), which stays as it is, or the renderer's culling, which then gets its answer as decision
+  4 sets out. The renderer's own readers, such as the streaming release that frees a template's device
+  resources from its instances' draw and visibility stamps (`BF2Render.cpp`), are replaced by the
+  GPU scene. For bundled meshes, how their parts' transforms arrive (wheels, turrets, doors); for
+  skinned meshes, where the bone matrices are, when they are final for the frame, and whether the
+  engine computes them (or picks an animation LOD) only for instances the renderer marked visible;
+  the first-person queues' own projection. Result: the scene's registration and update hooks, how
+  readers outside drawing get their visibility answer, and revisions to the tasks below.
 - [ ] **M3.2 Material system.** The native material system (decision 1). A small set of shading
   models, each with a typed parameter block: standard surface (PBR metal/roughness), foliage, and
   terrain; water, particles and decals are reserved for M5. Material instances are persistent:
