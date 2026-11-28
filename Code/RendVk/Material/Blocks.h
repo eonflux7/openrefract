@@ -12,27 +12,16 @@
 #ifndef RENDVK_MATERIAL_BLOCKS_H
 #define RENDVK_MATERIAL_BLOCKS_H
 
+#include "../Gfx/ShaderShared.h"
+
 #ifdef __cplusplus
-#include <cstdint>
 namespace rendvk {
 namespace material {
 namespace gpu {
-typedef uint32_t uint;
-struct alignas(16) float4
-{
-    float x, y, z, w;
-};
-struct alignas(16) uint4
-{
-    uint32_t x, y, z, w;
-};
-struct alignas(16) int4
-{
-    int32_t x, y, z, w;
-};
-#define RVK_PUBLIC
-#else
-#define RVK_PUBLIC public
+using ::rendvk::gpu::float4;
+using ::rendvk::gpu::int4;
+using ::rendvk::gpu::uint;
+using ::rendvk::gpu::uint4;
 #endif
 
 // Bytes per row of the material buffer.
@@ -78,6 +67,5 @@ static_assert(sizeof(StandardSurface) == 8 * kRowBytes, "StandardSurface is 8 ro
 } // namespace rendvk
 #endif
 
-#undef RVK_PUBLIC
 
 #endif // RENDVK_MATERIAL_BLOCKS_H

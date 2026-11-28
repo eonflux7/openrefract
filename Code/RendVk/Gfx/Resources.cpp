@@ -255,7 +255,7 @@ void Device::Impl::destroyResourceState()
         Garbage g;
         g.image = t.image;
         g.view = t.view;
-        g.attachmentView = t.attachmentView;
+        g.attachmentViews = std::move(t.attachmentViews);
         g.srgbView = t.srgbView;
         g.allocation = t.allocation;
         releaseGarbage(g);
@@ -325,8 +325,9 @@ void Device::Impl::releaseGarbage(const Garbage& g)
         removeBuffer(g.bufferDescriptor);
     if (g.view)
         vkDestroyImageView(device, g.view, nullptr);
-    if (g.attachmentView)
-        vkDestroyImageView(device, g.attachmentView, nullptr);
+    for (VkImageView v : g.attachmentViews)
+        if (v)
+            vkDestroyImageView(device, v, nullptr);
     if (g.srgbView)
         vkDestroyImageView(device, g.srgbView, nullptr);
     if (g.image)
@@ -742,7 +743,7 @@ void Device::destroy(Texture texture)
     g.serial = d.lastUseSerial();
     g.image = r->image;
     g.view = r->view;
-    g.attachmentView = r->attachmentView;
+    g.attachmentViews = std::move(r->attachmentViews);
     g.srgbView = r->srgbView;
     g.allocation = r->allocation;
     g.textureDescriptor = r->descriptor;

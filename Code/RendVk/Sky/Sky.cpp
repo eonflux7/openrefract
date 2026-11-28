@@ -1,7 +1,8 @@
-// rend-rewrite M2.10: the sky dome on the GPU; see Sky.h.
+// rend-rewrite M2.10, M3.4: the sky dome on the GPU; see Sky.h.
 #include "Sky.h"
 
 #include "../D3D9Off/Bridge.h"
+#include "../Light/Light.h"
 #include "../Scene/Scene.h"
 
 #include <cstdio>
@@ -37,8 +38,9 @@ struct SkyRecord
     AttributeRecord texcoord1;
     uint32_t textures[4];       // sky, cloud, cloud 2
     uint32_t samplers[4];       // clamp, wrap
+    float output[4];            // the factor on the output colour
 };
-static_assert(sizeof(SkyRecord) == 240, "SkyRecord matches sky.slang");
+static_assert(sizeof(SkyRecord) == 256, "SkyRecord matches sky.slang");
 
 // Shaders/sky.slang, Push.
 struct Push
@@ -53,8 +55,11 @@ struct State
     bool prepared = false;
     gfx::Pipeline list;
     gfx::Pipeline strip;
+    gfx::Pipeline captureList;   // the environment's capture: its format, no depth
+    gfx::Pipeline captureStrip;
     uint32_t clampSampler = 0;
     uint32_t wrapSampler = 0;
+    Frame captured;  // the frame offered to the environment, valid until light::update has run
 };
 
 State& state()
@@ -104,38 +109,19 @@ void multiply(const float* a, const float* b, float* out)
         }
 }
 
-} // namespace
-
-void draw(gfx::CommandList& cmd, const Frame& f)
+// Records the dome with `toClip` (a row-vector matrix into Vulkan clip space, y down) and the
+// output factor `output`, in a pass open on `cmd` whose pipelines `list` and `strip` fit.
+void record(gfx::CommandList& cmd, const Frame& f, const float* toClipMatrix, float output, gfx::Pipeline list,
+            gfx::Pipeline strip)
 {
     State& s = state();
-    if (!f.geometry || !f.geometry->vertices || !f.geometry->indices || f.indexCount == 0)
-    {
-        static bool logged = false;
-        logOnce(logged, "the sky template has no geometry in the pool; the dome is not drawn");
-        return;
-    }
     gfx::Device* const device = bridge::device();
-    if (!device || !s.prepared)
-    {
-        static bool logged = false;
-        logOnce(logged, "no device or no pipelines; the dome is not drawn");
-        return;
-    }
     const mesh::Geometry& g = *f.geometry;
 
     SkyRecord r{};
-    // The dome to clip space: its view-space placement times the scene's projection, y flipped into
-    // Vulkan's clip space. Element 15 is set to 1 after the multiplication, as retail sets it in its
-    // world-view-projection matrix (the w the dome's translation would give is replaced).
-    float toClip[16];
-    multiply(f.domeToView, scene::view().projection, toClip);
-    toClip[15] = 1.0f;
-    for (int row = 0; row < 4; ++row)
-        toClip[row * 4 + 1] = -toClip[row * 4 + 1];
     for (int column = 0; column < 4; ++column)
         for (int row = 0; row < 4; ++row)
-            r.toClip[column][row] = toClip[row * 4 + column];
+            r.toClip[column][row] = toClipMatrix[row * 4 + column];
 
     r.texOffset[0] = f.texOffset[0];
     r.texOffset[1] = f.texOffset[1];
@@ -172,6 +158,7 @@ void draw(gfx::CommandList& cmd, const Frame& f)
     r.textures[2] = device->descriptor(f.cloudTexture2);
     r.samplers[0] = s.clampSampler;
     r.samplers[1] = s.wrapSampler;
+    r.output[0] = output;
 
     const gfx::TransientAllocation table = device->transient(sizeof(r), 256);
     if (!table)
@@ -179,10 +166,82 @@ void draw(gfx::CommandList& cmd, const Frame& f)
     std::memcpy(table.data, &r, sizeof(r));
 
     Push push{device->descriptor(table.buffer), static_cast<uint32_t>(table.offset), {0, 0}};
-    cmd.setPipeline(f.strip ? s.strip : s.list);
+    cmd.setPipeline(f.strip ? strip : list);
     cmd.setIndexBuffer(g.indices.buffer, g.indices.offset, gfx::IndexType::uint16);
     cmd.pushConstants(&push, sizeof(push));
     cmd.drawIndexed(f.indexCount, 1, 0, 0);
+}
+
+// light::DrawCapture: the offered frame into one face of the environment's capture, unexposed.
+void drawCapture(gfx::CommandList& cmd, const float* worldToClip, void* user)
+{
+    const Frame& f = *static_cast<const Frame*>(user);
+    State& s = state();
+    float toClip[16];
+    multiply(f.domeToWorld, worldToClip, toClip);
+    toClip[15] = 1.0f;  // as in the scene (draw)
+    record(cmd, f, toClip, 1.0f, s.captureList, s.captureStrip);
+}
+
+// What the dome draws, for the environment: its geometry, mode, textures and lighting blend.
+uint64_t captureKey(const Frame& f)
+{
+    gfx::Device* const device = bridge::device();
+    uint64_t h = 1469598103934665603ull;  // FNV-1a over the fields
+    auto mix = [&h](uint64_t v) {
+        for (int i = 0; i < 8; ++i)
+        {
+            h ^= (v >> (i * 8)) & 0xFFu;
+            h *= 1099511628211ull;
+        }
+    };
+    mix(reinterpret_cast<uintptr_t>(f.geometry));
+    mix(static_cast<uint64_t>(f.mode));
+    mix(device->descriptor(f.skyTexture));
+    mix(device->descriptor(f.cloudTexture));
+    mix(device->descriptor(f.cloudTexture2));
+    uint32_t blend = 0;
+    std::memcpy(&blend, &f.lightingBlend, sizeof(blend));
+    mix(blend);
+    return h;
+}
+
+} // namespace
+
+void draw(gfx::CommandList& cmd, const Frame& f)
+{
+    State& s = state();
+    if (!f.geometry || !f.geometry->vertices || !f.geometry->indices || f.indexCount == 0)
+    {
+        static bool logged = false;
+        logOnce(logged, "the sky template has no geometry in the pool; the dome is not drawn");
+        return;
+    }
+    gfx::Device* const device = bridge::device();
+    if (!device || !s.prepared)
+    {
+        static bool logged = false;
+        logOnce(logged, "no device or no pipelines; the dome is not drawn");
+        return;
+    }
+
+    // The dome to clip space: its view-space placement times the scene's projection, y flipped into
+    // Vulkan's clip space. Element 15 is set to 1 after the multiplication, as retail sets it in its
+    // world-view-projection matrix (the w the dome's translation would give is replaced).
+    float toClip[16];
+    multiply(f.domeToView, scene::view().projection, toClip);
+    toClip[15] = 1.0f;
+    for (int row = 0; row < 4; ++row)
+        toClip[row * 4 + 1] = -toClip[row * 4 + 1];
+    const light::gpu::float4& exposure = scene::light().exposure;
+    record(cmd, f, toClip, exposure.x * exposure.z, s.list, s.strip);
+
+    s.captured = f;
+    light::CaptureSource source;
+    source.key = captureKey(f);
+    source.draw = drawCapture;
+    source.user = &s.captured;
+    light::offer(source);
 }
 
 void prepare()
@@ -199,22 +258,31 @@ void prepare()
     s.wrapSampler = device->sampler(wrap);
     // Both faces: the camera is inside the dome. Depth is tested against the far plane and not
     // written (Sky.h).
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < 4; ++i)
     {
+        const bool capture = i >= 2;
         gfx::PipelineDesc pd;
-        pd.name = i == 0 ? "sky dome" : "sky dome strip";
+        const bool strip = (i & 1) != 0;
+        pd.name = capture ? (strip ? "sky capture strip" : "sky capture") : (strip ? "sky dome strip" : "sky dome");
         pd.module = "sky";
         pd.vertexEntry = "vsSky";
         pd.fragmentEntry = "psSky";
-        pd.topology = i == 0 ? gfx::Topology::triangleList : gfx::Topology::triangleStrip;
+        pd.topology = strip ? gfx::Topology::triangleStrip : gfx::Topology::triangleList;
         pd.cull = gfx::CullMode::none;
         pd.colourCount = 1;
+        if (capture)
+        {
+            // The environment's capture: no depth (Light/Light.h).
+            pd.colourFormats[0] = light::kCaptureFormat;
+            (strip ? s.captureStrip : s.captureList) = device->createPipeline(pd);
+            continue;
+        }
         pd.colourFormats[0] = scene::kColourFormat;
         pd.depthFormat = scene::kDepthFormat;
         pd.depthStencil.depthTest = true;
         pd.depthStencil.depthWrite = false;
         pd.depthStencil.depthCompare = scene::kDepthCompare;
-        (i == 0 ? s.list : s.strip) = device->createPipeline(pd);
+        (strip ? s.strip : s.list) = device->createPipeline(pd);
     }
 }
 

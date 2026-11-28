@@ -10,7 +10,7 @@
 // Depth: retail projects the dome with a far plane of 2500 and tests it against the world's depth,
 // so it covers what nothing nearer drew. Here the dome is placed on the far plane (depth 0 in
 // reverse-Z), tested and not written: it fills exactly the pixels the world left empty, whatever
-// its size. No D3D or engine type appears here. Design: docs/rend-rewrite/ (M2.10).
+// its size. No D3D or engine type appears here. Design: docs/rend-rewrite/ (M2.10, M3.4).
 #ifndef RENDVK_SKY_SKY_H
 #define RENDVK_SKY_SKY_H
 
@@ -40,6 +40,9 @@ struct Frame
     // The dome's object space to view space, a D3D9 row-vector matrix: retail's world matrix before
     // its projection (the dome's rotation, scale and position, then the camera's rotation only).
     float domeToView[16] = {};
+    // The same before the camera's rotation: the dome in world space around the camera, for the
+    // environment's capture (M3.4).
+    float domeToWorld[16] = {};
     Mode mode = Mode::noClouds;
     float lightingBlend = 0.0f;   // the lit techniques' blend; 0 for the others
     float lightingColour[3] = {};
@@ -53,7 +56,11 @@ struct Frame
     float fogColour[3] = {};      // the underwater colour
 };
 
-// Draws the dome into the scene pass open on `cmd`, with the scene's projection (scene::view()).
+// Draws the dome into the scene pass open on `cmd`, with the scene's projection (scene::view()), in
+// the scene's light units: its linear colour times the environment's intensity and the exposure
+// (scene::light()). Offers the dome to the environment as its capture source (Light/Light.h), so the
+// ambient light is captured from it when it first draws and whenever its textures or mode change;
+// the cloud layers' scrolling does not capture again.
 void draw(gfx::CommandList& cmd, const Frame& frame);
 
 // Makes the pipelines and samplers. Called with the scene's (scene::prepare); later calls do

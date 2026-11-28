@@ -10,7 +10,8 @@
 // - under water (SkyDomeUnderWater): the fog colour.
 // The lit techniques (SkyDomeNV3xLit, SkyDomeNV3xNoCloudsLit) add the lighting colour times the
 // sky's alpha times the blend; the blend is 0 for the others. Colours are converted from the
-// content's gamma space to the scene's linear space.
+// content's gamma space to the scene's linear space and scaled by the record's output factor: in the
+// scene, the environment's intensity times the exposure (M3.4); in the environment's capture, 1.
 //
 // The dome is put on the far plane (depth 0 in reverse-Z) and its depth is not written: it fills
 // the pixels nothing else drew (Sky/Sky.h).
@@ -48,6 +49,7 @@ struct Record
     Attribute texcoord1;
     uint4 textures;     // sky, cloud, cloud 2
     uint4 samplers;     // clamp, wrap
+    float4 output;      // x: the factor on the output colour
 };
 
 static const uint kModeNoClouds = 0;
@@ -104,7 +106,7 @@ float4 psSky(SkyOut i) : SV_Target0
     const Record r = loadRecord();
     const uint mode = r.header.y;
     if (mode == kModeUnderWater)
-        return float4(toLinear(saturate(r.fogColour.rgb)), 1.0);
+        return float4(toLinear(saturate(r.fogColour.rgb)) * r.output.x, 1.0);
 
     float4 sky = g_textures2D[r.textures.x].Sample(g_samplers[r.samplers.x], i.uv);
     sky.rgb += r.lighting.rgb * (sky.a * r.lighting.w);
@@ -121,5 +123,5 @@ float4 psSky(SkyOut i) : SV_Target0
         const float4 layers = (cloud * r.clouds.z + cloud2 * r.clouds.w) * i.fade;
         colour = lerp(sky.rgb, layers.rgb, layers.a);
     }
-    return float4(toLinear(saturate(colour)), 1.0);
+    return float4(toLinear(saturate(colour)) * r.output.x, 1.0);
 }

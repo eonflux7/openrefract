@@ -74,7 +74,10 @@ void SkyDome::onRenderPathNotification(int unused)
     const Mat4 worldBeforeRotate = world;
     rendmath::rotMult(world, worldBeforeRotate, inverseView);
     for (int i = 0; i < 16; ++i)
+    {
         frame.domeToView[i] = world.m[i];
+        frame.domeToWorld[i] = worldBeforeRotate.m[i];
+    }
 
     // The textures and the cloud parameters the D3D9 body sets for the layers it draws.
     frame.skyTexture = ::rendvk::texture::of(m_skyTextureTex);

@@ -1,11 +1,13 @@
-// rend-rewrite M2.3, M2.8, M2.9: the 3D scene's frame; see Scene.h.
+// rend-rewrite M2.3, M2.8, M2.9, M3.4: the 3D scene's frame; see Scene.h.
 #include "Scene.h"
 
 #include "../D3D9Off/Bridge.h"
+#include "../Light/Light.h"
 #include "../Material/Material.h"
 #include "../Queue/Queue.h"
 #include "../Sky/Sky.h"
 #include "../Terrain/Terrain.h"
+#include "Spheres.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,8 +37,10 @@ struct FrameConstants
     float pointColour[4];
     float terrainSunColour[4];
     float terrainGIColour[4];
+    float retail[4];  // x: the scene value of the M2 shaders' output 1
+    light::gpu::LightFrame light;
 };
-static_assert(sizeof(FrameConstants) == 304, "FrameConstants matches frame.slang");
+static_assert(sizeof(FrameConstants) == 400, "FrameConstants matches frame.slang");
 
 void vec4(float out[4], const float in[3])
 {
@@ -72,6 +76,8 @@ struct State
     bool open = false;  // begin() opened the scene pass this frame
     FrameRef frame;
     View view;
+    light::gpu::LightFrame light{};
+    float ev100 = 15.0f;
 };
 
 State& state()
@@ -129,6 +135,12 @@ bool preparePipelines()
     tonemap.colourFormats[0] = device->swapchainFormat();
     s.tonemap = device->createPipeline(tonemap);
 
+    if (const char* ev = std::getenv("BF2_REND_VK_EV100"))
+    {
+        s.ev100 = static_cast<float>(std::atof(ev));
+        std::fprintf(stderr, "[rend-vk] scene: exposure EV100 %.2f (BF2_REND_VK_EV100)\n", s.ev100);
+        std::fflush(stderr);
+    }
     if (const char* grid = std::getenv("BF2_REND_VK_SCENE_GRID"))
     {
         s.gridOn = true;
@@ -324,6 +336,23 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     vec4(f.pointColour, lighting.pointColour);
     vec4(f.terrainSunColour, lighting.terrainSunColour);
     vec4(f.terrainGIColour, lighting.terrainGIColour);
+
+    // The native light, pre-exposed (Light/Blocks.h).
+    const Light& l = lighting.light;
+    const float exposure = light::exposureFromEv100(s.ev100);
+    light::gpu::LightFrame& lf = f.light;
+    const bool sun = l.sunDirection[0] != 0.0f || l.sunDirection[1] != 0.0f || l.sunDirection[2] != 0.0f;
+    lf.sunDirection = {l.sunDirection[0], l.sunDirection[1], l.sunDirection[2], sun ? 1.0f : 0.0f};
+    lf.sunIlluminance = {l.sunIlluminance[0], l.sunIlluminance[1], l.sunIlluminance[2], 0.0f};
+    lf.exposure = {exposure, 1.0f / exposure, l.environmentIntensity, 0.0f};
+    light::describe(lf);
+    s.light = lf;
+    // M2's retail-shaped shaders give display values; their 1 becomes the luminance of a white
+    // diffuser facing the sun.
+    const float sunLuminance =
+        0.2126f * l.sunIlluminance[0] + 0.7152f * l.sunIlluminance[1] + 0.0722f * l.sunIlluminance[2];
+    f.retail[0] = sunLuminance / 3.14159265f * exposure;
+    f.retail[1] = f.retail[2] = f.retail[3] = 0.0f;
     std::memcpy(constants.data, &f, sizeof(f));
     s.frame.buffer = device->descriptor(constants.buffer);
     s.frame.offset = static_cast<uint32_t>(constants.offset);
@@ -334,7 +363,10 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     pass.colourCount = 1;
     pass.colour[0].texture = s.colour;
     pass.colour[0].load = gfx::LoadOp::clear;
-    pass.colour[0].clear = kClearColour;
+    // The clear colour is a display value, like M2's shaders' output, and is scaled as theirs is.
+    const float clearScale = f.retail[0] > 0.0f ? f.retail[0] : 1.0f;
+    pass.colour[0].clear = gfx::Colour{kClearColour.r * clearScale, kClearColour.g * clearScale,
+                                       kClearColour.b * clearScale, 1.0f};
     pass.depth.texture = s.depth;
     pass.depth.depthLoad = gfx::LoadOp::clear;
     pass.depth.clearDepth = 0.0f;  // reverse-Z: the far plane
@@ -345,12 +377,18 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     }
     s.open = true;
     drawGrid(*cmd);
+    spheres::draw(*cmd, view, s.frame);
     return cmd;
 }
 
 FrameRef frame()
 {
     return state().frame;
+}
+
+const light::gpu::LightFrame& light()
+{
+    return state().light;
 }
 
 const View& view()
@@ -375,6 +413,7 @@ void end()
     if (!cmd)
         return;
     cmd->endPass();
+    light::update(*cmd);
 
     gfx::PassDesc pass;
     pass.name = "tonemap";
@@ -416,6 +455,8 @@ void prepare()
         material::registerPass(pass);
     }
     material::prepare();
+    light::prepare();
+    spheres::prepare();
     queue::prepare();
     terrain::prepare();
     sky::prepare();
@@ -423,7 +464,9 @@ void prepare()
 
 void release()
 {
+    spheres::release();
     material::release();
+    light::release();
     State& s = state();
     gfx::Device* const device = bridge::device();
     if (device)

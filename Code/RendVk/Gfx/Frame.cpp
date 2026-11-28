@@ -96,6 +96,26 @@ void Device::Impl::transition(TextureRecord& t, VkImageLayout layout)
     t.layout = layout;
 }
 
+VkImageView Device::Impl::attachmentView(TextureRecord& t, uint32_t mip, uint32_t layer)
+{
+    // The sampled view, if any, spans every mip level and shows one aspect; an attachment is one
+    // mip level and layer with every aspect.
+    const uint32_t index = mip * t.desc.layers + layer;
+    if (t.attachmentViews.size() <= index)
+        t.attachmentViews.resize(t.desc.mipLevels * t.desc.layers, VK_NULL_HANDLE);
+    VkImageView& view = t.attachmentViews[index];
+    if (view)
+        return view;
+    VkImageViewCreateInfo v{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    v.image = t.image;
+    v.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    v.format = vkFormat(t.desc.format);
+    v.subresourceRange = {aspectOf(*formatInfo(t.desc.format)), mip, 1, layer, 1};
+    if (!check(vkCreateImageView(device, &v, nullptr, &view), "vkCreateImageView (target)"))
+        view = VK_NULL_HANDLE;
+    return view;
+}
+
 bool Device::Impl::acquire()
 {
     if (image != UINT32_MAX)
@@ -393,9 +413,12 @@ bool CommandList::beginPass(const PassDesc& desc)
         colour[i] = d.textures.get(desc.colour[i].texture);
         if (!colour[i])
             return refuse("a stale colour target");
-        if (!has(colour[i]->desc.usage, TextureUsage::colorTarget) || colour[i]->desc.type != TextureType::tex2D)
-            return refuse("a colour target that is not a 2D texture made with colorTarget");
-        sizes[i] = {colour[i]->desc.width, colour[i]->desc.height};
+        const TextureDesc& td = colour[i]->desc;
+        if (!has(td.usage, TextureUsage::colorTarget) || td.type == TextureType::tex3D)
+            return refuse("a colour target that is not a 2D or cube texture made with colorTarget");
+        if (desc.colour[i].mip >= td.mipLevels || desc.colour[i].layer >= td.layers)
+            return refuse("a colour target's mip level or layer outside the texture");
+        sizes[i] = {std::max(td.width >> desc.colour[i].mip, 1u), std::max(td.height >> desc.colour[i].mip, 1u)};
     }
     TextureRecord* depth = nullptr;
     if (desc.depth.texture)
@@ -426,20 +449,11 @@ bool CommandList::beginPass(const PassDesc& desc)
         }
         else
         {
-            if (!colour[i]->attachmentView)
-            {
-                // The sampled view, if any, can span several mip levels; an attachment is one.
-                VkImageViewCreateInfo v{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-                v.image = colour[i]->image;
-                v.viewType = VK_IMAGE_VIEW_TYPE_2D;
-                v.format = vkFormat(colour[i]->desc.format);
-                v.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-                if (!check(vkCreateImageView(d.device, &v, nullptr, &colour[i]->attachmentView),
-                           "vkCreateImageView (target)"))
-                    return refuse("no view for a colour target");
-            }
+            const VkImageView view = d.attachmentView(*colour[i], a.mip, a.layer);
+            if (!view)
+                return refuse("no view for a colour target");
             d.transition(*colour[i], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            info.imageView = colour[i]->attachmentView;
+            info.imageView = view;
         }
         info.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         info.loadOp = vkLoad(a.load);
@@ -456,19 +470,11 @@ bool CommandList::beginPass(const PassDesc& desc)
     {
         const FormatInfo& fi = *formatInfo(depth->desc.format);
         stencil = fi.stencil;
-        if (!depth->attachmentView)
-        {
-            // The sampled view, if any, shows only the depth aspect; attachments need both.
-            VkImageViewCreateInfo v{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-            v.image = depth->image;
-            v.viewType = VK_IMAGE_VIEW_TYPE_2D;
-            v.format = vkFormat(depth->desc.format);
-            v.subresourceRange = {aspectOf(fi), 0, 1, 0, 1};
-            if (!check(vkCreateImageView(d.device, &v, nullptr, &depth->attachmentView), "vkCreateImageView (depth)"))
-                return refuse("no view for a depth target");
-        }
+        const VkImageView view = d.attachmentView(*depth, 0, 0);
+        if (!view)
+            return refuse("no view for a depth target");
         d.transition(*depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-        depthInfo.imageView = depth->attachmentView;
+        depthInfo.imageView = view;
         depthInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         depthInfo.loadOp = vkLoad(desc.depth.depthLoad);
         depthInfo.storeOp = VK_ATTACHMENT_STORE_OP_STORE;

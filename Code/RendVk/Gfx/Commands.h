@@ -53,12 +53,14 @@ enum class LoadOp : uint8_t
     discard,  // they are undefined; for targets the pass covers completely
 };
 
-// A colour target: a texture created with TextureUsage::colorTarget, or the swapchain image of
-// the frame being built.
+// A colour target: one mip level and layer of a 2D or cube texture created with
+// TextureUsage::colorTarget, or the swapchain image of the frame being built.
 struct ColourAttachment
 {
     Texture texture;
     bool swapchain = false;  // draw into the frame's swapchain image; `texture` is ignored
+    uint32_t mip = 0;        // the texture's mip level and layer (cube face) drawn into
+    uint32_t layer = 0;
     LoadOp load = LoadOp::load;
     Colour clear{0.0f, 0.0f, 0.0f, 0.0f};
 };
@@ -74,8 +76,8 @@ struct DepthAttachment
     uint8_t clearStencil = 0;
 };
 
-// The render area is the size of the first colour target (of the depth target if there is no
-// colour target); every other attachment must be at least that large.
+// The render area is the size of the first colour target at its mip level (of the depth target if
+// there is no colour target); every other attachment must be at least that large.
 struct PassDesc
 {
     ColourAttachment colour[kMaxColourTargets];

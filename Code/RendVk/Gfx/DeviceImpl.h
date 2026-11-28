@@ -148,7 +148,9 @@ struct TextureRecord
     VkImage image = VK_NULL_HANDLE;
     VmaAllocation allocation = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;  // the whole texture, for sampling; null if not sampled
-    VkImageView attachmentView = VK_NULL_HANDLE;  // mip 0, layer 0, all aspects; made by the first pass
+    // Attachment views, all aspects, one per mip level and layer (index mip * layers + layer), each
+    // made by the first pass that draws into it.
+    std::vector<VkImageView> attachmentViews;
     VkImageView srgbView = VK_NULL_HANDLE;  // TextureView::srgb; null if the texture has none
     TextureDesc desc;
     uint32_t descriptor = 0;  // index in the table's texture bindings; 0 if not sampled
@@ -170,7 +172,7 @@ struct Garbage
     VkBuffer buffer = VK_NULL_HANDLE;
     VkImage image = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;
-    VkImageView attachmentView = VK_NULL_HANDLE;
+    std::vector<VkImageView> attachmentViews;
     VkImageView srgbView = VK_NULL_HANDLE;
     VmaAllocation allocation = VK_NULL_HANDLE;
     // Table entries to point back at the placeholders and free with the object.
@@ -376,6 +378,8 @@ struct Device::Impl
     void swapchainTransition(VkImageLayout layout);
     // Records a barrier that moves a texture to `layout`, after everything recorded before it.
     void transition(TextureRecord& t, VkImageLayout layout);
+    // The attachment view of one mip level and layer of a target, made on first use; null on error.
+    VkImageView attachmentView(TextureRecord& t, uint32_t mip, uint32_t layer);
     // Logs `text` the first time it is passed; false after that.
     bool warnOnce(const std::string& text);
 

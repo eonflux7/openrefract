@@ -35,7 +35,8 @@ A README section, `Code/RendVk/Material/` and the shader modules are in.
 The system is in (README, Material system): `Code/RendVk/Material/` (registry, instances, material
 buffer, pipelines, the standard surface, the start-up check) and `Shaders/material.slang`,
 `standard.slang` and `materialcheck.slang`. Nothing draws through it yet; M3.4 adds the standard
-surface's `scene` entries and M3.5 fills it.
+surface's `scene` entries and M3.5 fills it. (Amended by M3.4: the `scene` entries come with
+M3.5's geometry.)
 
 Choices made here, each within the scope:
 - **Layouts are shared by a header, not generated or reflected.** `Material/Blocks.h` is valid C++

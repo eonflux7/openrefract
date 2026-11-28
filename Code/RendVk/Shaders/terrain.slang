@@ -257,7 +257,7 @@ float4 psPatch(PatchOut i) : SV_Target0
         }
     }
     const float3 result = colour * light * 2.0 * low * detailColour;
-    return float4(toLinear(max(result, 0.0)), 1.0);
+    return float4(toLinear(max(result, 0.0)) * f.retail.x, 1.0);
 }
 
 struct RingOut
@@ -320,5 +320,6 @@ float4 psRing(RingOut i) : SV_Target0
     const float low = lowDetail(g, component, 1.0, i.top, i.sideX, i.sideZ, i.weights);
     // Shared_PS_STNormal: lerp(0.5, top, c.x) * lerp(0.5, mountain, c.z) * colour * 4; lowDetail
     // has the 4 already.
-    return float4(toLinear(max(colour * low, 0.0)), 1.0);
+    const FrameConstants f = loadFrame(push.frameBuffer, push.frameOffset);
+    return float4(toLinear(max(colour * low, 0.0)) * f.retail.x, 1.0);
 }

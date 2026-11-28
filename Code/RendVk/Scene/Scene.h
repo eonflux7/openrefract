@@ -1,16 +1,18 @@
-// rend-rewrite M2.3, M2.8, M2.9, M2.10: the 3D scene's frame.
+// rend-rewrite M2.3, M2.8, M2.9, M2.10, M3.4: the 3D scene's frame.
 //
 // The world draws into a linear RGBA16F colour target with a D32F reverse-Z depth target (cleared
 // to 0, tested with greaterEqual), both the size of the swapchain. When the world is done, a
 // tonemap pass writes the scene into the UNORM swapchain in gamma space, and the menu and HUD draw
-// over it through the D3D9 stand-in as before. Shaders/frame.slang reads the frame's constants;
+// over it through the D3D9 stand-in as before. Since M3.4 every value in the scene target is
+// pre-exposed luminance (Light/Blocks.h); the exposure is EV100 15 unless BF2_REND_VK_EV100 sets it. Shaders/frame.slang reads the frame's constants;
 // Shaders/scene.slang holds the tonemap. No D3D or engine type appears here: the world half
 // (Scene/BF2RenderWorld.inc) reads the camera from IRenderView and hands its matrices over.
-// Design: docs/rend-rewrite/ (M2.3).
+// Design: docs/rend-rewrite/ (M2.3, M3.4).
 #ifndef RENDVK_SCENE_SCENE_H
 #define RENDVK_SCENE_SCENE_H
 
 #include "../Gfx/Device.h"
+#include "../Light/Blocks.h"
 
 #include <cstdint>
 
@@ -44,10 +46,21 @@ struct View
 View makeView(const float* worldToView, const float* projection, const float* cameraPosition,
               float nearPlane, float farPlane, bool orthographic);
 
-// The light of one frame, read from the light manager by the world half (M2.8): one directional
-// sun and the colours the queue's lighting models use (queue::Lighting). Colours are RGB.
+// The frame's native light (M3.4): one directional sun and the environment's intensity
+// (Light/Light.h). The retail layer converts the engine's light into it (readLighting).
+struct Light
+{
+    float sunDirection[3] = {0.0f, 0.0f, 0.0f};    // the direction the light travels; zero for no sun
+    float sunIlluminance[3] = {0.0f, 0.0f, 0.0f};  // lux, linear RGB, on a surface facing the sun
+    float environmentIntensity = 0.0f;             // cd/m2 per unit of the environment's radiance
+};
+
+// The light of one frame, read by the world half: the native light, and the colours M2's
+// retail-shaped lighting models use (queue::Lighting), removed with them (M3.5, M3.10). Colours are
+// RGB.
 struct Lighting
 {
+    Light light;
     float sunDirection[3] = {0.0f, 0.0f, 0.0f};  // the direction the light travels; zero for no sun
     float sunColour[3] = {0.0f, 0.0f, 0.0f};     // the static meshes' sun
     float skyColour[3] = {0.0f, 0.0f, 0.0f};     // the static meshes' sky (and the trunks' ambient)
@@ -85,6 +98,9 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting);
 // The constants of the scene begun last (frame.slang).
 FrameRef frame();
 
+// The light block of the scene begun last (Light/Blocks.h), as the frame constants hold it.
+const light::gpu::LightFrame& light();
+
 // The camera of the scene begun last, for a pass that builds its own matrices from the scene's
 // projection (the sky dome, M2.10).
 const View& view();
@@ -93,8 +109,9 @@ const View& view();
 // renderer (the terrain's world pass, M2.9); null when begin() did not open the scene this frame.
 gfx::CommandList* commands();
 
-// Ends the scene pass and tonemaps the scene into the swapchain, replacing everything in it. Does
-// nothing if begin() did not open the scene this frame.
+// Ends the scene pass, captures the environment if the sky asked for it (light::update), and
+// tonemaps the scene into the swapchain, replacing everything in it: AgX after the exposure every
+// pass has already applied. Does nothing if begin() did not open the scene this frame.
 void end();
 
 // Makes the scene's pipelines (the tonemap, the debug grid with BF2_REND_VK_SCENE_GRID, the

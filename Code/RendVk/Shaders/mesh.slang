@@ -248,5 +248,6 @@ float4 psMain(VsOut i) : SV_Target0
         light = i.sky * lightmap.b + i.sun * lightmap.g + f.pointColour.rgb * lightmap.r;
     }
     colour.rgb *= 2.0 * light;
-    return float4(toLinear(max(colour.rgb, 0.0)), colour.a);
+    const FrameConstants frame = loadFrame(push.frameBuffer, push.frameOffset);
+    return float4(toLinear(max(colour.rgb, 0.0)) * frame.retail.x, colour.a);
 }

@@ -5,6 +5,7 @@
 module frame;
 
 import bindless;
+import lighting;
 
 public struct FrameConstants
 {
@@ -27,6 +28,11 @@ public struct FrameConstants
     // them (Terrain::getSunColorRaw, getGIColorRaw), the values retail's terrain shader reads.
     public float4 terrainSunColour;
     public float4 terrainGIColour;
+    // x: the scene value of the M2 retail-shaped shaders' output 1 (Scene.cpp); removed with them.
+    public float4 retail;
+
+    // The native light (M3.4, Light/Blocks.h): sun, exposure, environment.
+    public LightFrame light;
 };
 
 public FrameConstants loadFrame(uint buffer, uint offset)

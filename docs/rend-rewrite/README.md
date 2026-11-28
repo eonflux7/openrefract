@@ -323,7 +323,8 @@ flare (`drawFlare` passes 1 and 2, with its occlusion query) is M6.
 ### Material system
 
 Since M3.3 the renderer has its own material system (`Code/RendVk/Material/`), the one the M3
-imports fill (decision of 2026-11-27); until M3.5 nothing draws through it, and static meshes still
+imports fill (decision of 2026-11-27); until M3.5 nothing but the material spheres (M3.4) draws
+through it, and static meshes still
 draw with M2's material records (Queue and materials above).
 
 - **Shading models** are registered, not listed in the system: a model has a name, a parameter
@@ -375,6 +376,45 @@ draw with M2's material records (Queue and materials above).
   `[rend-vk] material: check: 4 standard-surface cases evaluate on the GPU as expected`.
 - New content's material file format is not decided (M3.3 notes); `standard::Desc` is what one would
   fill.
+
+### Lighting
+
+Since M3.4 the renderer has its own lighting (`Code/RendVk/Light/`, `Shaders/lighting.slang`); the
+material spheres show it, and static meshes draw through it from M3.5.
+
+- **Units.** Illuminance in lux, luminance in cd/m2, linear Rec. 709. Every lit pass writes
+  luminance times the exposure (pre-exposure), so the RGBA16F scene holds values near 1. The
+  exposure is manual, saturation-based: EV100 15 unless `BF2_REND_VK_EV100` sets it. The tonemap is
+  AgX, then sRGB encoding (`Shaders/scene.slang`). The frame's light is one block,
+  `LightFrame` (`Light/Blocks.h`, shared with Slang like the material blocks), at the end of the
+  frame constants: the sun's direction and illuminance, the exposure, the environment's intensity
+  and its textures.
+- **The model.** `shade()` turns a shading model's `SurfaceInputs` into pre-exposed radiance: Lambert
+  diffuse and a GGX lobe (height-correlated Smith visibility, Schlick Fresnel), metal/roughness with
+  a dielectric reflectance of 0.04 and roughness clamped to 0.045; the sun times the shadow input;
+  the environment's diffuse light from nine SH coefficients and its specular light from a
+  prefiltered cube with Karis's split sum, with the multiple-scattering energy a single lobe loses
+  added back (Fdez-Aguera), times the occlusion input and the specular occlusion derived from it.
+- **The environment** is a cube of the sky captured when what draws the sky changes. The source
+  (today the dome, `Sky/Sky.cpp`) offers itself every frame with a key (`light::offer`); a new key
+  is captured at the end of that frame's scene (`light::update`, from `scene::end`): the source
+  draws each of five mip levels of each face itself, in its own units, and the cube is prefiltered
+  (128, six levels, perceptual roughness linear in the level) and projected onto SH
+  (`Shaders/environment.slang`). The environment's intensity gives the luminance of one stored unit,
+  so a physical sky (M6) replaces the dome without changing the lighting. The DFG table is made at
+  start-up. Retail's environment maps are not loaded (decisions).
+- **The retail layer's conversion** (`Scene/SceneLight.cpp`): the sun is the level's
+  `Lightmanager.sunColor` times 80,000 lux, and the dome's display colours become luminance at 0.2
+  times the sun's illuminance per unit; `BF2_REND_VK_SUN_LUX` and `BF2_REND_VK_SKY_RATIO` override
+  them for tuning. M2's retail-shaped shaders and the clear colour give display values; their 1
+  becomes the luminance of a white diffuser in the sun until M3.5 and M3.10 remove them.
+- **The check.** At every start `Light/Check.cpp` shades known cases on the GPU (white furnace, a
+  sky over a black ground, the sun on known materials, the DFG table) against references in C++ and
+  aborts the client on a difference. It logs `[rend-vk] light: check: the white furnace, a sky over a
+  black ground, the sun on 7 materials and the DFG table match their references`.
+- **Material spheres.** `BF2_REND_VK_SPHERES=1` draws two rows of standard-surface spheres five
+  metres in front of the camera, a white dielectric and gold at roughness 0 to 1, lit by the frame's
+  light.
 
 ### Texture bridge
 
@@ -428,7 +468,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   frame's camera from `IRenderView` (`makeView`: its world-to-view matrix, and its projection
   rebuilt as reverse-Z from the near and far distances), writes the frame constants
   (`Shaders/frame.slang`, read through the bindless table) and tonemaps the scene into the
-  swapchain (`Shaders/scene.slang`: clamp and sRGB encoding). `Scene/BF2RenderWorld.inc` is the
+  swapchain (`Shaders/scene.slang`: AgX and sRGB encoding since M3.4). `Spheres.{h,cpp}` are the
+  material spheres (`BF2_REND_VK_SPHERES`, Lighting above). `Scene/BF2RenderWorld.inc` is the
   world half of `renderFrame` in the Vulkan build: it keeps the D3D9 half's order and CPU work
   (light frame, particle frame, the `ObjectDrawer`'s queue fill, the fog update the nametags read),
   opens the scene with the camera and the light manager's light (`SceneLight.cpp`, M2.8), calls the ported passes in their places and logs each unported one once
@@ -467,6 +508,11 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   shared with Slang (`Blocks.h`), the standard surface (`Standard.{h,cpp}`) and the start-up check
   (`Check.{h,cpp}`); its shaders are `Shaders/material.slang`, `standard.slang` and
   `materialcheck.slang`.
+- `Code/RendVk/Light/` is the native lighting's CPU side (M3.4, Lighting above): the light block
+  shared with Slang (`Blocks.h`), exposure and the environment's capture and filtering
+  (`Light.h`, `Environment.cpp`) and the start-up check (`Check.{h,cpp}`); its shaders are
+  `Shaders/lighting.slang`, `environment.slang` and `lightcheck.slang`. `Gfx/ShaderShared.h` holds
+  the row types that `Light/Blocks.h` and `Material/Blocks.h` are written in.
 - `Code/RendVk/Queue/` is the world's draw queue and material records (M2.7, Queue and materials
   above), drawn with `Shaders/mesh.slang`.
 - `Code/RendVk/Draw2D/` is the 2D draw helper (menu, HUD, fonts): one vertex format, one shader
