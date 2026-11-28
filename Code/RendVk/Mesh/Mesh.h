@@ -63,12 +63,13 @@ struct Stream
 // Static meshes (Mesh/StaticMeshBuffers.inc), slot by slot as the template's D3D9 buffers:
 // - 0, m_vertexStream: position, normal and the first texture coordinates. Compressed
 //   (StaticMeshTemplate::getCompressVertexData, 16 bytes): position short4 at 0, x, y, z to be
-//   multiplied by the template's decompress scale, w the vertex's bend weight (1 for roads); normal
+//   multiplied by the template's decompress scale, w the file's tangent flip byte (1 for roads); normal
 //   dec3n or colour at 8, as the device's caps chose (packNormal); texture coordinates short2 at
 //   12, times the template's uv scale. Uncompressed (32 bytes): float3, float3, float2.
 // - 1 to 5, m_uvStreams[0..4]: the extra texture coordinate sets D3D9 creates (texcoord 1 to 5),
 //   short2 (compressed) or float2.
-// - 6, m_tangentStream: one or two tangents, dec3n or colour (compressed) or float3.
+// - 6, m_tangentStream: the first tangent as short4n, w the bitangent's sign (+1 or -1: the bitangent is
+//   w * cross(normal, tangent)), from the file's flip byte (M3.5). Not the D3D9 body's bytes.
 struct Geometry
 {
     static const int kMaxStreams = 8;

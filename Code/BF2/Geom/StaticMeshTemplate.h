@@ -9,6 +9,7 @@
 #include "MeshTemplate.h"
 #if defined(BF2_REND_VK)
 #include "../../RendVk/Mesh/Mesh.h"   // rend-rewrite: StaticMeshTemplate::m_gpuGeometry
+#include "../../RendVk/Import/StaticMesh.h"   // rend-rewrite: StaticMeshTemplate::m_import
 #endif
 
 #include <map>
@@ -384,6 +385,7 @@ public:
     OccluderGroupVector m_occluderGroups;       // +0x2BC
 #if defined(BF2_REND_VK)
     ::rendvk::mesh::Geometry m_gpuGeometry;   // rend-rewrite M2.6: in place of the buffers
+    ::rendvk::retail::StaticTemplate m_import;   // rend-rewrite M3.5: parts and material instances
 #endif
 };
 

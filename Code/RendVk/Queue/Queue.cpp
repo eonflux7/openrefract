@@ -1,13 +1,13 @@
-// rend-rewrite M2.7, M2.8: the world's draw queue and material records; see Queue.h.
+// rend-rewrite M2.7, M3.5: the world's draw queue; see Queue.h.
 #include "Queue.h"
 
 #include "../D3D9Off/Bridge.h"
+#include "../Material/Standard.h"
 #include "../Scene/Scene.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
-#include <functional>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -17,7 +17,7 @@ namespace queue {
 
 namespace {
 
-// The records Shaders/mesh.slang reads; every field is a 16-byte row.
+// The records Shaders/meshscene.slang reads; every field is a 16-byte row.
 
 // One vertex attribute: byte offset of vertex 0's element from the start of the vertex buffer,
 // stride, element type (gfx::VertexElement). A stride of 0 reads element type `unused`.
@@ -29,7 +29,7 @@ struct AttributeRecord
     uint32_t pad;
 };
 
-constexpr int kTexcoordSets = 6;
+constexpr int kTexcoordSets = 8;
 
 struct GeometryRecord
 {
@@ -38,20 +38,10 @@ struct GeometryRecord
     float scale[4];     // position x, y, z, texture coordinates
     AttributeRecord position;
     AttributeRecord normal;
+    AttributeRecord tangent;
     AttributeRecord texcoord[kTexcoordSets];
 };
-static_assert(sizeof(GeometryRecord) == 160, "GeometryRecord matches mesh.slang");
-
-struct MaterialRecord
-{
-    uint32_t features;
-    uint32_t sampler;
-    float alphaRef;
-    uint32_t lighting;     // Lighting
-    uint32_t textures[4];  // bindless 2D texture indices by Layer
-    uint32_t texcoord[4];  // texture coordinate set by Layer
-};
-static_assert(sizeof(MaterialRecord) == 48, "MaterialRecord matches mesh.slang");
+static_assert(sizeof(GeometryRecord) == 208, "GeometryRecord matches meshscene.slang");
 
 // The columns of an affine world matrix: world component j is dot(float4(p, 1), column[j]).
 struct TransformRecord
@@ -62,65 +52,50 @@ struct TransformRecord
 struct DrawRecord
 {
     uint32_t geometry;
-    uint32_t material;
     uint32_t transform;
+    uint32_t material;        // the instance's row address in the material buffer
+    uint32_t bakedTexture;    // bindless 2D texture index; 0 for none
     float opacity;
-    uint32_t lightmap;        // bindless 2D texture index; 0 (the placeholder) for none
-    uint32_t lightmapSet;     // texture coordinate set
-    float lightScale;
+    uint32_t bakedSet;        // texture coordinate set
+    uint32_t bakedChannels;   // occlusion, shadow, light channel in bits 0-7, 8-15, 16-23; 0xFF none
     uint32_t pad;
-    float lightmapOffset[4];  // uv * xy + zw
+    float bakedTransform[4];  // uv * xy + zw
+    float bakedLight[4];      // rgb: lux per unit of the light channel
 };
-static_assert(sizeof(DrawRecord) == 48, "DrawRecord matches mesh.slang");
+static_assert(sizeof(DrawRecord) == 64, "DrawRecord matches meshscene.slang");
 
-// Shaders/mesh.slang, Push.
+// Shaders/meshscene.slang, MeshPush.
 struct Push
 {
     uint32_t frameBuffer;
     uint32_t frameOffset;
     uint32_t tableBuffer;
     uint32_t geometryOffset;
-    uint32_t materialOffset;
     uint32_t transformOffset;
     uint32_t drawOffset;
     uint32_t draw;
+    uint32_t materialBuffer;
 };
+static_assert(sizeof(Push) == 32, "Push matches meshscene.slang");
 
 // A queued draw with its records' indices.
 struct Item
 {
     const mesh::Geometry* geometry;
     uint32_t geometryIndex;
-    uint32_t material;
     uint32_t transform;
+    uint32_t material;  // row address
+    gfx::Pipeline pipeline;
     uint32_t firstIndex;
     uint32_t indexCount;
     int32_t vertexOffset;
     float opacity;
     float distance;
-    uint8_t pipeline;  // pipelineIndex()
-    uint8_t lightmapSet;
-    gfx::Texture lightmap;
-    float lightScale;
-    float lightmapOffset[4];
-};
-
-struct PairHash
-{
-    size_t operator()(const std::pair<const void*, uint32_t>& p) const
-    {
-        return std::hash<const void*>()(p.first) ^ (size_t(p.second) * 0x9E3779B97F4A7C15ull);
-    }
+    Baked baked;
 };
 
 struct State
 {
-    bool prepared = false;
-    gfx::Pipeline pipelines[8];  // pipelineIndex()
-    uint32_t sampler = 0;
-
-    std::unordered_map<std::pair<const void*, uint32_t>, uint32_t, PairHash> materialIndex;
-    std::vector<Material> materials;
     std::unordered_map<const float*, uint32_t> transformIndex;
     std::vector<TransformRecord> transforms;
     std::unordered_map<const mesh::Geometry*, uint32_t> geometryIndex;
@@ -134,12 +109,6 @@ State& state()
 {
     static State s;
     return s;
-}
-
-// Pipelines by bucket, face culling and topology.
-uint8_t pipelineIndex(Bucket bucket, bool twoSided, bool strip)
-{
-    return static_cast<uint8_t>((bucket == Bucket::transparent ? 4 : 0) | (twoSided ? 2 : 0) | (strip ? 1 : 0));
 }
 
 void logOnce(bool& logged, const char* what)
@@ -180,23 +149,9 @@ GeometryRecord geometryRecord(const mesh::Geometry& g)
     r.scale[3] = g.texcoordScale;
     r.position = attribute(g, mesh::Usage::position, 0);
     r.normal = attribute(g, mesh::Usage::normal, 0);
+    r.tangent = attribute(g, mesh::Usage::tangent, 0);
     for (int i = 0; i < kTexcoordSets; ++i)
         r.texcoord[i] = attribute(g, mesh::Usage::texcoord, static_cast<uint8_t>(i));
-    return r;
-}
-
-MaterialRecord materialRecord(gfx::Device& device, const Material& m, uint32_t sampler)
-{
-    MaterialRecord r{};
-    r.features = m.features;
-    r.sampler = sampler;
-    r.alphaRef = m.alphaRef;
-    r.lighting = static_cast<uint32_t>(m.lighting);
-    for (int i = 0; i < kLayerCount; ++i)
-    {
-        r.textures[i] = device.descriptor(m.textures[i]);
-        r.texcoord[i] = m.texcoord[i] < kTexcoordSets ? m.texcoord[i] : 0;
-    }
     return r;
 }
 
@@ -215,8 +170,6 @@ uint32_t place(uint64_t& size, size_t count, size_t recordSize)
 void beginFrame()
 {
     State& s = state();
-    s.materialIndex.clear();
-    s.materials.clear();
     s.transformIndex.clear();
     s.transforms.clear();
     s.geometryIndex.clear();
@@ -225,28 +178,21 @@ void beginFrame()
     s.items[1].clear();
 }
 
-uint32_t findMaterial(const void* owner, uint32_t variant)
-{
-    State& s = state();
-    const auto it = s.materialIndex.find(std::make_pair(owner, variant));
-    return it == s.materialIndex.end() ? kNoMaterial : it->second;
-}
-
-uint32_t addMaterial(const void* owner, uint32_t variant, const Material& material)
-{
-    State& s = state();
-    const auto inserted =
-        s.materialIndex.emplace(std::make_pair(owner, variant), static_cast<uint32_t>(s.materials.size()));
-    if (inserted.second)
-        s.materials.push_back(material);
-    return inserted.first->second;
-}
-
 void add(const Draw& draw)
 {
     State& s = state();
     if (!draw.geometry || !draw.geometry->indices || !draw.geometry->vertices || !draw.indexCount ||
-        !draw.transform || draw.material >= s.materials.size())
+        !draw.transform)
+        return;
+    const uint32_t address = material::address(draw.material);
+    if (address == ~0u)
+        return;
+    material::State pipelineState = material::state(draw.material);
+    if (draw.bucket == Bucket::transparent)
+        pipelineState.alpha = material::AlphaMode::blended;
+    const gfx::Pipeline pipeline =
+        material::pipeline(material::model(draw.material), scene::kMaterialPass, pipelineState);
+    if (!pipeline)
         return;
 
     uint32_t transform;
@@ -276,19 +222,17 @@ void add(const Draw& draw)
     Item item;
     item.geometry = draw.geometry;
     item.geometryIndex = geometry;
-    item.material = draw.material;
     item.transform = transform;
+    item.material = address;
+    item.pipeline = pipeline;
     item.firstIndex = draw.firstIndex;
     item.indexCount = draw.indexCount;
     item.vertexOffset = draw.vertexOffset;
     item.opacity = draw.opacity;
     item.distance = draw.distance;
-    item.pipeline = pipelineIndex(draw.bucket, (s.materials[draw.material].features & featureTwoSided) != 0,
-                                  draw.strip);
-    item.lightmapSet = draw.lightmapSet < kTexcoordSets ? draw.lightmapSet : 0;
-    item.lightmap = draw.lightmapSet < kTexcoordSets ? draw.lightmap : gfx::Texture{};
-    item.lightScale = draw.lightScale;
-    std::memcpy(item.lightmapOffset, draw.lightmapOffset, sizeof(item.lightmapOffset));
+    item.baked = draw.baked;
+    if (item.baked.texcoordSet >= kTexcoordSets)
+        item.baked.texture = gfx::Texture();
     s.items[draw.bucket == Bucket::transparent ? 1 : 0].push_back(item);
 }
 
@@ -299,10 +243,10 @@ void flush(gfx::CommandList& cmd, Bucket bucket)
     if (items.empty())
         return;
     gfx::Device* const device = bridge::device();
-    if (!device || !s.prepared)
+    if (!device)
     {
         static bool logged = false;
-        logOnce(logged, "no device or no pipelines; queued draws are dropped");
+        logOnce(logged, "no device; queued draws are dropped");
         items.clear();
         return;
     }
@@ -312,8 +256,8 @@ void flush(gfx::CommandList& cmd, Bucket bucket)
                          [](const Item& a, const Item& b) { return a.distance > b.distance; });
     else
         std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
-            if (a.pipeline != b.pipeline)
-                return a.pipeline < b.pipeline;
+            if (a.pipeline.index != b.pipeline.index)
+                return a.pipeline.index < b.pipeline.index;
             if (a.material != b.material)
                 return a.material < b.material;
             if (a.geometryIndex != b.geometryIndex)
@@ -324,7 +268,6 @@ void flush(gfx::CommandList& cmd, Bucket bucket)
     // The frame's records so far and this bucket's draw records, in one transient allocation.
     uint64_t size = 0;
     const uint32_t geometryOffset = place(size, s.geometries.size(), sizeof(GeometryRecord));
-    const uint32_t materialOffset = place(size, s.materials.size(), sizeof(MaterialRecord));
     const uint32_t transformOffset = place(size, s.transforms.size(), sizeof(TransformRecord));
     const uint32_t drawOffset = place(size, items.size(), sizeof(DrawRecord));
     const gfx::TransientAllocation table = device->transient(size, 256);
@@ -338,33 +281,46 @@ void flush(gfx::CommandList& cmd, Bucket bucket)
         GeometryRecord* out = reinterpret_cast<GeometryRecord*>(base + geometryOffset);
         for (const mesh::Geometry* g : s.geometries)
             *out++ = geometryRecord(*g);
-        MaterialRecord* m = reinterpret_cast<MaterialRecord*>(base + materialOffset);
-        for (const Material& material : s.materials)
-            *m++ = materialRecord(*device, material, s.sampler);
         std::memcpy(base + transformOffset, s.transforms.data(), s.transforms.size() * sizeof(TransformRecord));
         DrawRecord* d = reinterpret_cast<DrawRecord*>(base + drawOffset);
         for (const Item& item : items)
         {
-            DrawRecord r{item.geometryIndex, item.material, item.transform, item.opacity,
-                         device->descriptor(item.lightmap), item.lightmapSet, item.lightScale, 0, {}};
-            std::memcpy(r.lightmapOffset, item.lightmapOffset, sizeof(r.lightmapOffset));
+            DrawRecord r{};
+            r.geometry = item.geometryIndex;
+            r.transform = item.transform;
+            r.material = item.material;
+            r.opacity = item.opacity;
+            const Baked& b = item.baked;
+            r.bakedTexture = device->descriptor(b.texture);
+            r.bakedSet = b.texcoordSet;
+            r.bakedChannels = uint32_t(b.occlusionChannel) | uint32_t(b.shadowChannel) << 8 |
+                              uint32_t(b.lightChannel) << 16;
+            std::memcpy(r.bakedTransform, b.uvTransform, sizeof(r.bakedTransform));
+            r.bakedLight[0] = b.light[0];
+            r.bakedLight[1] = b.light[1];
+            r.bakedLight[2] = b.light[2];
             *d++ = r;
         }
     }
 
     const scene::FrameRef frame = scene::frame();
-    Push push{frame.buffer, frame.offset, device->descriptor(table.buffer),
-              static_cast<uint32_t>(table.offset) + geometryOffset, static_cast<uint32_t>(table.offset) + materialOffset,
-              static_cast<uint32_t>(table.offset) + transformOffset, static_cast<uint32_t>(table.offset) + drawOffset, 0};
-    int pipeline = -1;
+    Push push{frame.buffer,
+              frame.offset,
+              device->descriptor(table.buffer),
+              static_cast<uint32_t>(table.offset) + geometryOffset,
+              static_cast<uint32_t>(table.offset) + transformOffset,
+              static_cast<uint32_t>(table.offset) + drawOffset,
+              0,
+              material::buffer()};
+    uint32_t pipeline = 0;
     const mesh::Geometry* bound = nullptr;
     for (uint32_t i = 0; i < items.size(); ++i)
     {
         const Item& item = items[i];
-        if (item.pipeline != pipeline)
+        if (item.pipeline.index != pipeline)
         {
-            pipeline = item.pipeline;
-            cmd.setPipeline(s.pipelines[pipeline]);
+            pipeline = item.pipeline.index;
+            cmd.setPipeline(item.pipeline);
         }
         if (item.geometry != bound)
         {
@@ -404,45 +360,15 @@ void addWalkTime(const char* name, double ms)
 
 void prepare()
 {
-    State& s = state();
-    gfx::Device* const device = bridge::device();
-    if (s.prepared || !device)
+    // Entries outlive a device's release; material::prepare remakes their pipelines.
+    static bool added = false;
+    if (added)
         return;
-    s.prepared = true;
-
-    gfx::SamplerDesc sampler;  // linear, wrapping, as the retail mesh samplers
-    sampler.maxAnisotropy = 8;
-    s.sampler = device->sampler(sampler);
-
-    static const char* const kNames[8] = {
-        "mesh opaque",      "mesh opaque strip",      "mesh opaque two-sided",      "mesh opaque two-sided strip",
-        "mesh transparent", "mesh transparent strip", "mesh transparent two-sided", "mesh transparent two-sided strip",
-    };
-    for (int i = 0; i < 8; ++i)
-    {
-        const bool transparent = (i & 4) != 0;
-        gfx::PipelineDesc pd;
-        pd.name = kNames[i];
-        pd.module = "mesh";
-        pd.topology = (i & 1) ? gfx::Topology::triangleStrip : gfx::Topology::triangleList;
-        // D3D9's default: counter-clockwise faces are culled. The scene's clip space puts vertices
-        // where D3D9's does, so the winding is D3D9's.
-        pd.cull = (i & 2) ? gfx::CullMode::none : gfx::CullMode::back;
-        pd.frontFace = gfx::FrontFace::clockwise;
-        pd.colourCount = 1;
-        pd.colourFormats[0] = scene::kColourFormat;
-        pd.depthFormat = scene::kDepthFormat;
-        pd.depthStencil.depthTest = true;
-        pd.depthStencil.depthWrite = !transparent;
-        pd.depthStencil.depthCompare = scene::kDepthCompare;
-        if (transparent)
-        {
-            pd.blend[0].enable = true;
-            pd.blend[0].srcColour = pd.blend[0].srcAlpha = gfx::BlendFactor::srcAlpha;
-            pd.blend[0].dstColour = pd.blend[0].dstAlpha = gfx::BlendFactor::invSrcAlpha;
-        }
-        s.pipelines[i] = device->createPipeline(pd);
-    }
+    added = true;
+    material::PassEntry entry;
+    entry.pass = scene::kMaterialPass;
+    entry.module = "standardscene";
+    material::addEntry(material::standard::model(), entry);
 }
 
 } // namespace queue

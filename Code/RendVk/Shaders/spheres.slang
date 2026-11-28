@@ -81,5 +81,6 @@ float4 psMain(VsOut i) : SV_Target0
     const SurfaceInputs s = evaluateStandard(loadStandard(push.materialBuffer, i.material), p);
     LightInputs li;
     li.shadow = 1.0;
+    li.irradiance = float3(0.0, 0.0, 0.0);
     return float4(shade(f.light, s, i.world, f.cameraPosition.xyz, li), 1.0);
 }

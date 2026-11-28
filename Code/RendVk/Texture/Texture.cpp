@@ -14,6 +14,7 @@
 #include <cstring>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace dice {
 namespace hfe {
@@ -39,7 +40,7 @@ TextureLockRecord* textureLockGpu(EngineTexture* tex, TextureLockRecord* rec)
     gfx::Format format;
     gfx::Swizzle swizzle;
     gfx::Device* const device = ::rendvk::bridge::device();
-    if (!device || !::rendvk::texture::gpuFormat(tex->format, format, swizzle))
+    if (!device || !::rendvk::texture::loadFormat(tex->format, format, swizzle))
     {
         std::fprintf(stderr, "[rend-vk] texture lock of %s: no device or format\n", tex->name.c_str());
         std::fflush(stderr);
@@ -58,8 +59,17 @@ TextureLockRecord* textureLockGpu(EngineTexture* tex, TextureLockRecord* rec)
     const uint32_t layer = rec->face == 0x7FFFFFFF ? 0 : rec->face;
     ::rendvk::bridge::endPass();
     gfx::CommandList* const cmd = device->beginFrame();
+    // A format the load expanded (texture::expandsTo8) is packed back into the D3D9 format the
+    // caller reads: two bytes a texel, in the first half of the level.
+    const bool expanded = ::rendvk::texture::expandsTo8(tex->format);
     if (readback && cmd && cmd->copyToBuffer(tex->gpuTexture, rec->mip, layer, readback) && device->finish())
-        std::memcpy(level, device->mapped(readback), static_cast<size_t>(bytes));
+    {
+        if (expanded)
+            ::rendvk::texture::pack16(tex->format, device->mapped(readback),
+                                      static_cast<size_t>(bytes / 4u), level);
+        else
+            std::memcpy(level, device->mapped(readback), static_cast<size_t>(bytes));
+    }
     else
     {
         std::fprintf(stderr, "[rend-vk] texture lock of %s: the readback failed\n", tex->name.c_str());
@@ -82,7 +92,20 @@ bool textureUnlockGpu(EngineTexture* tex, TextureLockRecord* rec)
     if (rec->pBits)
     {
         if (::rendvk::gfx::Device* const device = ::rendvk::bridge::device())
-            device->upload(tex->gpuTexture, rec->mip, rec->face == 0x7FFFFFFF ? 0 : rec->face, rec->pBits);
+        {
+            const uint32_t layer = rec->face == 0x7FFFFFFF ? 0 : rec->face;
+            if (::rendvk::texture::expandsTo8(tex->format))
+            {
+                // The caller wrote the 16-bit texels textureLockGpu packed; widen them again.
+                const size_t texels = static_cast<size_t>(rec->width ? rec->width : 1) *
+                                      (rec->height ? rec->height : 1) * (rec->depth ? rec->depth : 1);
+                std::vector<unsigned char> wide(texels * 4u);
+                ::rendvk::texture::expand16(tex->format, rec->pBits, texels, wide.data());
+                device->upload(tex->gpuTexture, rec->mip, layer, wide.data());
+            }
+            else
+                device->upload(tex->gpuTexture, rec->mip, layer, rec->pBits);
+        }
         ::operator delete(rec->pBits);
     }
     ::renddx9abi::engineFree(rec);
@@ -98,6 +121,10 @@ namespace rendvk {
 namespace texture {
 
 namespace dx9rend = ::dice::hfe::dx9rend;
+
+namespace {
+uint32_t g_images = 0;  // attach calls (images)
+}
 
 namespace {
 
@@ -258,6 +285,7 @@ void attach(dx9rend::EngineTexture* tex, gfx::Texture gpu, const unsigned int de
         tex->baseTexture->Release();
         tex->baseTexture = 0;
     }
+    ++g_images;  // holders of texture indices refresh (images)
     dx9rend::textureReleaseGpu(tex);
     tex->lockCount = 0;
     tex->gpuTexture = gpu;
@@ -278,6 +306,11 @@ void attach(dx9rend::EngineTexture* tex, gfx::Texture gpu, const unsigned int de
         if (d > 1)
             d >>= 1;
     }
+}
+
+uint32_t images()
+{
+    return g_images;
 }
 
 namespace {

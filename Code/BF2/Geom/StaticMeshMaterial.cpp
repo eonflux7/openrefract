@@ -1393,6 +1393,9 @@ void StaticMeshTemplate::finalizeMaterials()
             }
         }
     }
+#if defined(BF2_REND_VK)
+    ::rendvk::retail::staticMaterials(*this);   // rend-rewrite M3.5: the native material instances
+#endif
 
     // The second pass: eight bytes per vertex for every uv set the material's flags do NOT drive.
     // It uses the RAW combo flags, not the quality-masked ones, and it returns 0 without touching

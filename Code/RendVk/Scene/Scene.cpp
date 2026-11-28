@@ -29,18 +29,12 @@ struct FrameConstants
     float cameraPosition[4];
     float depth[4];              // near, far
     float target[4];             // width, height, 1 / width, 1 / height
-    float sunDirection[4];
-    float sunColour[4];
-    float skyColour[4];
-    float treeSunColour[4];
-    float treeAmbientColour[4];
-    float pointColour[4];
     float terrainSunColour[4];
     float terrainGIColour[4];
     float retail[4];  // x: the scene value of the M2 shaders' output 1
     light::gpu::LightFrame light;
 };
-static_assert(sizeof(FrameConstants) == 400, "FrameConstants matches frame.slang");
+static_assert(sizeof(FrameConstants) == 304, "FrameConstants matches frame.slang");
 
 void vec4(float out[4], const float in[3])
 {
@@ -328,12 +322,6 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     f.target[1] = float(height);
     f.target[2] = 1.0f / float(width);
     f.target[3] = 1.0f / float(height);
-    vec4(f.sunDirection, lighting.sunDirection);
-    vec4(f.sunColour, lighting.sunColour);
-    vec4(f.skyColour, lighting.skyColour);
-    vec4(f.treeSunColour, lighting.treeSunColour);
-    vec4(f.treeAmbientColour, lighting.treeAmbientColour);
-    vec4(f.pointColour, lighting.pointColour);
     vec4(f.terrainSunColour, lighting.terrainSunColour);
     vec4(f.terrainGIColour, lighting.terrainGIColour);
 
@@ -347,8 +335,8 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     lf.exposure = {exposure, 1.0f / exposure, l.environmentIntensity, 0.0f};
     light::describe(lf);
     s.light = lf;
-    // M2's retail-shaped shaders give display values; their 1 becomes the luminance of a white
-    // diffuser facing the sun.
+    // M2's retail-shaped terrain shader gives display values; its 1 becomes the luminance of a white
+    // diffuser facing the sun (M3.10 removes it).
     const float sunLuminance =
         0.2126f * l.sunIlluminance[0] + 0.7152f * l.sunIlluminance[1] + 0.0722f * l.sunIlluminance[2];
     f.retail[0] = sunLuminance / 3.14159265f * exposure;

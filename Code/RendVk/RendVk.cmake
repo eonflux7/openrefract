@@ -21,6 +21,7 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Texture/Texture.cpp"
         "${BF2_REND_VK_DIR}/Mesh/Mesh.cpp"
         "${BF2_REND_VK_DIR}/Mesh/StaticMeshQueue.cpp"
+        "${BF2_REND_VK_DIR}/Import/StaticMesh.cpp"
         "${BF2_REND_VK_DIR}/Queue/Queue.cpp"
         "${BF2_REND_VK_DIR}/Material/Material.cpp"
         "${BF2_REND_VK_DIR}/Material/Standard.cpp"
@@ -117,7 +118,8 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     # Shaders with entry points, each compiled into one module. Modules they import (such as
     # bindless.slang) are found through -I and tracked by the depfile, and so are the headers shared
     # with C++ that material.slang and lighting.slang include (Material/Blocks.h, Light/Blocks.h), through -I on Code/RendVk.
-    set(BF2_REND_VK_SHADERS check ui scene mesh terrain sky materialcheck environment lightcheck spheres)
+    set(BF2_REND_VK_SHADERS check ui scene standardscene staticlayersscene terrain sky materialcheck environment
+        lightcheck spheres)
     set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/rendvk_shaders")
     get_target_property(client_dir bf2_client RUNTIME_OUTPUT_DIRECTORY)
     set(shader_pack "${client_dir}/rendvk/shaders.pak")

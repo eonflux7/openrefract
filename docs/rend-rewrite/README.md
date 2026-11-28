@@ -223,13 +223,25 @@ pool, which D3D9 makes CPU textures for copying from (the nametag text). A file 
 file, or whose format has no GPU format, is logged (`[rend-vk] texture ... not loaded`) and left
 without an image.
 
+Since M3.5 the 16-bit colour formats (R5G6B5, A1R5G5B5, X1R5G5B5, A4R4G4B4, X4R4G4B4) are stored
+expanded to BGRA8 (`texture::loadFormat`, `expand16` in `Texture/Formats.h`), since they have no
+sRGB form and the material system reads colour textures through sRGB views. The texture keeps the
+file's D3D9 format; a lock packs the level back into it and the unlock widens it again. Every image
+a texture gets counts (`texture::images`): textures usually get their images after the templates
+that name them have loaded, and a reload replaces an image in place, so holders of bindless indices
+(the imported material instances) rebuild when the count changes.
+
 ### Mesh geometry
 
 Since M2.6 a static mesh template's geometry goes straight into the geometry pool when the
 template loads: the Vulkan `buildVertexBuffers` and `buildIndexBuffer`
 (`Code/RendVk/Mesh/StaticMeshBuffers.inc`) are the D3D9 bodies with only their buffers replaced, so
 the template's CPU fields (compression scales, vegetation normals and copies) come out the same and
-each stream holds the bytes the D3D9 body writes. The streams (base, extra texture coordinates,
+each stream holds the bytes the D3D9 body writes, except the tangent stream since M3.5: it holds
+the first tangent and its handedness as `short4n`, w the sign s for which s times
+cross(normal, tangent) is the bitangent, taken from the flip byte the file stores in each vertex
+(retail's shader builds the binormal as cross(tangent, normal) times (1 - 2w), from the compressed
+position's w; uncompressed vertices read w as 1 there, here the file's byte for both). The streams (base, extra texture coordinates,
 tangents) lie one after another in one pool range and the 16-bit indices in another; the
 template's `m_gpuGeometry` (`Mesh/Mesh.h`) holds them with each stream's offset, stride and
 elements (usage, set and `VertexElement` type), and they go back to the pool when the template is
@@ -243,38 +255,69 @@ and index buffers (`MeshTemplate::buildIndexBuffer` is unchanged) until M3 ports
 ### Queue and materials
 
 Since M2.7 static meshes are drawn through our own queue (`Code/RendVk/Queue/Queue.h`), not
-`RenderQueue` and `RaShader`. The Vulkan `StaticMesh::draw` and `drawVanilla`
-(`Code/RendVk/Mesh/StaticMeshDraw.inc`) are the D3D9 bodies with their queue fill replaced: the
-walk's CPU work (early outs, lod, lightmap load, object parameters, point-light gather, material
-culling, statistics) is unchanged, and each visible material becomes a draw
-(`Mesh/StaticMeshQueue.cpp`) naming its geometry (`mesh::Geometry`), a material record and its
-transform source, for any mesh type. The material record is built from the technique key retail
-looks its `RaShader` up by (the `RaShaderSTM` feature bits under the quality mask, or the fixed
-leaf and trunk keys): feature bits (base, detail, dirt, crack, alpha test, texture alpha, two-sided),
-a bindless texture per layer and the texture-coordinate set each layer reads. Records are rebuilt
-every frame and shared by the draws that name the same material, geometry or transform. The world
-half draws the opaque bucket where retail flushes its world queues and the transparent bucket
-(instances fading out) where it flushes its transparency queue, both with `Shaders/mesh.slang`:
-vertices pulled through the bindless table, the layers composited in gamma space as authored, lit,
-and converted to linear. Static-mesh templates keep their technique bits
-but build no `RaShader`, so no static-mesh effect is loaded (`StaticMeshTemplate.cpp`; bundled and
-skinned meshes, which share the mask builder, keep theirs until M3). Water and road materials (M5),
-the point-light pass (M6) and the expansion pack's static-mesh draw are logged once and not drawn.
-The timing file's `cpu:` items time the walk: `object drawer` (the whole `ObjectDrawer` call) and
-`static mesh walk` (the static meshes' draw calls in it).
+`RenderQueue` and `RaShader`, and since M3.5 with native material instances. The Vulkan
+`StaticMesh::draw` and `drawVanilla` (`Code/RendVk/Mesh/StaticMeshDraw.inc`) are the D3D9 bodies
+with their queue fill replaced: the walk's CPU work (early outs, lod, lightmap load, object
+parameters, point-light gather, material culling, statistics) is unchanged, no technique key or
+quality mask is read, and each visible material becomes a draw (`Mesh/StaticMeshQueue.cpp`) of its
+imported part (Retail import below): a triangle-list range of the template's pool geometry, its
+material instance, the transform source, the opacity, and the instance's lightmap as baked inputs.
 
-Since M2.8 the meshes are lit. Each material record names a lighting model (`queue::Lighting`),
-taken from the retail shader its key selects: static meshes as `RaShaderSTM`'s vertex-lit path,
-leaves as `RaShaderLeaf`, trunks as `RaShaderTrunkSTMDetail`. The frame's light is read from the
-light manager when the scene begins (`scene::readLighting`, `Scene/SceneLight.cpp`): the sky light's
-direction and the static sun, static sky, tree sun, tree ambient and single-point colours, in the
-frame constants. A draw carries its instance's lighting inputs: the baked lightmap
-(`StaticMesh` +0x26C, for a key with the lightmap bit), its atlas offset (+0x270..+0x27C) and the
-texture-coordinate set the template's lightmap stream holds (`m_extraUvCount`), and the trees'
-light scale (`m_float25C`). The shader computes the light per vertex in world space and applies it
-per pixel as retail does: twice the light times the material colour, in gamma space, then
-converted to linear. Normal, specular and glow maps, shadows, fog and dynamic point lights are not
-drawn (M6). The world half writes nothing into the Ra constant table.
+A queue draw names a `mesh::Geometry`, a range, a material instance, a transform and its baked
+inputs: a texture over the instance's surface on a texture coordinate set and atlas transform of
+its own, with a channel each for ambient occlusion (multiplying the material's), the sun's
+visibility (scaling the sun) and baked diffuse light (times a colour in lux, added as a Lambert
+term). A flush sorts the bucket, writes the frame's geometry, transform and draw records into
+transient memory and draws each draw with its instance's pipeline for the scene pass (opaque draws
+by pipeline, material and geometry; transparent ones back to front with the blended form of their
+pipeline). Every model's scene entry reads the records through `Shaders/meshscene.slang`: the
+vertex pulled through the bindless table and placed in the world, the baked inputs, and the lit,
+premultiplied result (`meshShade`, with `shade()` from Lighting below). The standard surface's
+entry is `Shaders/standardscene.slang`, registered by `queue::prepare`. The world half draws the
+opaque bucket where retail flushes its world queues and the transparent bucket (instances fading
+out) where it flushes its transparency queue. Static-mesh templates keep their technique bits but
+build no `RaShader`, so no static-mesh effect is loaded (`StaticMeshTemplate.cpp`; bundled and
+skinned meshes, which share the mask builder, keep theirs until M3.11 and M3.12). Water and road
+materials (M5), the point-light pass (M6) and the expansion pack's static-mesh draw are logged once
+and not drawn. The timing file's `cpu:` items time the walk: `object drawer` (the whole
+`ObjectDrawer` call) and `static mesh walk` (the static meshes' draw calls in it). The GPU scene
+(M3.6) replaces the walk.
+
+### Retail import
+
+Since M3.5 the retail layer translates static meshes when they load (`Code/RendVk/Import/`). It is
+the only code that knows the static-mesh technique bits; nothing native names it (Rules).
+
+- **Parts.** The Vulkan `buildIndexBuffer` hands the file's indices to `retail::staticIndices`,
+  which records each retail material (every geom, lod and material) as a part: its triangle-list
+  range of the pool indices. A template of strips has them rewritten as lists, degenerate triangles
+  dropped; no vanilla static mesh uses strips (all 1,105 are lists). The parts live in the template
+  (`StaticMeshTemplate::m_import`).
+- **Materials.** At the end of `finalizeMaterials`, `retail::staticMaterials` translates each part's
+  material from its combo flags and its texture slots (1 base, 2 detail, 3 dirt, 4 crack, 5 normal,
+  6 crack normal, fixed by `StaticMeshStateManager::createMaterial`). Without dirt or crack it
+  becomes a standard surface: base and detail colour (detail on its own texture coordinate set, a
+  straight multiply), the normal map as the base normal (`nbase`) or the detail normal (`ndetail`,
+  and parallax detail drawn as plain detail), alpha modes 1 and 2 as cutout at 0.5. With dirt or
+  crack it becomes an instance of the **retail static layers** (`Import/StaticLayersBlock.h`,
+  `Shaders/staticlayers.slang` and its scene entry `staticlayersscene.slang`), a model the import
+  registers: base times detail times dirt, crack blended over by its alpha, each on its own set; the
+  normal map on the base or detail set, blended towards the crack normal map by the crack's alpha,
+  as retail's static-mesh shader composites them, but in linear space and with crack drawn on every
+  material that has it (retail draws crack only with a normal map). Roughness and metalness come
+  from a surface-class table on the texture paths (decision 11): vanilla's static textures are
+  mostly shared atlases, so the classes are coarse; metalness is 0. Retail gloss is not read.
+- **Textures arrive later.** The texture manager gives a material's textures their images after the
+  template has loaded, and reloads replace them in place. The model follows what the material names
+  (flag, texture and coordinate set), and every imported instance is rebuilt before the next draw
+  whenever a texture gets an image (`retail::refresh`, `texture::images`).
+- **Lightmaps** become the draw's baked inputs, read with the texture coordinate set the template's
+  lightmap stream holds (`m_extraUvCount`) and the instance's atlas offset: blue the sky's
+  visibility as occlusion, green the sun's visibility as the shadow input, red the baked point
+  lights times the light manager's single-point colour (`scene::retailLux` lux per unit). No
+  material reads the lightmap, so M6 can replace baked lighting.
+- The parts' instances are destroyed when the template releases its shaders, before its textures.
+  Each import logs a `StaticMesh import:` line with the counts per model.
 
 ### Terrain
 
@@ -323,9 +366,8 @@ flare (`drawFlare` passes 1 and 2, with its occlusion query) is M6.
 ### Material system
 
 Since M3.3 the renderer has its own material system (`Code/RendVk/Material/`), the one the M3
-imports fill (decision of 2026-11-27); until M3.5 nothing but the material spheres (M3.4) draws
-through it, and static meshes still
-draw with M2's material records (Queue and materials above).
+imports fill (decision of 2026-11-27); since M3.5 static meshes draw through it (Queue and
+materials, Retail import above), as do the material spheres (M3.4).
 
 - **Shading models** are registered, not listed in the system: a model has a name, a parameter
   block of fixed size and, per pass, a shader module with its entry points
@@ -359,8 +401,8 @@ draw with M2's material records (Queue and materials above).
   texture of an 8-bit RGBA or BC1 to BC3 format that is not a target has a second view that decodes
   sRGB to linear before filtering (`gfx::TextureView::srgb`, `Device::descriptor(texture, view)`).
   A colour texture without one is refused, logged and drawn as absent; formats without an sRGB form
-  (the 16-bit ones vanilla uses for many colour and detail maps) are converted by the import layer
-  (M3.5).
+  (the 16-bit ones vanilla uses for many colour and detail maps) are expanded when they load
+  (Textures above, M3.5).
 - **Evaluation.** `Shaders/standard.slang` turns a block and a surface point (world position, vertex
   normal, an optional tangent with its sign, the main and detail texture coordinates) into the
   lighting's inputs (`SurfaceInputs` in `Shaders/material.slang`: linear base colour, alpha, world
@@ -380,7 +422,7 @@ draw with M2's material records (Queue and materials above).
 ### Lighting
 
 Since M3.4 the renderer has its own lighting (`Code/RendVk/Light/`, `Shaders/lighting.slang`); the
-material spheres show it, and static meshes draw through it from M3.5.
+material spheres show it, and static meshes draw through it since M3.5.
 
 - **Units.** Illuminance in lux, luminance in cd/m2, linear Rec. 709. Every lit pass writes
   luminance times the exposure (pre-exposure), so the RGBA16F scene holds values near 1. The
@@ -394,7 +436,9 @@ material spheres show it, and static meshes draw through it from M3.5.
   a dielectric reflectance of 0.04 and roughness clamped to 0.045; the sun times the shadow input;
   the environment's diffuse light from nine SH coefficients and its specular light from a
   prefiltered cube with Karis's split sum, with the multiple-scattering energy a single lobe loses
-  added back (Fdez-Aguera), times the occlusion input and the specular occlusion derived from it.
+  added back (Fdez-Aguera), times the occlusion input and the specular occlusion derived from it;
+  and, since M3.5, diffuse irradiance computed ahead of time (`LightInputs.irradiance`, lux), added
+  as a Lambert term (a mesh's baked light).
 - **The environment** is a cube of the sky captured when what draws the sky changes. The source
   (today the dome, `Sky/Sky.cpp`) offers itself every frame with a key (`light::offer`); a new key
   is captured at the end of that frame's scene (`light::update`, from `scene::end`): the source
@@ -406,8 +450,9 @@ material spheres show it, and static meshes draw through it from M3.5.
 - **The retail layer's conversion** (`Scene/SceneLight.cpp`): the sun is the level's
   `Lightmanager.sunColor` times 80,000 lux, and the dome's display colours become luminance at 0.2
   times the sun's illuminance per unit; `BF2_REND_VK_SUN_LUX` and `BF2_REND_VK_SKY_RATIO` override
-  them for tuning. M2's retail-shaped shaders and the clear colour give display values; their 1
-  becomes the luminance of a white diffuser in the sun until M3.5 and M3.10 remove them.
+  them for tuning (`scene::retailLux` gives the lux scale to the retail imports). M2's retail-shaped
+  terrain shader and the clear colour give display values; their 1 becomes the luminance of a white
+  diffuser in the sun until M3.10 removes them.
 - **The check.** At every start `Light/Check.cpp` shades known cases on the GPU (white furnace, a
   sky over a black ground, the sun on known materials, the DFG table) against references in C++ and
   aborts the client on a difference. It logs `[rend-vk] light: check: the white furnace, a sky over a
@@ -493,7 +538,11 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   `buildIndexBuffer`, included by `Geom/StaticMeshMaterial.cpp`) and `Mesh.{h,cpp}` (the template's
   `Geometry`, uploading into and releasing from the pool, the load totals); and the static meshes'
   draw half (M2.7): `StaticMeshDraw.inc` (the Vulkan `StaticMesh::draw` and `drawVanilla`,
-  included by `Geom/StaticMesh.cpp`) and `StaticMeshQueue.cpp` (material records and draws).
+  included by `Geom/StaticMesh.cpp`) and `StaticMeshQueue.cpp` (a visible material's draw, M3.5).
+- `Code/RendVk/Import/` is the retail import layer (M3.5, Retail import above): `StaticMesh.{h,cpp}`
+  (parts, material translation, the surface-class table, refresh) and the retail static layers'
+  block (`StaticLayersBlock.h`, shared with Slang); its shaders are `Shaders/staticlayers.slang`
+  and `staticlayersscene.slang`.
 - `Code/RendVk/Terrain/` is the terrain (M2.9, Terrain above): the Vulkan load halves
   (`TerrainBaseGrid.inc`, `TerrainSurroundingGeometry.inc`, included by `Geom/Terrain.cpp`;
   `QuadPatchLoad.inc` by `Geom/QuadPatch.cpp`; `SurroundingPatchLoad.inc` by
@@ -513,8 +562,9 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   (`Light.h`, `Environment.cpp`) and the start-up check (`Check.{h,cpp}`); its shaders are
   `Shaders/lighting.slang`, `environment.slang` and `lightcheck.slang`. `Gfx/ShaderShared.h` holds
   the row types that `Light/Blocks.h` and `Material/Blocks.h` are written in.
-- `Code/RendVk/Queue/` is the world's draw queue and material records (M2.7, Queue and materials
-  above), drawn with `Shaders/mesh.slang`.
+- `Code/RendVk/Queue/` is the world's draw queue (M2.7, M3.5, Queue and materials above); its draws
+  are read by `Shaders/meshscene.slang`, and the standard surface's scene entry is
+  `Shaders/standardscene.slang`.
 - `Code/RendVk/Draw2D/` is the 2D draw helper (menu, HUD, fonts): one vertex format, one shader
   (`Shaders/ui.slang`), D3D9 clip space and pixel centres, the D3D9 blend, stencil, cull and
   alpha-test states. Its pipelines for the menu are made when the device is created.
@@ -563,7 +613,9 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   `QuadPatch` and `SurroundingPatch`), `Geom/Terrain.cpp` (`~Terrain` gives the ranges back, and
   `load` makes no shadow-range index buffer). Since M2.10: `Geom/SkyDome.cpp` (the dome draw's
   include and the sky headers). Since M2.11: `Geom/RoadCompiledRenderer.cpp` and
-  `RendDX9/BF2Render.cpp` (`roadCompiledRendererDiscard`).
+  `RendDX9/BF2Render.cpp` (`roadCompiledRendererDiscard`). Since M3.5: `Geom/StaticMeshTemplate.h`
+  (`m_import`), `Geom/StaticMeshTemplate.cpp` (`staticRelease` before the shaders go) and
+  `Geom/StaticMeshMaterial.cpp` (`staticMaterials` at the end of `finalizeMaterials`'s first pass).
 
 ## How this is tracked
 

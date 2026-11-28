@@ -5,6 +5,7 @@
 // height-correlated Smith visibility, Schlick Fresnel), metal/roughness with a dielectric
 // reflectance of 0.04, lit by
 // - the sun, a directional light, times the shadow input;
+// - diffuse irradiance computed ahead of time (baked light), when the caller gives it;
 // - the environment: diffuse from its nine SH coefficients, specular from its prefiltered cube
 //   with the split-sum approximation, both with the occlusion input (specular occlusion derived
 //   from it), and the multiple-scattering energy that a single GGX lobe loses added back
@@ -99,10 +100,12 @@ public float specularOcclusion(float noV, float occlusion, float a)
     return saturate(pow(noV + occlusion, exp2(-16.0 * a - 1.0)) - 1.0 + occlusion);
 }
 
-// What the lighting needs besides the surface: the shadow input scales the sun (1 lit, 0 shadowed).
+// What the lighting needs besides the surface: the shadow input scales the sun (1 lit, 0 shadowed);
+// the irradiance is diffuse light computed ahead of time (lux, linear RGB), added as a Lambert term.
 public struct LightInputs
 {
     public float shadow;
+    public float3 irradiance;
 };
 
 // The radiance `s` reflects towards the camera at `cameraPosition` from the point `position`,
@@ -159,5 +162,8 @@ public float3 shade(LightFrame L, SurfaceInputs s, float3 position, float3 camer
         const float so = specularOcclusion(noV, s.occlusion, a);
         colour += (diffuse * s.occlusion + specular * so) * L.exposure.z;
     }
+
+    // Light computed ahead of time, diffuse only.
+    colour += diffuseColour / kPi * li.irradiance;
     return colour * L.exposure.x;
 }

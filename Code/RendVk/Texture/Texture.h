@@ -58,6 +58,11 @@ uint64_t mipBytes(gfx::Format format, uint32_t width, uint32_t height, uint32_t 
 // texture manager's origin label, totalBytes the bytes of its mips; the lock count goes to 0.
 void attach(::dice::hfe::dx9rend::EngineTexture* tex, gfx::Texture gpu, const unsigned int desc[7]);
 
+// How many times attach has given a texture an image: a first load, or a reload in place (a changed
+// file, a new mip setting) that destroys the old image. Whatever holds a texture's bindless index,
+// such as a material instance, takes the current one when this count changes (M3.5).
+uint32_t images();
+
 // Counts one file load that reached the GPU, for the running totals the load log line shows.
 void countLoad(uint64_t bytes, double seconds);
 // The totals so far: textures loaded, their bytes and the seconds spent loading them.

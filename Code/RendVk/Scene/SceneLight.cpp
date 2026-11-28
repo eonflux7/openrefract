@@ -1,4 +1,4 @@
-// rend-rewrite M2.8, M2.9, M3.4: the frame's light from the engine's light manager and the terrain
+// rend-rewrite M2.8, M2.9, M3.4, M3.5: the frame's light from the engine's light manager and the terrain
 // (scene::readLighting). Built into the renderer image, where their types live; Scene.h stays free
 // of them. Design: docs/rend-rewrite/ (M2.8, M2.9).
 #include "../../RendDX9Abi/ThunkAbi.h"
@@ -47,12 +47,9 @@ Lighting readLighting()
     ::dice::hfe::geom::LightManager* const lights = ::dice::hfe::geom::g_LightManager;
     if (!lights)
         return l;
-    // The sky light's direction, which retail's static-mesh draw turns into object space for each
-    // instance (StaticMesh::drawVanilla, step 6), and the colours retail hands the static-mesh,
-    // leaf and trunk shaders: the sun record's (static sun, tree sun), the table's static sky and
-    // single-point colours, and the tree ambient.
+    // The sun's direction: the sky light's.
     if (::dice::hfe::world::LightSource* const sky = lights->getSkyLight())
-        copy(l.sunDirection, sky->getDirection());
+        copy(l.light.sunDirection, sky->getDirection());
 
     // The native light (M3.4), converted from the level's sun colour (Lightmanager.sunColor, the
     // dynamic objects' sun): its colour times kSunLux is the sun's illuminance in lux, and the sky
@@ -60,16 +57,11 @@ Lighting readLighting()
     // illuminance per unit, so a typical dome lights a horizontal surface with about a quarter of the
     // sun's illuminance. Both are tuned by eye; BF2_REND_VK_SUN_LUX and BF2_REND_VK_SKY_RATIO override
     // them.
-    static const float kSunLux = [] {
-        const char* v = std::getenv("BF2_REND_VK_SUN_LUX");
-        return v ? static_cast<float>(std::atof(v)) : 80000.0f;
-    }();
+    const float kSunLux = retailLux();
     static const float kSkyRatio = [] {
         const char* v = std::getenv("BF2_REND_VK_SKY_RATIO");
         return v ? static_cast<float>(std::atof(v)) : 0.2f;
     }();
-    for (int i = 0; i < 3; ++i)
-        l.light.sunDirection[i] = l.sunDirection[i];
     const ::dice::hfe::Vec3 sun = lights->getSunColor();
     l.light.sunIlluminance[0] = sun.x * kSunLux;
     l.light.sunIlluminance[1] = sun.y * kSunLux;
@@ -88,12 +80,16 @@ Lighting readLighting()
                      l.light.environmentIntensity, kSunLux, kSkyRatio);
         std::fflush(stderr);
     }
-    copy(l.sunColour, lights->getStaticSunColor());
-    copy(l.skyColour, lights->getStaticSkyColor());
-    copy(l.treeSunColour, lights->getTreeSunColor());
-    copy(l.treeAmbientColour, lights->getTreeAmbientColor());
-    copy(l.pointColour, lights->getSinglePointColor());
     return l;
+}
+
+float retailLux()
+{
+    static const float lux = [] {
+        const char* v = std::getenv("BF2_REND_VK_SUN_LUX");
+        return v ? static_cast<float>(std::atof(v)) : 80000.0f;
+    }();
+    return lux;
 }
 
 } // namespace scene

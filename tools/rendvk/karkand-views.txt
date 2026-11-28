@@ -1,0 +1,32 @@
+# rend-rewrite Strike at Karkand views (M3.5): five held views of the town, for looking at the
+# imported materials on a second map (Karkand's statics carry many dirt and crack layers). From the
+# spawn screen with the HUD off: an overview from 250 m south of the town and 150 m above it, then
+# four views from 30 m above the town's ground looking north, east, south and west, 10 degrees
+# down. The town's statics lie around (-181, 156, 126), the median of StaticObjects.con. Run with
+# --skip-intros and --singleplayer-map Strike_at_Karkand. Format: docs/macos-c-input-script.md.
+timeout 280
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+exec renderer.drawHud 0
+camera-fov 60
+camera -181 310 -124 0 -30
+wait-frames 60
+capture overview
+camera -181 186 126 0 -10
+wait-frames 40
+capture north
+camera -181 186 126 90 -10
+wait-frames 40
+capture east
+camera -181 186 126 180 -10
+wait-frames 40
+capture south
+camera -181 186 126 270 -10
+wait-frames 40
+capture west
+phase done

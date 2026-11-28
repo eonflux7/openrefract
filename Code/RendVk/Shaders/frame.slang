@@ -1,4 +1,4 @@
-// rend-rewrite M2.3, M2.8, M2.9: the 3D scene's frame constants (Scene/Scene.cpp, FrameConstants), imported by
+// rend-rewrite M2.3, M2.9, M3.4: the 3D scene's frame constants (Scene/Scene.cpp, FrameConstants), imported by
 // the shaders that draw into the scene. They live in the frame's transient memory and are read
 // through the bindless table: a pass gets the buffer index and byte offset (scene::frame()) in its
 // push constants.
@@ -17,13 +17,6 @@ public struct FrameConstants
     public float4 depth;            // near and far distance
     public float4 target;           // the scene target's width, height and their reciprocals
 
-    // The frame's light (scene::Lighting), linear colours as the light manager gives them.
-    public float4 sunDirection;     // xyz: the direction the sunlight travels, world space
-    public float4 sunColour;        // the static meshes' sun
-    public float4 skyColour;        // the static meshes' sky
-    public float4 treeSunColour;
-    public float4 treeAmbientColour;
-    public float4 pointColour;      // the baked point lights (a lightmap's red channel)
     // The terrain's own light (M2.9): its sun and GI colours as the terrain file and the console set
     // them (Terrain::getSunColorRaw, getGIColorRaw), the values retail's terrain shader reads.
     public float4 terrainSunColour;

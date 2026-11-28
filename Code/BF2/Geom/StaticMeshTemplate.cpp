@@ -602,6 +602,9 @@ namespace {
 // PE 0x10115FA0.
 void staticMeshReleaseShadersAndStreams(StaticMeshTemplate* self)
 {
+#if defined(BF2_REND_VK)
+    ::rendvk::retail::staticRelease(*self);   // rend-rewrite M3.5: instances before their textures
+#endif
     const unsigned int geomCount = static_cast<unsigned int>(self->m_lodCounts.size());
 
     for (unsigned int geom = 0; geom < geomCount; ++geom)

@@ -10,7 +10,13 @@
 // range, and the indices into a range of their own (Mesh/Mesh.h, the template's m_gpuGeometry).
 // The template creates no D3D9 buffer: m_vertexStream, m_uvStreams, m_tangentStream and
 // m_indexBuffer stay null. A stream's bytes on the GPU are the bytes the D3D9 body writes into its
-// buffer. The vertex declaration is still the one MeshTemplate::readGeometry makes (a stand-in
+// buffer, except the tangent stream (M3.5): it holds the first tangent with its handedness, as
+// short4n, w the sign s for which s * cross(normal, tangent) is the bitangent (Mesh/Mesh.h). The
+// file gives the handedness in byte 26 of each source vertex (the low byte of the third word after
+// the normal, which the D3D9 body writes into the position's w): retail's shader builds the
+// binormal as cross(tangent, normal) * (1 - 2 w), so s = 2 w - 1. Retail reads w from the
+// compressed position only, and an uncompressed vertex always as 1; here it is read from the file
+// for both. The vertex declaration is still the one MeshTemplate::readGeometry makes (a stand-in
 // declaration), read and released here as in the D3D9 body.
 
 // buildVertexBuffers - 0x10117410, 3421 bytes: the largest body in this file.
@@ -59,6 +65,20 @@ inline float maxAbs(float a, float b)
 }
 
 const float kMinCompressExtent = 0.00000011920929f;
+
+// rend-rewrite M3.5: the native tangent (see the file comment): x, y, z of the file's tangent and
+// the sign from the vertex's flip byte, as short4n.
+void packTangent(const float* t, unsigned char flip, char* out)
+{
+    short* const s = reinterpret_cast<short*>(out);
+    for (int i = 0; i < 3; ++i)
+    {
+        float v = t[i];
+        v = v > 1.0f ? 1.0f : v < -1.0f ? -1.0f : v;
+        s[i] = static_cast<short>(::floor(v * 32767.0f + 0.5f));
+    }
+    s[3] = flip ? 32767 : -32767;
+}
 
 } // anonymous namespace
 
@@ -139,7 +159,6 @@ void StaticMeshTemplate::buildVertexBuffers()
     }
 
     m_extraUvCount      = static_cast<int>(texcoordCount) - 1;
-    const unsigned int tangentStrideRaw = 12u * tangentCount;
     m_hasTwoTangentSets = static_cast<unsigned char>(tangentCount == 2);
 
     const unsigned int stream0Stride = compress ? 16u : 32u;
@@ -192,13 +211,13 @@ void StaticMeshTemplate::buildVertexBuffers()
     }
 
     // A template without tangents gets a tangent stream of no bytes, which D3D9 refuses to create;
-    // the D3D9 body then locks nothing and fills no stream. Here it is left without geometry.
+    // the D3D9 body then locks nothing and fills no stream. Here it is left without geometry. The
+    // stream holds the native tangent (packTangent); a second tangent set, which retail's shader
+    // does not read and no vanilla mesh has, is left out.
     vkm::Stream& tangent = gpu.streams[vkm::staticTangent];
-    vkm::place(tangent, vertexBytes, m_vertexCount, compress ? 4u * tangentCount : tangentStrideRaw);
-    for (unsigned int t = 0; t < tangentCount && t < 2u; ++t)   // the packing writes at most two
-        tangent.add(vkm::Usage::tangent, static_cast<uint8_t>(t),
-                    compress ? packedNormal : gfx::VertexElement::float3,
-                    static_cast<uint8_t>(t * (compress ? 4u : 12u)));
+    vkm::place(tangent, vertexBytes, m_vertexCount, tangentCount ? 8u : 0u);
+    if (tangentCount)
+        tangent.add(vkm::Usage::tangent, 0, gfx::VertexElement::short4n, 0);
     gpu.vertexCount = m_vertexCount;
     gpu.positionScale[0] = m_decompressScale.x;
     gpu.positionScale[1] = m_decompressScale.y;
@@ -369,16 +388,9 @@ void StaticMeshTemplate::buildVertexBuffers()
                     }
                 }
 
-                const char* const tangentSource = source + sourceUv;
-                *reinterpret_cast<unsigned int*>(tangentCursor) =
-                    packNormal(reinterpret_cast<const float*>(tangentSource));
-                tangentCursor += 4;
-                if (tangentCount > 1)
-                {
-                    *reinterpret_cast<unsigned int*>(tangentCursor) =
-                        packNormal(reinterpret_cast<const float*>(tangentSource + 12));
-                    tangentCursor += 4;
-                }
+                packTangent(reinterpret_cast<const float*>(source + sourceUv),
+                            *reinterpret_cast<const unsigned char*>(source + 26), tangentCursor);
+                tangentCursor += 8;
                 uvCursor += 4;
             }
             else
@@ -406,8 +418,9 @@ void StaticMeshTemplate::buildVertexBuffers()
                     }
                 }
                 uvCursor += 8;
-                ::memcpy(tangentCursor, source + sourceUv, tangentStrideRaw);
-                tangentCursor += tangentStrideRaw;
+                packTangent(reinterpret_cast<const float*>(source + sourceUv),
+                            *reinterpret_cast<const unsigned char*>(source + 26), tangentCursor);
+                tangentCursor += 8;
             }
 
             sourceOffset       += m_vertexStride;
@@ -466,14 +479,19 @@ void StaticMeshTemplate::buildIndexBuffer()
     }
 
     // MeshTemplate::buildIndexBuffer's work, into a pool range: the indices are uploaded and the
-    // source freed (and, as there, not nulled).
+    // source freed (and, as there, not nulled). The import records each material's range first
+    // (M3.5); a template of strips uploads them rewritten as lists.
     namespace vkm = ::rendvk::mesh;
     vkm::Geometry& gpu = m_gpuGeometry;
-    const uint64_t indexBytes = 2ull * m_indexCount;
+    std::vector<uint16_t> lists;
+    ::rendvk::retail::staticIndices(*this, m_indexData, m_indexCount, lists);
+    const uint16_t* const indices = lists.empty() ? m_indexData : lists.data();
+    const uint32_t indexCount = lists.empty() ? m_indexCount : static_cast<uint32_t>(lists.size());
+    const uint64_t indexBytes = 2ull * indexCount;
     if (gpu.vertices && indexBytes)
     {
-        gpu.indices = vkm::upload(m_indexData, indexBytes, m_name.c_str());
-        gpu.indexCount = gpu.indices ? m_indexCount : 0;
+        gpu.indices = vkm::upload(indices, indexBytes, m_name.c_str());
+        gpu.indexCount = gpu.indices ? indexCount : 0;
     }
     ::renddx9abi::engineFree(m_indexData);
 

@@ -11,6 +11,11 @@
 // creates a managed texture. A file that is not a DDS file, or whose format has no GPU format, is
 // logged and left without an image (the bridge would have needed a D3D9 texture for it).
 //
+// The 16-bit colour formats (R5G6B5, A1R5G5B5, X1R5G5B5, A4R4G4B4, X4R4G4B4) are stored expanded
+// to bgra8 (texture::loadFormat, expand16; M3.5), since they have no sRGB form and the material
+// system reads colour textures through sRGB views. The texture keeps the file's D3D9 format, and a
+// lock packs the level back into it (Texture.cpp).
+//
 // A load into the system-memory pool (D3DPOOL_SYSTEMMEM, 2) makes a CPU texture in D3D9: the GPU
 // never samples it, and it is only copied from (UpdateSurface; the nametag text, the font's "_sys"
 // pages). It stays a stand-in texture, loaded by the D3D9 body (loadTextureFromFileD3D9, the
@@ -96,7 +101,7 @@ EngineTexture* TextureManager::loadTextureFromFile(const std::string& name, Engi
     }
     vk::gfx::Format gpuFormat = vk::gfx::Format::undefined;
     vk::gfx::Swizzle swizzle;
-    if (readable && !vk::texture::gpuFormat(dds.format, gpuFormat, swizzle))
+    if (readable && !vk::texture::loadFormat(dds.format, gpuFormat, swizzle))
     {
         readable = false;
         why = dds.format == vk::texture::d3dR8G8B8 ? "24-bit R8G8B8, which D3D9 refuses too"
@@ -160,18 +165,32 @@ EngineTexture* TextureManager::loadTextureFromFile(const std::string& name, Engi
     }
 
     // One level: `readBytes` read from the file as the D3D9 load reads it (none for a level it
-    // leaves unread), the level's GPU size uploaded, zeros past what was read.
+    // leaves unread), the level's GPU size uploaded, zeros past what was read. An expanded format's
+    // texels are read in the file's 16 bits and widened.
     const int bpp = bitsPerPixel(info.Format);
-    std::vector<unsigned char> level;
+    const bool expand = vk::texture::expandsTo8(dds.format);
+    std::vector<unsigned char> level, packed;
     uint64_t uploaded = 0;
     auto putLevel = [&](unsigned int mip, unsigned int layer, unsigned int readBytes) {
         const unsigned int w = std::max(desc.width >> mip, 1u);
         const unsigned int h = std::max(desc.height >> mip, 1u);
         const unsigned int d = volume ? std::max(desc.depth >> mip, 1u) : 1u;
         const uint64_t gpuBytes = vk::texture::mipBytes(gpuFormat, w, h, d);
-        level.assign(static_cast<size_t>(std::max<uint64_t>(gpuBytes, readBytes)), 0);
-        if (readBytes)
-            stream.read(level.data(), readBytes);
+        if (expand)
+        {
+            const size_t texels = static_cast<size_t>(w) * h * d;
+            packed.assign(std::max<size_t>(texels * 2u, readBytes), 0);
+            if (readBytes)
+                stream.read(packed.data(), readBytes);
+            level.assign(static_cast<size_t>(gpuBytes), 0);
+            vk::texture::expand16(dds.format, packed.data(), texels, level.data());
+        }
+        else
+        {
+            level.assign(static_cast<size_t>(std::max<uint64_t>(gpuBytes, readBytes)), 0);
+            if (readBytes)
+                stream.read(level.data(), readBytes);
+        }
         device->upload(gpu, mip, layer, level.data());
         uploaded += gpuBytes;
     };

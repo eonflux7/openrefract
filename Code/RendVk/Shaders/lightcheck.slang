@@ -51,5 +51,6 @@ float4 psMain(float4 position : SV_Position) : SV_Target0
     s.clipped = false;
     LightInputs li;
     li.shadow = c.surface.z;
+    li.irradiance = float3(0.0, 0.0, 0.0);
     return float4(shade(L, s, float3(0.0, 0.0, 0.0), normalize(c.view.xyz), li), 1.0);
 }

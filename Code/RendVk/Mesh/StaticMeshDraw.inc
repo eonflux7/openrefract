@@ -1,29 +1,27 @@
-// rend-rewrite M2.7, M2.8: the Vulkan StaticMesh::draw and StaticMesh::drawVanilla. Included by
-// Code/BF2/Geom/StaticMesh.cpp in place of Geom/StaticMeshDraw.inc; not a translation unit of its own.
+// rend-rewrite M2.7, M2.8, M3.5: the Vulkan StaticMesh::draw and StaticMesh::drawVanilla. Included
+// by Code/BF2/Geom/StaticMesh.cpp in place of Geom/StaticMeshDraw.inc; not a translation unit of its
+// own.
 //
 // The D3D9 bodies with their queue fill replaced: the walk's CPU work (the early outs, the camera
 // distance, the lod choice, the lightmap load, the object parameters, the point-light gather, the
-// material culling, the statistics and the frame stamp) is the D3D9 file's,
-// and each visible material becomes a draw in our queue (Queue/Queue.h) with a material record
-// built from the template's material, in place of a RenderQueueEntry with a RaShader. The gate
-// tests the template's pool geometry (m_gpuGeometry) instead of its D3D9 vertex buffer. Water and
-// road materials (M3), the point-light pass (M4) and the expansion pack's draw are logged once
-// and not queued. Of the lighting inputs the retail arms put into each entry, the draw carries the
-// instance's own (the lightmap and its atlas offset, the trees' light scale m_float25C); the sun
-// and sky colours and the sun direction are the frame's (scene::Lighting), applied in world space
-// by the shader, so step 6 (the sun direction in object space) is left out.
-// Design: docs/rend-rewrite/ (M2.7, M2.8).
+// material culling, the statistics and the frame stamp) is the D3D9 file's, and each visible
+// material becomes a draw in our queue (Queue/Queue.h) of its imported part (Import/StaticMesh.h:
+// its triangles and native material instance), in place of a RenderQueueEntry with a RaShader.
+// No technique key is chosen: the native material is the same at every distance and quality, so
+// the quality masks and the vegetation keys are not read (M3.5). The gate tests the template's pool
+// geometry (m_gpuGeometry) instead of its D3D9 vertex buffer. Water and road materials (M5), the
+// point-light pass (M6) and the expansion pack's draw are logged once and not queued. The draw
+// carries the instance's lightmap and its atlas offset; the sun is the frame's (scene::Light),
+// applied in world space, so step 6 (the sun direction in object space) is left out. The M3.6 GPU
+// scene replaces this walk. Design: docs/rend-rewrite/ (M2.7, M2.8, M3.5).
 
 // Mesh/StaticMeshQueue.cpp. Declared here because this file is included inside namespace geom.
 
-// Queues `material` of a StaticMesh drawn with the technique key `key` (the feature bits retail
-// looks its RaShader up by): its material record, the template's pool geometry, the world matrix
-// at `transform`, the opacity and the camera distance; into the transparent bucket if
-// `transparent`. The instance's lighting inputs: its lightmap (null for none; used when the key
-// has the lightmap bit), the four words of its lightmap atlas offset, and the trees' light scale.
-void staticMeshQueue(StaticMeshMaterial* material, unsigned int key, const float* transform, float opacity,
-                     float distance, bool transparent, const dx9rend::EngineTexture* lightmap,
-                     const float* lightmapOffset, float lightScale);
+// Queues `material` of a StaticMesh: its imported part, the world matrix at `transform`, the opacity
+// and the camera distance; into the transparent bucket if `transparent`. The instance's lightmap
+// (null for none) and the four words of its atlas offset become the draw's baked inputs.
+void staticMeshQueue(StaticMeshMaterial* material, const float* transform, float opacity, float distance,
+                     bool transparent, const dx9rend::EngineTexture* lightmap, const float* lightmapOffset);
 
 // Logs once that a static-mesh path is not drawn yet and which task ports it (scene::skip).
 void staticMeshSkip(const char* path, const char* task);
@@ -217,24 +215,12 @@ void StaticMesh::drawVanilla()
     }
 
     // 6. the sun direction in object space: not computed here. The shader lights in world space
-    // with the frame's sun direction (scene::Lighting), so the retail per-instance copy has no reader.
+    // with the frame's sun direction (scene::Light), so the retail per-instance copy has no reader.
 
-    // 7. the materials
+    // 7. the materials. The quality mask the D3D9 body picks here selects a technique; the native
+    // material has none to select (M3.5), so it is not read.
     if (!m_byte356)
     {
-        unsigned int maskIndex = rendererDword(0x6CC);
-        if (rendererByte(0x6D0))
-        {
-            const unsigned int maskCount = static_cast<unsigned int>(g_staticMeshQualityMasks.size());
-            // `count` when the lod is past the end - one element past the vector.  Shipped.
-            maskIndex = (maskCount < m_dword318) ? maskCount : m_dword318;
-        }
-        else if (rendererByte(0x708) && m_dword320 > maskIndex)
-        {
-            maskIndex = m_dword320;
-        }
-        const unsigned int qualityMask = g_staticMeshQualityMasks.data()[maskIndex];
-
         StaticMeshMaterial* const materialsFirst =
             m_dword310->data();
         const unsigned int materialCount = materialsFirst
@@ -260,38 +246,28 @@ void StaticMesh::drawVanilla()
                 }
             }
 
-            // rend-rewrite M2.7: our queue in place of the retail arms' render queue entries.
+            // rend-rewrite M2.7, M3.5: our queue in place of the retail arms' render queue entries.
             if (t->m_isWater && g_Terrain && m_dword26C)
             {
-                staticMeshSkip("StaticMesh water arm (queue RSMTWater)", "M3");
+                staticMeshSkip("StaticMesh water arm (queue RSMTWater)", "M5");
             }
             else if (t->m_isRoad)
             {
-                staticMeshSkip("StaticMesh road arm (queue RSMTRoad)", "M3");
+                staticMeshSkip("StaticMesh road arm (queue RSMTRoad)", "M5");
             }
             else
             {
-                // the ordinary arm's technique key, as retail chooses its RaShader
-                const unsigned int bits = materialShaderBits(material, false);
-                unsigned int key;
-                if (!t->m_isVegetation)
-                    key = qualityMask & bits;
-                else if (material->m_vegetationNonTiled)                       // +0x1EC
-                    key = qualityMask & (m_byte355 ? 0xF0000200u : 0xF0000000u);
-                else
-                    key = qualityMask & ((m_byte355 ? 0x200u : 0u) | ((bits & 4u) ? 0xF9000000u : 0xFA000000u));
                 float distanceToCamera;
                 std::memcpy(&distanceToCamera, &m_dword288, sizeof(distanceToCamera));
                 // The lightmap offset words as staticMeshStoreLightMapOffset stores them.
                 float lightmapOffset[4] = {m_float270, m_float274, 0.0f, 0.0f};
                 std::memcpy(&lightmapOffset[2], &m_dword278, sizeof(float));
                 std::memcpy(&lightmapOffset[3], &m_dword27C, sizeof(float));
-                staticMeshQueue(material, key, m_transform->m, op.transparency.value, distanceToCamera,
-                                transparent, reinterpret_cast<const dx9rend::EngineTexture*>(m_dword26C),
-                                lightmapOffset, m_float25C);
+                staticMeshQueue(material, m_transform->m, op.transparency.value, distanceToCamera, transparent,
+                                reinterpret_cast<const dx9rend::EngineTexture*>(m_dword26C), lightmapOffset);
 
                 if (m_byte354)
-                    staticMeshSkip("StaticMesh point-light pass", "M4");
+                    staticMeshSkip("StaticMesh point-light pass", "M6");
             }
         }
     }

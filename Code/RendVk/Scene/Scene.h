@@ -56,17 +56,10 @@ struct Light
 };
 
 // The light of one frame, read by the world half: the native light, and the colours M2's
-// retail-shaped lighting models use (queue::Lighting), removed with them (M3.5, M3.10). Colours are
-// RGB.
+// retail-shaped terrain shader uses, removed with it (M3.10). Colours are RGB.
 struct Lighting
 {
     Light light;
-    float sunDirection[3] = {0.0f, 0.0f, 0.0f};  // the direction the light travels; zero for no sun
-    float sunColour[3] = {0.0f, 0.0f, 0.0f};     // the static meshes' sun
-    float skyColour[3] = {0.0f, 0.0f, 0.0f};     // the static meshes' sky (and the trunks' ambient)
-    float treeSunColour[3] = {0.0f, 0.0f, 0.0f};
-    float treeAmbientColour[3] = {0.0f, 0.0f, 0.0f};
-    float pointColour[3] = {0.0f, 0.0f, 0.0f};   // the baked point lights' colour
     // The terrain's own sun and GI colours (M2.9), which retail's terrain shader reads in place of
     // the light manager's: the terrain file's, scaled as Terrain stores them (sun times 0.25, GI
     // times 0.5), or as the console last set them.
@@ -74,10 +67,16 @@ struct Lighting
     float terrainGIColour[3] = {0.0f, 0.0f, 0.0f};
 };
 
-// The frame's light from the engine's light manager: the sky light's direction and its static,
-// tree and single-point colours, all zero without a light manager; and the terrain's sun and GI
-// colours, zero without a terrain. Defined in SceneLight.cpp, which is built into the renderer image.
+// The frame's light from the engine's light manager: the sun from the sky light's direction and the
+// level's sun colour, and the environment's intensity, all zero without a light manager; and the
+// terrain's sun and GI colours, zero without a terrain. Defined in SceneLight.cpp, the retail layer's
+// conversion, which is built into the renderer image.
 Lighting readLighting();
+
+// The retail layer's light scale: the illuminance in lux that a retail light colour of 1 stands
+// for (80,000, or BF2_REND_VK_SUN_LUX). readLighting converts the sun with it; the retail imports
+// convert their other light colours with it (SceneLight.cpp).
+float retailLux();
 
 // The frame constants of the open scene, as a bindless buffer index and a byte offset in it
 // (Shaders/frame.slang, loadFrame). Valid while the scene pass is open.
