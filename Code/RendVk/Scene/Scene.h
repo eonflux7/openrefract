@@ -22,6 +22,8 @@ constexpr gfx::Format kColourFormat = gfx::Format::rgba16Float;
 constexpr gfx::Format kDepthFormat = gfx::Format::d32Float;
 // Reverse-Z: near is 1, far is 0; nearer fragments pass with greater depth.
 constexpr gfx::CompareOp kDepthCompare = gfx::CompareOp::greaterEqual;
+// The name of the scene pass for material pipelines (Material/Material.h, registerPass).
+constexpr const char* kMaterialPass = "scene";
 
 // The camera of one frame. Matrices are D3D9's: a row vector times the matrix, 16 floats row by
 // row, and clip space with y up.
@@ -96,12 +98,14 @@ gfx::CommandList* commands();
 void end();
 
 // Makes the scene's pipelines (the tonemap, the debug grid with BF2_REND_VK_SCENE_GRID, the
-// queue's: queue::prepare, the terrain's: terrain::prepare, and the sky's: sky::prepare). Called when the D3D9 stand-in has made its device, with the menu's
+// material system's: material::prepare after registering the scene pass, the queue's:
+// queue::prepare, the terrain's: terrain::prepare, and the sky's: sky::prepare). Called when the D3D9 stand-in has made its device, with the menu's
 // pipelines; later calls do nothing.
 void prepare();
 
-// Destroys the scene's targets. Called when the D3D9 stand-in's device is destroyed, before the
-// graphics device goes; a later begin() makes them again.
+// Destroys the scene's targets and the material buffer (material::release). Called when the D3D9
+// stand-in's device is destroyed, before the graphics device goes; a later begin() makes the
+// targets again.
 void release();
 
 // Logs, once per name, that a world pass is not drawn by this renderer yet and which task ports

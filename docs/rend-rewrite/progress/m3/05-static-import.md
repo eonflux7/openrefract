@@ -22,6 +22,11 @@ The retail layer's import for static meshes, the only code that knows their tech
 - **Lightmaps.** The baked lightmap's channels become the instance's occlusion and shadow inputs,
   through its atlas offset. No material reads the lightmap itself, so M6 can replace the baked
   lighting (README, decisions).
+- **Textures without an sRGB form** are converted when they load, since the material system reads
+  colour textures through sRGB views and refuses others (M3.3): the 16-bit formats, which hold 336
+  A4R4G4B4 and 8 R5G6B5 object colour maps and 1,268 R5G6B5 detail maps, are expanded to 8 bits per
+  channel. All 16-bit textures together are 219 MB in the archives; a level loads a part of them.
+- **Strips become lists** at import: material pipelines draw triangle lists (M3.3).
 - The levels' `Envmaps/EnvMap0.dds` is not loaded (decision 8).
 - **Removed from the build:** the retail-shaped parts of the M2 queue (`queue::Material`'s feature
   bits, `queue::Lighting` and the retail formulas in `mesh.slang`), and the leaf and trunk arms. No

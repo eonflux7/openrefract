@@ -149,8 +149,10 @@ struct TextureRecord
     VmaAllocation allocation = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;  // the whole texture, for sampling; null if not sampled
     VkImageView attachmentView = VK_NULL_HANDLE;  // mip 0, layer 0, all aspects; made by the first pass
+    VkImageView srgbView = VK_NULL_HANDLE;  // TextureView::srgb; null if the texture has none
     TextureDesc desc;
     uint32_t descriptor = 0;  // index in the table's texture bindings; 0 if not sampled
+    uint32_t srgbDescriptor = 0;  // the sRGB view's index, in the same binding; 0 if none
     // The layout of every subresource as of the commands recorded so far. A sampled texture is in
     // the shader-read layout whenever no pass or copy is using it, so every submission leaves it
     // there; a target that is not sampled stays in the layout of its last use.
@@ -169,9 +171,11 @@ struct Garbage
     VkImage image = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;
     VkImageView attachmentView = VK_NULL_HANDLE;
+    VkImageView srgbView = VK_NULL_HANDLE;
     VmaAllocation allocation = VK_NULL_HANDLE;
     // Table entries to point back at the placeholders and free with the object.
     uint32_t textureDescriptor = 0;
+    uint32_t srgbDescriptor = 0;  // in textureBinding too
     uint32_t textureBinding = 0;
     uint32_t bufferDescriptor = 0;
     // A freed geometry-pool range (Pool.cpp), returned to its block's free list.

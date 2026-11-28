@@ -2,6 +2,7 @@
 #include "Scene.h"
 
 #include "../D3D9Off/Bridge.h"
+#include "../Material/Material.h"
 #include "../Queue/Queue.h"
 #include "../Sky/Sky.h"
 #include "../Terrain/Terrain.h"
@@ -278,6 +279,7 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
         logOnce(logged, "no graphics device; the scene is not drawn");
         return nullptr;
     }
+    material::flush();
     bridge::endPass();
     gfx::CommandList* cmd = device->beginFrame();
     if (!cmd)
@@ -403,6 +405,17 @@ void skip(const char* pass, const char* task)
 void prepare()
 {
     preparePipelines();
+    // The scene pass of material pipelines (Material/Material.h), registered before they are made.
+    {
+        material::PassDesc pass;
+        pass.name = kMaterialPass;
+        pass.colourCount = 1;
+        pass.colourFormats[0] = kColourFormat;
+        pass.depthFormat = kDepthFormat;
+        pass.depthCompare = kDepthCompare;
+        material::registerPass(pass);
+    }
+    material::prepare();
     queue::prepare();
     terrain::prepare();
     sky::prepare();
@@ -410,6 +423,7 @@ void prepare()
 
 void release()
 {
+    material::release();
     State& s = state();
     gfx::Device* const device = bridge::device();
     if (device)

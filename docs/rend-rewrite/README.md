@@ -133,7 +133,8 @@ Shaders are compiled at build time. Each `Code/RendVk/Shaders/*.slang` listed in
 `BF2_REND_VK_SHADERS` (`RendVk.cmake`) becomes one SPIR-V module, and the modules are packed into
 `bin_linux/rendvk/shaders.pak` beside the client binary. Modules without entry points, such as
 `bindless.slang` (the bindless table every shader imports), are not listed; they are found through
-the include path and rebuild their importers through the depfile. The device loads the pack when it is
+the include path and rebuild their importers through the depfile, and so are headers shared with C++
+(`Material/Blocks.h`, found through `-I Code/RendVk`). The device loads the pack when it is
 created and builds its pipelines then. `BF2_REND_VK_SHADER_PACK=<path>` loads another pack. If the
 pack is missing or malformed, device creation fails with a log line and the client does not
 start. A client built this way logs
@@ -319,6 +320,62 @@ far plane of 2500 and tests it against the world's depth; here it sits on the fa
 reverse-Z), tested and not written, so it fills exactly the pixels the world left empty. The sun
 flare (`drawFlare` passes 1 and 2, with its occlusion query) is M6.
 
+### Material system
+
+Since M3.3 the renderer has its own material system (`Code/RendVk/Material/`), the one the M3
+imports fill (decision of 2026-11-27); until M3.5 nothing draws through it, and static meshes still
+draw with M2's material records (Queue and materials above).
+
+- **Shading models** are registered, not listed in the system: a model has a name, a parameter
+  block of fixed size and, per pass, a shader module with its entry points
+  (`material::registerModel`, `addEntry`). The native models register themselves; a model the
+  retail layer owns registers itself the same way, so no native code knows it. M3.3 has one model,
+  the **standard surface** (`Material/Standard.h`): base colour, a tangent-space normal map, an
+  ORM texture (occlusion, roughness and metalness in red, green and blue) with a roughness range,
+  a metalness factor and an occlusion strength, an optional detail map (colour and normal) on a
+  texture coordinate set and transform of its own, and an alpha mode. An absent texture takes its
+  neutral value. The terrain's layered model comes with M3.10.
+- **Blocks are written once.** `Material/Blocks.h` declares each model's block in the subset C++
+  and Slang read alike: structs of 16-byte rows (`float4`, `uint4`, `int4`) and integer constants.
+  C++ includes it directly; `Shaders/material.slang` includes it into its module (slangc runs with
+  `-I Code/RendVk`, and the depfile tracks it). No generator and no reflection step.
+- **Instances are persistent.** `material::create` copies a block into the material buffer, one
+  storage buffer in the bindless table addressed in 16-byte rows, and returns a handle; a draw names
+  the instance by its row address (`material::address`) and reads the buffer's index each frame
+  (`material::buffer`). A CPU copy holds every block: changes are uploaded when the scene begins
+  (`material::flush`), the buffer grows by doubling and is refilled from the copy, and it is made
+  again from the copy when the device is (`prepare` and `release`, with the scene's). Freed rows
+  are reused by the next instance of the same size; the upload waits for the frames in flight, so a
+  changed block reaches the next frame drawn. The owner destroys an instance before the textures it
+  names.
+- **Pipelines** are made per model, pass and state (alpha mode and sidedness): opaque and cutout
+  write depth, blended tests it and blends premultiplied alpha; back faces are culled unless the
+  material is two-sided. Every combination is made when the system is prepared, with the scene's
+  pipelines, or when an entry is added later; never at first draw. The scene registers its pass
+  as `scene` (`scene::kMaterialPass`). Pipelines draw triangle lists; front faces are clockwise, the
+  winding of the engine's left-handed world.
+- **Linear space.** Colour textures are read through their sRGB views: since M3.3 every sampled
+  texture of an 8-bit RGBA or BC1 to BC3 format that is not a target has a second view that decodes
+  sRGB to linear before filtering (`gfx::TextureView::srgb`, `Device::descriptor(texture, view)`).
+  A colour texture without one is refused, logged and drawn as absent; formats without an sRGB form
+  (the 16-bit ones vanilla uses for many colour and detail maps) are converted by the import layer
+  (M3.5).
+- **Evaluation.** `Shaders/standard.slang` turns a block and a surface point (world position, vertex
+  normal, an optional tangent with its sign, the main and detail texture coordinates) into the
+  lighting's inputs (`SurfaceInputs` in `Shaders/material.slang`: linear base colour, alpha, world
+  normal, roughness, metalness, occlusion, and whether the pixel is cut out). Without a tangent the
+  frame comes from screen derivatives, normalised like a vertex frame. Detail normals are reoriented
+  onto the base normal. Normal maps have +y along increasing v.
+- **The check.** When the system is first prepared it draws four standard-surface cases into float
+  targets with the model's pipelines and reads them back (`Material/Check.cpp`,
+  `Shaders/materialcheck.slang`): every texture and factor, the uv transforms and sampler picking
+  one texel of 2x2 textures, cutout, blending, the derivative frame, a detail normal alone, and the
+  texture coordinate sets. It compares them with the formulas evaluated in C++ and aborts the client
+  on a difference, since C++ and the shaders would then disagree on the blocks. It logs
+  `[rend-vk] material: check: 4 standard-surface cases evaluate on the GPU as expected`.
+- New content's material file format is not decided (M3.3 notes); `standard::Desc` is what one would
+  fill.
+
 ### Texture bridge
 
 Every texture the stand-in creates in the default or managed pool gets a GPU copy
@@ -405,6 +462,11 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
 - `Code/RendVk/Sky/` is the sky dome (M2.10, Sky above): the Vulkan
   `SkyDome::onRenderPathNotification` (`SkyDomeDraw.inc`, included by `Geom/SkyDome.cpp`) and the
   record, pipelines and draw (`Sky.{h,cpp}`), drawn with `Shaders/sky.slang`.
+- `Code/RendVk/Material/` is the native material system (M3.3, Material system above): the
+  registry, instances, material buffer and pipelines (`Material.{h,cpp}`), the parameter blocks
+  shared with Slang (`Blocks.h`), the standard surface (`Standard.{h,cpp}`) and the start-up check
+  (`Check.{h,cpp}`); its shaders are `Shaders/material.slang`, `standard.slang` and
+  `materialcheck.slang`.
 - `Code/RendVk/Queue/` is the world's draw queue and material records (M2.7, Queue and materials
   above), drawn with `Shaders/mesh.slang`.
 - `Code/RendVk/Draw2D/` is the 2D draw helper (menu, HUD, fonts): one vertex format, one shader

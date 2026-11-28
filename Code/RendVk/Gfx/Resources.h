@@ -168,6 +168,16 @@ enum class TextureType : uint8_t
     tex3D,
 };
 
+// Which of a sampled texture's views a shader reads (Device::descriptor).
+enum class TextureView : uint8_t
+{
+    plain,  // the stored values, as the format and swizzle give them
+    // Colour decoded from sRGB to linear when sampled, before filtering. Offered for sampled
+    // textures of the 8-bit RGBA and BC1 to BC3 formats that are not colour or storage targets;
+    // a texture made in an sRGB format reads the same through both views.
+    srgb,
+};
+
 struct TextureDesc
 {
     TextureType type = TextureType::tex2D;

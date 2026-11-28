@@ -22,6 +22,9 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Mesh/Mesh.cpp"
         "${BF2_REND_VK_DIR}/Mesh/StaticMeshQueue.cpp"
         "${BF2_REND_VK_DIR}/Queue/Queue.cpp"
+        "${BF2_REND_VK_DIR}/Material/Material.cpp"
+        "${BF2_REND_VK_DIR}/Material/Standard.cpp"
+        "${BF2_REND_VK_DIR}/Material/Check.cpp"
         "${BF2_REND_VK_DIR}/Terrain/Terrain.cpp"
         "${BF2_REND_VK_DIR}/Terrain/TerrainWalk.cpp"
         "${BF2_REND_VK_DIR}/Sky/Sky.cpp")
@@ -109,8 +112,9 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     message(STATUS "rend-vk: slangc ${slangc_version} (${BF2_SLANGC})")
 
     # Shaders with entry points, each compiled into one module. Modules they import (such as
-    # bindless.slang) are found through -I and tracked by the depfile.
-    set(BF2_REND_VK_SHADERS check ui scene mesh terrain sky)
+    # bindless.slang) are found through -I and tracked by the depfile, and so are the headers shared
+    # with C++ that material.slang includes (Material/Blocks.h), through -I on Code/RendVk.
+    set(BF2_REND_VK_SHADERS check ui scene mesh terrain sky materialcheck)
     set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/rendvk_shaders")
     get_target_property(client_dir bf2_client RUNTIME_OUTPUT_DIRECTORY)
     set(shader_pack "${client_dir}/rendvk/shaders.pak")
@@ -125,7 +129,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
         set(spv "${shader_dir}/${name}.spv")
         add_custom_command(OUTPUT "${spv}"
             COMMAND "${BF2_SLANGC}" "${src}" -target spirv -profile spirv_1_6 -fvk-use-entrypoint-name
-                    -warnings-as-errors all -warnings-disable 41012 -I "${BF2_REND_VK_DIR}/Shaders" -depfile "${spv}.d" -o "${spv}"
+                    -warnings-as-errors all -warnings-disable 41012 -I "${BF2_REND_VK_DIR}/Shaders" -I "${BF2_REND_VK_DIR}" -depfile "${spv}.d" -o "${spv}"
             DEPENDS "${src}" "${BF2_SLANGC}"
             DEPFILE "${spv}.d"
             COMMENT "slangc ${name}.slang"

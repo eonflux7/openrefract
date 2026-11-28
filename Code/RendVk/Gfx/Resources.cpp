@@ -142,6 +142,26 @@ VkComponentSwizzle vkComponent(Component c)
     return VK_COMPONENT_SWIZZLE_IDENTITY;
 }
 
+// The sRGB form of a colour format (TextureView::srgb): itself for an sRGB format, undefined for a
+// format without one.
+Format srgbForm(Format f)
+{
+    switch (f)
+    {
+    case Format::rgba8Unorm:
+    case Format::rgba8Srgb: return Format::rgba8Srgb;
+    case Format::bgra8Unorm:
+    case Format::bgra8Srgb: return Format::bgra8Srgb;
+    case Format::bc1Unorm:
+    case Format::bc1Srgb: return Format::bc1Srgb;
+    case Format::bc2Unorm:
+    case Format::bc2Srgb: return Format::bc2Srgb;
+    case Format::bc3Unorm:
+    case Format::bc3Srgb: return Format::bc3Srgb;
+    default: return Format::undefined;
+    }
+}
+
 bool isIdentity(const Swizzle& s)
 {
     return s.r == Component::identity && s.g == Component::identity && s.b == Component::identity &&
@@ -236,6 +256,7 @@ void Device::Impl::destroyResourceState()
         g.image = t.image;
         g.view = t.view;
         g.attachmentView = t.attachmentView;
+        g.srgbView = t.srgbView;
         g.allocation = t.allocation;
         releaseGarbage(g);
     });
@@ -298,12 +319,16 @@ void Device::Impl::releaseGarbage(const Garbage& g)
         returnPoolRange(g.poolBlock, g.poolOffset, g.poolBytes);
     if (g.textureDescriptor)
         removeTexture(g.textureDescriptor, g.textureBinding);
+    if (g.srgbDescriptor)
+        removeTexture(g.srgbDescriptor, g.textureBinding);
     if (g.bufferDescriptor)
         removeBuffer(g.bufferDescriptor);
     if (g.view)
         vkDestroyImageView(device, g.view, nullptr);
     if (g.attachmentView)
         vkDestroyImageView(device, g.attachmentView, nullptr);
+    if (g.srgbView)
+        vkDestroyImageView(device, g.srgbView, nullptr);
     if (g.image)
         vmaDestroyImage(allocator, g.image, g.allocation);
     else if (g.buffer)
@@ -608,6 +633,22 @@ Texture Device::createTexture(const TextureDesc& desc)
     info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
+    // A sampled texture of a format with an sRGB form gets a second view in that form
+    // (TextureView::srgb). Targets do not, so their compression is never limited by it.
+    const Format srgb = has(desc.usage, TextureUsage::sampled) && !has(desc.usage, TextureUsage::colorTarget) &&
+                                !has(desc.usage, TextureUsage::storage)
+                            ? srgbForm(desc.format)
+                            : Format::undefined;
+    const VkFormat viewFormats[2] = {info.format, vkFormat(srgb)};
+    VkImageFormatListCreateInfo formatList{VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO};
+    if (srgb != Format::undefined && srgb != desc.format)
+    {
+        info.flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+        formatList.viewFormatCount = 2;
+        formatList.pViewFormats = viewFormats;
+        info.pNext = &formatList;
+    }
+
     VkImageFormatProperties props;
     if (vkGetPhysicalDeviceImageFormatProperties(d.gpu, info.format, info.imageType, info.tiling, info.usage,
                                                  info.flags, &props) != VK_SUCCESS)
@@ -648,6 +689,16 @@ Texture Device::createTexture(const TextureDesc& desc)
             vmaDestroyImage(d.allocator, r.image, r.allocation);
             return refuse("no view");
         }
+        if (srgb != Format::undefined && srgb != desc.format)
+        {
+            view.format = vkFormat(srgb);
+            if (!check(vkCreateImageView(d.device, &view, nullptr, &r.srgbView), "vkCreateImageView"))
+            {
+                vkDestroyImageView(d.device, r.view, nullptr);
+                vmaDestroyImage(d.allocator, r.image, r.allocation);
+                return refuse("no sRGB view");
+            }
+        }
 
         // A sampled texture rests in the shader-read layout from the start, so uploads and draws
         // never meet an undefined layout. Passes and copies return it there (Frame.cpp).
@@ -655,6 +706,8 @@ Texture Device::createTexture(const TextureDesc& desc)
         if (!cmd)
         {
             vkDestroyImageView(d.device, r.view, nullptr);
+            if (r.srgbView)
+                vkDestroyImageView(d.device, r.srgbView, nullptr);
             vmaDestroyImage(d.allocator, r.image, r.allocation);
             return refuse("no upload command buffer");
         }
@@ -666,6 +719,10 @@ Texture Device::createTexture(const TextureDesc& desc)
         cmdBarrier(cmd, nullptr, &toRead);
         r.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         r.descriptor = d.addTexture(r.view, textureBinding(desc));
+        if (r.srgbView)
+            r.srgbDescriptor = d.addTexture(r.srgbView, textureBinding(desc));
+        else if (srgb == desc.format)
+            r.srgbDescriptor = r.descriptor;  // made in its sRGB form: one view serves both
     }
     return d.textures.add<Texture>(r);
 }
@@ -686,8 +743,10 @@ void Device::destroy(Texture texture)
     g.image = r->image;
     g.view = r->view;
     g.attachmentView = r->attachmentView;
+    g.srgbView = r->srgbView;
     g.allocation = r->allocation;
     g.textureDescriptor = r->descriptor;
+    g.srgbDescriptor = r->srgbDescriptor;
     g.textureBinding = textureBinding(r->desc);
     d.garbage.push_back(g);
     d.textures.remove(texture);

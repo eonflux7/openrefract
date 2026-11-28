@@ -9,8 +9,8 @@
 // The pass check draws through the public frame and pipeline API into two 16x16 offscreen targets
 // and reads the result back, so a broken pass, layout, barrier, stencil, blend, clear or vertex
 // format path stops the device at start-up instead of drawing wrongly later. The swizzle check
-// samples one-texel textures through the swizzles the D3D9 formats need, blits the result to twice
-// its size and reads that back. Shaders/check.slang.
+// samples one-texel textures through the swizzles the D3D9 formats need, and (M3.3) one through its
+// sRGB view, blits the result to twice its size and reads that back. Shaders/check.slang.
 #include "DeviceImpl.h"
 
 #include <algorithm>
@@ -252,14 +252,17 @@ bool Device::Impl::checkSwizzles(Device& owner)
         Swizzle swizzle;
         uint8_t texel[4];
         uint8_t want[4];  // RGBA
+        bool srgb;        // sampled through the sRGB view (TextureView::srgb)
     };
     using C = Component;
     const Case cases[] = {
-        {"X8R8G8B8", Format::bgra8Unorm, {C::identity, C::identity, C::identity, C::one}, {10, 20, 30, 40}, {30, 20, 10, 255}},
-        {"L8", Format::r8Unorm, {C::r, C::r, C::r, C::one}, {77}, {77, 77, 77, 255}},
-        {"A8L8", Format::rg8Unorm, {C::r, C::r, C::r, C::g}, {50, 200}, {50, 50, 50, 200}},
-        {"A8", Format::r8Unorm, {C::zero, C::zero, C::zero, C::r}, {99}, {0, 0, 0, 99}},
-        {"A4R4G4B4", Format::b4g4r4a4Unorm, {C::g, C::r, C::a, C::b}, {0x40, 0x8F}, {255, 68, 0, 136}},
+        {"X8R8G8B8", Format::bgra8Unorm, {C::identity, C::identity, C::identity, C::one}, {10, 20, 30, 40}, {30, 20, 10, 255}, false},
+        {"L8", Format::r8Unorm, {C::r, C::r, C::r, C::one}, {77}, {77, 77, 77, 255}, false},
+        {"A8L8", Format::rg8Unorm, {C::r, C::r, C::r, C::g}, {50, 200}, {50, 50, 50, 200}, false},
+        {"A8", Format::r8Unorm, {C::zero, C::zero, C::zero, C::r}, {99}, {0, 0, 0, 99}, false},
+        {"A4R4G4B4", Format::b4g4r4a4Unorm, {C::g, C::r, C::a, C::b}, {0x40, 0x8F}, {255, 68, 0, 136}, false},
+        // sRGB 55, 128, 188 decode to linear 9.74, 55.04, 128.24 (of 255); alpha is not encoded.
+        {"A8R8G8B8 as sRGB", Format::bgra8Unorm, {}, {188, 128, 55, 40}, {10, 55, 128, 40}, true},
     };
     constexpr uint32_t kCases = sizeof(cases) / sizeof(cases[0]);
     constexpr uint32_t kWidth = 8;  // columns past the cases keep the clear colour, transparent black
@@ -300,8 +303,14 @@ bool Device::Impl::checkSwizzles(Device& owner)
         owner.destroy(readback);
     };
     bool ok = target && scaled && readback;
-    for (Texture t : textures)
-        ok = ok && t;
+    for (uint32_t i = 0; i < kCases; ++i)
+        ok = ok && textures[i] && (!cases[i].srgb || owner.descriptor(textures[i], TextureView::srgb) != 0);
+    // A format without an sRGB form has no sRGB view.
+    if (ok && owner.descriptor(textures[1], TextureView::srgb) != 0)
+    {
+        logf("swizzle check: an L8 texture has an sRGB view");
+        ok = false;
+    }
     if (!ok)
     {
         cleanUp();
@@ -346,7 +355,7 @@ bool Device::Impl::checkSwizzles(Device& owner)
     cmd->setPipeline(textured);
     for (uint32_t i = 0; i < kCases; ++i)
     {
-        push.texture = owner.descriptor(textures[i]);
+        push.texture = owner.descriptor(textures[i], cases[i].srgb ? TextureView::srgb : TextureView::plain);
         cmd->pushConstants(&push, sizeof(push));
         cmd->setScissor(Rect{int32_t(i), 0, 1, 1});
         cmd->draw(6);
@@ -386,7 +395,8 @@ bool Device::Impl::checkSwizzles(Device& owner)
     else
         logf("swizzle check: recording or submitting failed");
     if (ok)
-        logf("swizzle check: X8R8G8B8, L8, A8L8, A8 and A4R4G4B4 swizzles and a scaled blit read back as expected");
+        logf("swizzle check: X8R8G8B8, L8, A8L8, A8 and A4R4G4B4 swizzles, an sRGB view and a scaled blit read back "
+             "as expected");
     cleanUp();
     return ok;
 }

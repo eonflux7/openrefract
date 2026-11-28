@@ -144,6 +144,11 @@ public:
     uint32_t descriptor(Texture texture) const;
     uint32_t descriptor(Buffer buffer) const;
 
+    // The table index of one view of a sampled texture (TextureView), in the same binding as its
+    // plain view. 0 for a stale handle or a view the texture does not have: a texture whose format
+    // has no sRGB form has no sRGB view.
+    uint32_t descriptor(Texture texture, TextureView view) const;
+
     // The table index of a sampler with this description, created on first use and kept for the
     // device's life. Returns 0, the default sampler, after logging why, if the table's samplers
     // are used up.

@@ -13,7 +13,7 @@ task can move as long as those come first.
 | ----- | ------------------------------------------------------------ | ------ | ---------- |
 | M3.1  | [Per-frame census](m3/01-frame-census.md)                    | done   |            |
 | M3.2  | [Content census](m3/02-content-census.md)                    | done   |            |
-| M3.3  | [Material system](m3/03-material-system.md)                  | todo   | M3.2       |
+| M3.3  | [Material system](m3/03-material-system.md)                  | done   | M3.2       |
 | M3.4  | [PBR shading baseline](m3/04-pbr-baseline.md)                | todo   | M3.3       |
 | M3.5  | [Retail import: static meshes](m3/05-static-import.md)       | todo   | M3.3, M3.4 |
 | M3.6  | [GPU scene](m3/06-gpu-scene.md)                              | todo   | M3.1, M3.5 |

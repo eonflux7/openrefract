@@ -398,6 +398,14 @@ uint32_t Device::descriptor(Texture texture) const
     return r ? r->descriptor : 0;
 }
 
+uint32_t Device::descriptor(Texture texture, TextureView view) const
+{
+    const TextureRecord* r = impl_->textures.get(texture);
+    if (!r)
+        return 0;
+    return view == TextureView::srgb ? r->srgbDescriptor : r->descriptor;
+}
+
 uint32_t Device::descriptor(Buffer buffer) const
 {
     const BufferRecord* r = impl_->buffers.get(buffer);

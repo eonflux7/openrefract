@@ -1,0 +1,68 @@
+// rend-rewrite M3.3: the standard surface (Material/Standard.h), evaluated into the lighting's
+// inputs. Imported by the passes that draw it; no entry points of its own.
+module standard;
+
+import bindless;
+import material;
+
+// The block at row `address` of the material buffer `buffer` (bindless buffer index).
+public StandardSurface loadStandard(uint buffer, uint address)
+{
+    return g_buffers[buffer].Load<StandardSurface>(address * kRowBytes);
+}
+
+// The texture coordinate sets the material reads: x the main set, y the detail set. The geometry
+// stage passes those sets as SurfacePoint.uv and detailUv.
+public uint2 standardTexcoordSets(StandardSurface m)
+{
+    return uint2(m.params.z & 0xFF, (m.params.z >> 8) & 0xFF);
+}
+
+float4 sampleOr(uint texture, uint sampler, float2 uv, float2 dx, float2 dy, float4 absent)
+{
+    if (texture == 0)
+        return absent;
+    return g_textures2D[texture].SampleGrad(g_samplers[sampler], uv, dx, dy);
+}
+
+// The surface's inputs at `p` (Material/Standard.h gives the formulas). Textures are sampled with
+// explicit gradients, so a call in divergent control flow is defined.
+public SurfaceInputs evaluateStandard(StandardSurface m, SurfacePoint p)
+{
+    const uint sampler = m.params.y;
+    const float2 uv = p.uv * m.uvTransform.xy + m.uvTransform.zw;
+    const float2 duvx = ddx(uv);
+    const float2 duvy = ddy(uv);
+    const float2 detailUv = p.detailUv * m.detailUvTransform.xy + m.detailUvTransform.zw;
+    const float2 ddetailx = ddx(detailUv);
+    const float2 ddetaily = ddy(detailUv);
+    const float3x3 frame = tangentFrame(p, uv);
+
+    const float4 one = float4(1.0, 1.0, 1.0, 1.0);
+    const float4 base = m.baseColour * sampleOr(m.textures.x, sampler, uv, duvx, duvy, one);
+    const float4 orm = sampleOr(m.textures.z, sampler, uv, duvx, duvy, one);
+
+    SurfaceInputs s;
+    s.baseColour = base.rgb;
+    if (m.textures.w != 0)
+        s.baseColour *= m.detailColour.rgb * sampleOr(m.textures.w, sampler, detailUv, ddetailx, ddetaily, one).rgb;
+
+    float3 n = float3(0.0, 0.0, 1.0);
+    if (m.textures.y != 0)
+        n = decodeNormal(sampleOr(m.textures.y, sampler, uv, duvx, duvy, one), m.scales.x);
+    if (m.params.x != 0)
+        n = reorient(n, decodeNormal(sampleOr(m.params.x, sampler, detailUv, ddetailx, ddetaily, one), m.scales.y));
+    s.normal = toWorld(frame, n);
+
+    s.roughness = lerp(m.surface.x, m.surface.y, orm.g);
+    s.metalness = m.surface.z * orm.b;
+    s.occlusion = lerp(1.0, orm.r, m.surface.w);
+
+    s.alpha = 1.0;
+    s.clipped = false;
+    if (m.params.w == kAlphaCutout)
+        s.clipped = base.a < m.scales.z;
+    else if (m.params.w == kAlphaBlended)
+        s.alpha = base.a;
+    return s;
+}
