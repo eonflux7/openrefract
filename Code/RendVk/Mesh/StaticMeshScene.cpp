@@ -1,0 +1,128 @@
+// rend-rewrite M2.7, M3.5, M3.6: static meshes in the GPU scene (GpuScene/GpuScene.h). The Vulkan
+// StaticMesh::draw (Mesh/StaticMeshDraw.inc, included by Geom/StaticMesh.cpp) keeps retail's early
+// outs and calls staticMeshTouch for an instance retail would draw; this file hands the instance's
+// state to the scene in the scene's terms: the template's scene mesh (Import/StaticMesh.h), the
+// variant of its geom and lod, the world matrix copied from the transform the object pushed, the
+// fade as the opacity, and the lightmap as its baked inputs. Built into the renderer image, where
+// the template types live. Retail layer (README, Rules). Design: docs/rend-rewrite/ (M2.7, M3.5,
+// M3.6).
+#include "../../RendDX9Abi/ThunkAbi.h"
+#include "../../BF2/Geom/StaticMesh.h"
+#include "../../BF2/Geom/StaticMeshTemplate.h"
+#include "../../BF2/Geom/XpLightManager.h"
+#include "../../BF2/RendDX9/Texture.h"
+
+#include "../GpuScene/GpuScene.h"
+#include "../Import/StaticMesh.h"
+#include "../Scene/Scene.h"
+#include "../Texture/Texture.h"
+
+#include <chrono>
+#include <cstring>
+
+namespace dice {
+namespace hfe {
+namespace geom {
+
+extern LightManager* g_LightManager;  // ModuleGeom.cpp
+
+namespace {
+
+// The lightmap as RaShaderSTM reads it: texture coordinate set m_extraUvCount, the one the
+// template's lightmap stream holds (m_uvStreams[m_extraUvCount - 1],
+// staticMeshMaterialSetupTechnique), placed by the instance's atlas offset (the four words
+// staticMeshStoreLightMapOffset stores). Its channels: red the baked point lights (times the light
+// manager's single-point colour), green the sun's visibility, blue the sky's.
+::rendvk::gpuscene::Baked lightmapInputs(const StaticMesh& mesh, const StaticMeshTemplate& t)
+{
+    ::rendvk::gpuscene::Baked baked;
+    const dx9rend::EngineTexture* const lightmap = reinterpret_cast<const dx9rend::EngineTexture*>(mesh.m_dword26C);
+    const int set = t.m_extraUvCount;
+    if (!lightmap || set <= 0 || set >= 8)
+        return baked;
+    baked.texture = ::rendvk::texture::of(lightmap);
+    baked.texcoordSet = static_cast<uint8_t>(set);
+    baked.uvTransform[0] = mesh.m_float270;
+    baked.uvTransform[1] = mesh.m_float274;
+    std::memcpy(&baked.uvTransform[2], &mesh.m_dword278, sizeof(float));
+    std::memcpy(&baked.uvTransform[3], &mesh.m_dword27C, sizeof(float));
+    baked.occlusionChannel = 2;
+    baked.shadowChannel = 1;
+    if (g_LightManager)
+    {
+        const Vec3 point = g_LightManager->getSinglePointColor();
+        const float lux = ::rendvk::scene::retailLux();
+        baked.lightChannel = 0;
+        baked.light[0] = point.x * lux;
+        baked.light[1] = point.y * lux;
+        baked.light[2] = point.z * lux;
+    }
+    return baked;
+}
+
+} // namespace
+
+void staticMeshTouch(StaticMesh* mesh)
+{
+    namespace gs = ::rendvk::gpuscene;
+    namespace retail = ::rendvk::retail;
+    static bool lightsLogged = false;
+    if (!lightsLogged)
+    {
+        lightsLogged = true;
+        ::rendvk::scene::skip("StaticMesh point lights (per-object gather)", "M6");
+    }
+
+    retail::refresh();
+    const StaticMeshTemplate* const t = static_cast<const StaticMeshTemplate*>(mesh->m_template);
+    const gs::MeshId sceneMesh = t->m_import.mesh;
+    if (!gs::alive(sceneMesh))
+        return;
+    // The geom and the lod setGeom and setLod hold: lod 0 unless the engine chose one (M3.8 adds
+    // generated levels of detail).
+    const uint32_t variant = retail::staticVariant(*t, mesh->m_dword314, mesh->m_dword318);
+    if (variant == ~0u)
+        return;
+    const float* const transform = mesh->m_transform->m;
+    const float opacity = mesh->objectParameters().transparency.value;
+    const gs::Baked baked = lightmapInputs(*mesh, *t);
+
+    retail::StaticInstance& instance = mesh->m_scene;
+    if (!gs::alive(instance.id))
+    {
+        gs::InstanceDesc desc;
+        desc.mesh = sceneMesh;
+        desc.variant = variant;
+        desc.transform = transform;
+        desc.opacity = opacity;
+        desc.baked = baked;
+        instance.id = gs::addInstance(desc);
+    }
+    else
+    {
+        gs::setTransform(instance.id, transform);
+        gs::setVariant(instance.id, variant);
+        gs::setOpacity(instance.id, opacity);
+        gs::setBaked(instance.id, baked);
+    }
+    gs::touch(instance.id);
+}
+
+void staticMeshSkip(const char* path, const char* task)
+{
+    ::rendvk::scene::skip(path, task);
+}
+
+double staticMeshWalkClock()
+{
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void staticMeshWalkDone(double start)
+{
+    ::rendvk::scene::addCpuTime("static mesh touch", staticMeshWalkClock() - start);
+}
+
+} // namespace geom
+} // namespace hfe
+} // namespace dice

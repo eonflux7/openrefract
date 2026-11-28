@@ -56,12 +56,12 @@ once and skipped until M5.
 
 ### Registration and changes
 
-- Instances are registered in the scene when their owner is set and their template is loaded
-  (`setOwnerObject`, the template's `postLoad`), and removed in the mesh's destructor. These are the
-  only hooks in shared files.
+- As M3.6 does for static meshes: a template becomes a scene mesh when it is imported, a geometry
+  becomes an instance the first time the walk reaches it and is removed in its destructor, and
+  removing a mesh removes its instances. The destructors are the only hooks in shared files.
 - Changes (geom, explicit LOD, FOV, first person, flags, excluded part, UV transform, opacity) are
-  found when an instance is touched, by comparing with what was last handed on, since every drawn
-  instance is touched each frame in M3 (M3.6). Setter hooks wait until M6 stops touching statics.
+  handed over on every touch and compared by the scene, since every drawn instance is touched each
+  frame in M3 (M3.6). Setter hooks wait until M6 stops touching statics.
 
 ### The drawer's other callers
 

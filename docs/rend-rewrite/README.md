@@ -248,40 +248,64 @@ elements (usage, set and `VertexElement` type), and they go back to the pool whe
 destroyed. The record is the same for every mesh type, so bundled and skinned meshes fill it in M3 (M3.11, M3.12). The template has no
 D3D9 buffers: `m_vertexStream`, `m_uvStreams`, `m_tangentStream` and `m_indexBuffer` stay null, so
 the D3D9 draw paths that test them (`drawShadowMap`, the expansion pack's draw) return early; the
-Vulkan `drawVanilla` tests `m_gpuGeometry` instead (Queue and materials below). Each load logs a `StaticMesh:` line in the renderer log
+Vulkan `drawVanilla` tests `m_gpuGeometry` instead (GPU scene below). Each load logs a `StaticMesh:` line in the renderer log
 with the running totals and the pool's state. Bundled and skinned meshes keep their D3D9 vertex
 and index buffers (`MeshTemplate::buildIndexBuffer` is unchanged) until M3 ports them.
 
-### Queue and materials
+### GPU scene
 
-Since M2.7 static meshes are drawn through our own queue (`Code/RendVk/Queue/Queue.h`), not
-`RenderQueue` and `RaShader`, and since M3.5 with native material instances. The Vulkan
-`StaticMesh::draw` and `drawVanilla` (`Code/RendVk/Mesh/StaticMeshDraw.inc`) are the D3D9 bodies
-with their queue fill replaced: the walk's CPU work (early outs, lod, lightmap load, object
-parameters, point-light gather, material culling, statistics) is unchanged, no technique key or
-quality mask is read, and each visible material becomes a draw (`Mesh/StaticMeshQueue.cpp`) of its
-imported part (Retail import below): a triangle-list range of the template's pool geometry, its
-material instance, the transform source, the opacity, and the instance's lightmap as baked inputs.
+Since M3.6 static meshes are drawn from a persistent GPU scene (`Code/RendVk/GpuScene/GpuScene.h`),
+which replaced M2.7's per-frame queue. The scene holds meshes and instances in GPU buffers for as
+long as the content lives, each table with a CPU copy whose changed records are uploaded in runs
+before the frame's first draw (a table that outgrows its buffer moves into one twice the size):
 
-A queue draw names a `mesh::Geometry`, a range, a material instance, a transform and its baked
-inputs: a texture over the instance's surface on a texture coordinate set and atlas transform of
-its own, with a channel each for ambient occlusion (multiplying the material's), the sun's
-visibility (scaling the sun) and baked diffuse light (times a colour in lux, added as a Lambert
-term). A flush sorts the bucket, writes the frame's geometry, transform and draw records into
-transient memory and draws each draw with its instance's pipeline for the scene pass (opaque draws
-by pipeline, material and geometry; transparent ones back to front with the blended form of their
-pipeline). Every model's scene entry reads the records through `Shaders/meshscene.slang`: the
-vertex pulled through the bindless table and placed in the world, the baked inputs, and the lit,
-premultiplied result (`meshShade`, with `shade()` from Lighting below). The standard surface's
-entry is `Shaders/standardscene.slang`, registered by `queue::prepare`. The world half draws the
-opaque bucket where retail flushes its world queues and the transparent bucket (instances fading
-out) where it flushes its transparency queue. Static-mesh templates keep their technique bits but
-build no `RaShader`, so no static-mesh effect is loaded (`StaticMeshTemplate.cpp`; bundled and
-skinned meshes, which share the mask builder, keep theirs until M3.11 and M3.12). Water and road
-materials (M5), the point-light pass (M6) and the expansion pack's static-mesh draw are logged once
-and not drawn. The timing file's `cpu:` items time the walk: `object drawer` (the whole
-`ObjectDrawer` call) and `static mesh walk` (the static meshes' draw calls in it). The GPU scene
-(M3.6) replaces the walk.
+- a **mesh** is a `mesh::Geometry` in the pool, its parts (a triangle-list range and a material
+  instance each) and its variants (the parts drawn together with their local bounds: a level of
+  detail or an authored alternative);
+- an **instance** is a mesh placed in the world: its variant, its world transform and the one before
+  it (for motion vectors, M6), its opacity and its baked inputs. The baked inputs are a texture over
+  the instance's surface on a texture coordinate set and atlas transform of its own, with a channel
+  each for ambient occlusion (multiplying the material's), the sun's visibility (scaling the sun) and
+  baked diffuse light (times a colour in lux, added as a Lambert term).
+
+Setters compare with what the scene holds, so the retail layer hands over its current values every
+frame and only real changes travel. A transform set in a frame makes the one held before it the
+previous transform; an instance that did not move has its previous transform caught up the frame
+after. Each frame the instances to draw are touched; the first draw of the frame builds both buckets
+from that live list (every part of each instance's variant, with the pipeline its material calls
+for), sorts the opaque bucket by pipeline, material and mesh and the transparent one (opacity below
+1, or a blended material) back to front, and writes one 8-byte draw record (instance, part) per
+draw into transient memory. Each draw is an indexed draw whose first instance is its record's
+index. Every model's scene entry reads the records through `Shaders/meshscene.slang` (the draw,
+part, instance and mesh records, the vertex pulled through the bindless table and placed in the
+world, the baked inputs, and the lit, premultiplied result `meshShade` with `shade()` from Lighting
+below); the standard surface's entry is `Shaders/standardscene.slang`, registered by
+`gpuscene::prepare`. The world half draws the opaque bucket where retail flushes its world queues
+and the transparent bucket where it flushes its transparency queue. No culling yet: an instance is
+drawn when the engine's walk reaches it (M3.9 culls on the GPU).
+
+The retail side (`Mesh/StaticMeshDraw.inc`, `Mesh/StaticMeshScene.cpp`): the Vulkan
+`StaticMesh::draw` is a touch. It keeps retail's early outs (the fade, the renderer's switches for
+static meshes, roads and overgrowth, the material override flag), the lazy lightmap load and the
+frame stamp, and hands the scene the template's mesh, the variant of the geom and lod the instance
+holds, the matrix copied from the transform the object pushed, the fade as the opacity and the
+lightmap as baked inputs. A StaticMesh is registered as an instance the first time it is touched
+and removed in its destructor. Retail's distance LOD choice is not made: the scene draws lod 0, or
+the lod the engine set explicitly, until M3.8 generates levels of detail. The object parameters,
+the point-light gather (M6), the per-material frustum test and the statistics are gone, and so is
+the streaming preload scan (`streamTouchGeometry`, `BF2Render.cpp`): pool geometry stays resident.
+Static-mesh templates keep their technique bits but build no `RaShader` (`StaticMeshTemplate.cpp`;
+bundled and skinned meshes keep theirs until M3.11 and M3.12). Water and road materials (M5) and
+the expansion pack's draw are logged once and not drawn.
+
+The scene logs `[rend-vk] gpuscene: empty` when its last instance goes and its counts at the
+renderer's level-unload event; `tools/rendvk/reload.txt` waits for the first after the disconnect.
+With timing on, each frame's line carries counts (`Device::addCount`, `n:<name>=<value>`;
+`frametimes.py` prints them per label): the scene's instances, live instances, changed transforms,
+draws and uploaded bytes, and the census of the `ObjectDrawer`'s walk (`Mesh/ObjectCensus.cpp`):
+objects, geometries by type, bundled part matrices and skinned bones and how many of each changed
+since the geometry was last walked. The timing file's `cpu:` items time `object drawer` (the whole
+`ObjectDrawer` call), `static mesh touch` (each touch) and `terrain walk`.
 
 ### Retail import
 
@@ -316,8 +340,12 @@ the only code that knows the static-mesh technique bits; nothing native names it
   visibility as occlusion, green the sun's visibility as the shadow input, red the baked point
   lights times the light manager's single-point colour (`scene::retailLux` lux per unit). No
   material reads the lightmap, so M6 can replace baked lighting.
-- The parts' instances are destroyed when the template releases its shaders, before its textures.
-  Each import logs a `StaticMesh import:` line with the counts per model.
+- **The scene mesh.** Once the materials are translated the template becomes a GPU scene mesh: its
+  parts in the order of its material tree, a variant for every geom and lod with the lod's bounds
+  (`staticVariant` maps a geom and lod to it). A rebuilt material instance is handed to the mesh's
+  part (`gpuscene::setMaterial`).
+- The scene mesh (and every instance of it) is removed, then the parts' instances are destroyed,
+  when the template releases its shaders, before its textures. Each import logs a `StaticMesh import:` line with the counts per model.
 
 ### Terrain
 
@@ -513,11 +541,13 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   frame's camera from `IRenderView` (`makeView`: its world-to-view matrix, and its projection
   rebuilt as reverse-Z from the near and far distances), writes the frame constants
   (`Shaders/frame.slang`, read through the bindless table) and tonemaps the scene into the
-  swapchain (`Shaders/scene.slang`: AgX and sRGB encoding since M3.4). `Spheres.{h,cpp}` are the
+  swapchain (`Shaders/scene.slang`: AgX and sRGB encoding since M3.4); `scene::CpuTimer` adds its
+  scope's time to a `cpu:` item of the timing file. `Spheres.{h,cpp}` are the
   material spheres (`BF2_REND_VK_SPHERES`, Lighting above). `Scene/BF2RenderWorld.inc` is the
   world half of `renderFrame` in the Vulkan build: it keeps the D3D9 half's order and CPU work
   (light frame, particle frame, the `ObjectDrawer`'s queue fill, the fog update the nametags read),
-  opens the scene with the camera and the light manager's light (`SceneLight.cpp`, M2.8), calls the ported passes in their places and logs each unported one once
+  opens the scene with the camera and the light manager's light (`SceneLight.cpp`, M2.8), draws the
+  GPU scene's buckets (M3.6), calls the ported passes in their places and logs each unported one once
   (`scene::skip`, naming the task that ports it); the Ra queues the frame filled are emptied
   without drawing (`renderQueuesDiscard`, `RenderQueues.cpp`), and so is the compiled-road queue
   (`roadCompiledRendererDiscard`, `RoadCompiledRenderer.cpp`, M2.11): a skipped pass whose renderer
@@ -536,9 +566,10 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
 - `Code/RendVk/Mesh/` is mesh geometry in the pool (M2.6, Mesh geometry above):
   `StaticMeshBuffers.inc` (the Vulkan `StaticMeshTemplate::buildVertexBuffers` and
   `buildIndexBuffer`, included by `Geom/StaticMeshMaterial.cpp`) and `Mesh.{h,cpp}` (the template's
-  `Geometry`, uploading into and releasing from the pool, the load totals); and the static meshes'
-  draw half (M2.7): `StaticMeshDraw.inc` (the Vulkan `StaticMesh::draw` and `drawVanilla`,
-  included by `Geom/StaticMesh.cpp`) and `StaticMeshQueue.cpp` (a visible material's draw, M3.5).
+  `Geometry`, uploading into and releasing from the pool, the load totals); the static meshes'
+  touch (M3.6): `StaticMeshDraw.inc` (the Vulkan `StaticMesh::draw`, included by
+  `Geom/StaticMesh.cpp`) and `StaticMeshScene.cpp` (the instance's state in the scene's terms); and
+  `ObjectCensus.{h,cpp}` (the counts of the `ObjectDrawer`'s walk).
 - `Code/RendVk/Import/` is the retail import layer (M3.5, Retail import above): `StaticMesh.{h,cpp}`
   (parts, material translation, the surface-class table, refresh) and the retail static layers'
   block (`StaticLayersBlock.h`, shared with Slang); its shaders are `Shaders/staticlayers.slang`
@@ -562,9 +593,9 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   (`Light.h`, `Environment.cpp`) and the start-up check (`Check.{h,cpp}`); its shaders are
   `Shaders/lighting.slang`, `environment.slang` and `lightcheck.slang`. `Gfx/ShaderShared.h` holds
   the row types that `Light/Blocks.h` and `Material/Blocks.h` are written in.
-- `Code/RendVk/Queue/` is the world's draw queue (M2.7, M3.5, Queue and materials above); its draws
-  are read by `Shaders/meshscene.slang`, and the standard surface's scene entry is
-  `Shaders/standardscene.slang`.
+- `Code/RendVk/GpuScene/` is the GPU scene (M3.6, GPU scene above), which replaced M2.7's queue
+  (`Code/RendVk/Queue/`); its records are read by `Shaders/meshscene.slang`, and the standard
+  surface's scene entry is `Shaders/standardscene.slang`.
 - `Code/RendVk/Draw2D/` is the 2D draw helper (menu, HUD, fonts): one vertex format, one shader
   (`Shaders/ui.slang`), D3D9 clip space and pixel centres, the D3D9 blend, stencil, cull and
   alpha-test states. Its pipelines for the menu are made when the device is created.
@@ -608,7 +639,7 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   buffer the template no longer has) and `RendDX9/BF2Render.cpp` (sky pass 2, the sun flare, is
   skipped: its mesh has no D3D9 buffers). Since M2.7: `Geom/StaticMesh.cpp` (the draw half's
   include, `Geom/StaticMeshDraw.inc` moved out of it), `Geom/StaticMeshTemplate.cpp` (no `RaShader`
-  for the static-mesh techniques) and `RendDX9/BF2Render.cpp` (`Queue.h`). Since M2.9: the five
+  for the static-mesh techniques) and `RendDX9/BF2Render.cpp` (`Queue.h`, the GPU scene's header since M3.6). Since M2.9: the five
   terrain includes above, `Geom/Terrain.h` and `Geom/QuadPatch.h` (`m_gpuGeometry` of `Terrain`,
   `QuadPatch` and `SurroundingPatch`), `Geom/Terrain.cpp` (`~Terrain` gives the ranges back, and
   `load` makes no shadow-range index buffer). Since M2.10: `Geom/SkyDome.cpp` (the dome draw's
@@ -616,6 +647,9 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   `RendDX9/BF2Render.cpp` (`roadCompiledRendererDiscard`). Since M3.5: `Geom/StaticMeshTemplate.h`
   (`m_import`), `Geom/StaticMeshTemplate.cpp` (`staticRelease` before the shaders go) and
   `Geom/StaticMeshMaterial.cpp` (`staticMaterials` at the end of `finalizeMaterials`'s first pass).
+  Since M3.6: `Geom/StaticMesh.h` (`m_scene`), `Geom/StaticMesh.cpp` (`~StaticMesh` removes the
+  scene instance) and `RendDX9/BF2Render.cpp` (the GPU scene and census headers, the counts at the
+  level-unload event, and no preload scan).
 
 ## How this is tracked
 

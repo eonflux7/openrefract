@@ -831,6 +831,17 @@ void Device::addCpuTime(const char* name, double ms)
         impl_->timer->addCpu(name, ms);
 }
 
+bool Device::timing() const
+{
+    return impl_->timer != nullptr;
+}
+
+void Device::addCount(const char* name, uint64_t value)
+{
+    if (impl_->timer)
+        impl_->timer->addCount(name, value);
+}
+
 void Device::setPresentMode(PresentMode mode)
 {
     if (impl_->presentMode == mode)

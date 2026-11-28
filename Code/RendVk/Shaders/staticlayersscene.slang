@@ -14,6 +14,7 @@ import staticlayers;
 struct VsOut
 {
     float4 position : SV_Position;
+    nointerpolation uint draw : DRAW;
     float3 world : WORLD;
     float3 normal : NORMAL;
     float4 tangent : TANGENT;
@@ -25,16 +26,17 @@ struct VsOut
 };
 
 [shader("vertex")]
-VsOut vsMain(uint vertex : SV_VulkanVertexID)
+VsOut vsMain(uint vertex : SV_VulkanVertexID, uint draw : SV_VulkanInstanceID)
 {
-    const MeshDraw d = loadMeshDraw(push);
-    const MeshGeometry g = loadMeshGeometry(push, d.geometry);
-    const MeshTransform t = loadMeshTransform(push, d.transform);
+    const MeshDraw d = loadMeshDraw(push, draw);
+    const MeshGeometry g = loadMeshGeometry(push, d.mesh);
+    const MeshTransform t = loadMeshTransform(push, d.instance);
     const FrameConstants f = loadFrame(push.frameBuffer, push.frameOffset);
     const StaticLayers m = loadStaticLayers(push.materialBuffer, d.material);
     const MeshVertex v = meshVertex(g, t, vertex);
 
     VsOut o;
+    o.draw = draw;
     o.position = worldToClip(f, v.world);
     o.world = v.world;
     o.normal = v.normal;
@@ -50,8 +52,8 @@ VsOut vsMain(uint vertex : SV_VulkanVertexID)
 [shader("fragment")]
 float4 psMain(VsOut i, bool front : SV_IsFrontFace) : SV_Target0
 {
-    const MeshDraw d = loadMeshDraw(push);
-    const MeshGeometry g = loadMeshGeometry(push, d.geometry);
+    const MeshDraw d = loadMeshDraw(push, i.draw);
+    const MeshGeometry g = loadMeshGeometry(push, d.mesh);
     const FrameConstants f = loadFrame(push.frameBuffer, push.frameOffset);
     SurfacePoint p;
     p.position = i.world;

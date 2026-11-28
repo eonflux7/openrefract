@@ -1,11 +1,13 @@
-// rend-rewrite M3.5: meshes in the scene pass (Queue/Queue.h), the part every shading model's scene
-// entry shares. Imported by those entries; no entry points of its own.
+// rend-rewrite M3.5, M3.6: meshes in the scene pass (GpuScene/GpuScene.h), the part every shading
+// model's scene entry shares. Imported by those entries; no entry points of its own.
 //
-// It reads the queue's records (their layouts must match Queue/Queue.cpp), pulls a vertex through
-// the bindless table and places it in the world, reads the instance's baked inputs, and lights and
-// blends a surface the model has evaluated (meshShade). A model's entry does the rest: it reads its
-// own block, picks the texture coordinate sets the block names and evaluates its surface.
-// Native (README, Rules).
+// It reads the GPU scene's records (their layouts must match GpuScene/GpuScene.cpp): the draw's
+// instance and part, the instance's transforms and baked inputs, the part's material and the mesh's
+// geometry. A draw's index arrives as its first instance (SV_VulkanInstanceID in the vertex stage;
+// entries hand it to the fragment stage). It pulls a vertex through the bindless table and places
+// it in the world, reads the instance's baked inputs, and lights and blends a surface the model has
+// evaluated (meshShade). A model's entry does the rest: it reads its own block, picks the texture
+// coordinate sets the block names and evaluates its surface. Native (README, Rules).
 module meshscene;
 
 import bindless;
@@ -18,11 +20,11 @@ public struct MeshPush
 {
     public uint frameBuffer;
     public uint frameOffset;
-    public uint tableBuffer;
-    public uint geometryOffset;
-    public uint transformOffset;
+    public uint meshBuffer;      // the scene's tables, as bindless buffer indices
+    public uint partBuffer;
+    public uint instanceBuffer;
+    public uint drawBuffer;      // the frame's draw records, from byte drawOffset
     public uint drawOffset;
-    public uint draw;            // this draw's record
     public uint materialBuffer;  // material::buffer()
 };
 
@@ -53,33 +55,74 @@ public struct MeshTransform
 
 public static const uint kMeshNoChannel = 0xFF;
 
+// One draw, gathered from its records: the instance and its mesh, the part's material, and the
+// instance's opacity and baked inputs.
 public struct MeshDraw
 {
-    public uint geometry;
-    public uint transform;
+    public uint instance;
+    public uint mesh;
     public uint material;       // the instance's row address
     public uint bakedTexture;   // 0: none
     public float opacity;
     public uint bakedSet;
     public uint bakedChannels;  // occlusion, shadow, light channel in bits 0-7, 8-15, 16-23
-    public uint pad;
     public float4 bakedTransform;
     public float4 bakedLight;   // rgb: lux per unit of the light channel
 };
 
-public MeshDraw loadMeshDraw(MeshPush p)
+struct PartRecord
 {
-    return g_buffers[p.tableBuffer].Load<MeshDraw>(p.drawOffset + p.draw * 64);
+    uint mesh;
+    uint material;
+    uint firstIndex;
+    uint indexCount;
+    int vertexOffset;
+    uint pad[3];
+};
+
+// The instance record past its two transforms (byte 96).
+struct InstanceTail
+{
+    uint mesh;
+    uint variant;
+    uint bakedTexture;
+    uint bakedSet;
+    uint bakedChannels;
+    float opacity;
+    uint pad[2];
+    float4 bakedTransform;
+    float4 bakedLight;
+};
+
+static const uint kInstanceBytes = 160;
+
+public MeshDraw loadMeshDraw(MeshPush p, uint draw)
+{
+    const uint2 record = g_buffers[p.drawBuffer].Load<uint2>(p.drawOffset + draw * 8);
+    const PartRecord part = g_buffers[p.partBuffer].Load<PartRecord>(record.y * 32);
+    const InstanceTail tail = g_buffers[p.instanceBuffer].Load<InstanceTail>(record.x * kInstanceBytes + 96);
+    MeshDraw d;
+    d.instance = record.x;
+    d.mesh = part.mesh;
+    d.material = part.material;
+    d.bakedTexture = tail.bakedTexture;
+    d.opacity = tail.opacity;
+    d.bakedSet = tail.bakedSet;
+    d.bakedChannels = tail.bakedChannels;
+    d.bakedTransform = tail.bakedTransform;
+    d.bakedLight = tail.bakedLight;
+    return d;
 }
 
-public MeshGeometry loadMeshGeometry(MeshPush p, uint index)
+public MeshGeometry loadMeshGeometry(MeshPush p, uint mesh)
 {
-    return g_buffers[p.tableBuffer].Load<MeshGeometry>(p.geometryOffset + index * 208);
+    return g_buffers[p.meshBuffer].Load<MeshGeometry>(mesh * 208);
 }
 
-public MeshTransform loadMeshTransform(MeshPush p, uint index)
+// The instance's world transform; its previous one is at byte 48 (motion vectors, M6).
+public MeshTransform loadMeshTransform(MeshPush p, uint instance)
 {
-    return g_buffers[p.tableBuffer].Load<MeshTransform>(p.transformOffset + index * 48);
+    return g_buffers[p.instanceBuffer].Load<MeshTransform>(instance * kInstanceBytes);
 }
 
 float4 loadAttribute(uint buffer, MeshAttribute a, uint vertex)

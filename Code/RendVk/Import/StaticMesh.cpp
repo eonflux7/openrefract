@@ -300,6 +300,64 @@ struct Totals
 };
 Totals g_totals;
 
+// Registers the template as a scene mesh: its parts in the order of its material tree (geom, lod,
+// material), each lod's materials one variant with the lod's bounds.
+void registerMesh(geom::StaticMeshTemplate& t)
+{
+    StaticTemplate& imported = t.m_import;
+    gpuscene::removeMesh(imported.mesh);
+    imported.mesh = gpuscene::MeshId();
+    imported.firstVariant.clear();
+    std::vector<gpuscene::Part> parts;
+    std::vector<gpuscene::Variant> variants;
+    for (size_t g = 0; g < t.m_materials.size(); ++g)
+    {
+        imported.firstVariant.push_back(static_cast<uint32_t>(variants.size()));
+        for (size_t l = 0; l < t.m_materials[g].size(); ++l)
+        {
+            gpuscene::Variant v;
+            v.firstPart = static_cast<uint32_t>(parts.size());
+            for (const geom::StaticMeshMaterial& m : t.m_materials[g][l])
+            {
+                const auto it = std::lower_bound(
+                    imported.parts.begin(), imported.parts.end(), &m,
+                    [](const StaticPart& p, const geom::StaticMeshMaterial* key) { return p.material < key; });
+                if (it == imported.parts.end() || it->material != &m)
+                    continue;
+                it->scenePart = static_cast<uint32_t>(parts.size());
+                gpuscene::Part part;
+                part.firstIndex = it->firstIndex;
+                part.indexCount = it->indexCount;
+                part.vertexOffset = it->vertexOffset;
+                part.material = it->instance;
+                parts.push_back(part);
+            }
+            v.partCount = static_cast<uint32_t>(parts.size()) - v.firstPart;
+            if (g < t.m_geoms.size() && l < t.m_geoms[g].lods.size())
+            {
+                const geom::MeshBounds& b = t.m_geoms[g].lods[l].bounds;
+                v.boundsMin[0] = b.min.x;
+                v.boundsMin[1] = b.min.y;
+                v.boundsMin[2] = b.min.z;
+                v.boundsMax[0] = b.max.x;
+                v.boundsMax[1] = b.max.y;
+                v.boundsMax[2] = b.max.z;
+            }
+            variants.push_back(v);
+        }
+    }
+    if (parts.empty())
+        return;
+    gpuscene::MeshDesc desc;
+    desc.geometry = &t.m_gpuGeometry;
+    desc.parts = parts.data();
+    desc.partCount = static_cast<uint32_t>(parts.size());
+    desc.variants = variants.data();
+    desc.variantCount = static_cast<uint32_t>(variants.size());
+    desc.name = t.m_name.c_str();
+    imported.mesh = gpuscene::addMesh(desc);
+}
+
 } // namespace
 
 void staticIndices(geom::StaticMeshTemplate& t, const uint16_t* indices, uint32_t count, std::vector<uint16_t>& lists)
@@ -373,6 +431,7 @@ void staticMaterials(geom::StaticMeshTemplate& t)
             ++standard;
     }
     live().insert(&t);
+    registerMesh(t);
     g_totals.standard += standard;
     g_totals.layers += layers;
     g_totals.failed += failed;
@@ -381,16 +440,25 @@ void staticMaterials(geom::StaticMeshTemplate& t)
                        g_totals.failed);
 }
 
-const StaticPart* staticPart(const geom::StaticMeshTemplate& t, const geom::StaticMeshMaterial* material)
+uint32_t staticVariant(const geom::StaticMeshTemplate& t, unsigned int geom, unsigned int lod)
 {
-    const std::vector<StaticPart>& parts = t.m_import.parts;
-    const auto it = std::lower_bound(parts.begin(), parts.end(), material,
-                                     [](const StaticPart& p, const geom::StaticMeshMaterial* m) { return p.material < m; });
-    return it != parts.end() && it->material == material ? &*it : nullptr;
+    const StaticTemplate& imported = t.m_import;
+    if (geom >= imported.firstVariant.size() || geom >= t.m_materials.size() || lod >= t.m_materials[geom].size())
+        return ~0u;
+    return imported.firstVariant[geom] + lod;
+}
+
+void staticInstanceRelease(StaticInstance& instance)
+{
+    gpuscene::removeInstance(instance.id);
+    instance.id = gpuscene::InstanceId();
 }
 
 void staticRelease(geom::StaticMeshTemplate& t)
 {
+    gpuscene::removeMesh(t.m_import.mesh);
+    t.m_import.mesh = gpuscene::MeshId();
+    std::vector<uint32_t>().swap(t.m_import.firstVariant);
     for (StaticPart& part : t.m_import.parts)
         material::destroy(part.instance);
     // Freed, not only cleared: the template's storage is released without running its destructor.
@@ -409,6 +477,7 @@ void refresh()
         for (StaticPart& part : t->m_import.parts)
         {
             translate(*t, part);
+            gpuscene::setMaterial(t->m_import.mesh, part.scenePart, part.instance);
             ++parts;
         }
     static uint32_t refreshes = 0;

@@ -94,7 +94,8 @@
 #include "../AI/AIDLL/AI/Main/BF2AI.h"    // ai::IAI - the "AI" singleton's isInitialized
 #if defined(BF2_REND_VK)
 #include "../../RendVk/Scene/Scene.h"     // rend-rewrite: the scene frame (RendVk/Scene/BF2RenderWorld.inc)
-#include "../../RendVk/Queue/Queue.h"     // rend-rewrite: the world's draw queue (M2.7)
+#include "../../RendVk/GpuScene/GpuScene.h"   // rend-rewrite: the GPU scene (M3.6)
+#include "../../RendVk/Mesh/ObjectCensus.h"   // rend-rewrite: the walk's per-type counts (M3.6)
 #endif
 
 #include <cstdlib>
@@ -961,6 +962,9 @@ void RD9_THUNK renderer_handleECCoreEvent(void* self RD9_THUNK_EDX,
     // Unloads renderer state, environment/hemi maps, vegetation, and particle systems.
     case 13:
     {
+#if defined(BF2_REND_VK)
+        ::rendvk::gpuscene::logCounts("level unload");   // rend-rewrite M3.6
+#endif
         // 1002F4E2..1002F4F1: `mov edx, [esi-538h]; lea ecx, [esi-538h]; xor edi, edi; push edi;
         // call [edx+0B8h]` - a virtual call on the Renderer with the literal 0.
         renderer->slot_0xB8(false);
@@ -2276,7 +2280,9 @@ bool Renderer::xpLightBlendTick()
 // an empty world the result vector comes back empty and the touch loop never runs; the touch arms
 // belong to the unbuilt mesh front and are a named frontier.
 
+#if !defined(BF2_REND_VK)   // rend-rewrite M3.6: the preload scan is not in the Vulkan build
 namespace { void streamTouchGeometry(Renderer* renderer); }
+#endif
 
 void Renderer::geometryStreamTick()
 {
@@ -2312,11 +2318,13 @@ void Renderer::geometryStreamTick()
     Rend::renderViewBuildFrustum(scan, vf->m_fov, vf->m_aspect,             // +0x1CC / +0x1D0
                                  scanNear, scanFar, m);
 
+#if !defined(BF2_REND_VK)   // rend-rewrite M3.6: mesh geometry stays resident; nothing to preload
     // host ObjectManager vslot +0x5C: query(frustum, &resultVector, 0, 0, 0, 0) into this
     // object's result vector (retail dwords 469..472) - see hostCalls (RW-266).
     hostCalls::objectManagerQueryFrustum(scan, m_streamObjects);                       // +0x5C
 
     streamTouchGeometry(this);                     // 0x1002E043..0x1002E0F1
+#endif
 
     // PE 0x1002E0F7..0x1002E10A.
     if (geom::g_Terrain)
@@ -3328,6 +3336,7 @@ void queryObjectsInRadius(const Vec3& centre, float radius, std::vector<world::I
     hemiObjectManager()->getObjectsFromGrid(centre, radius, out, 0);
 }
 
+#if !defined(BF2_REND_VK)   // rend-rewrite M3.6
 // The streaming scan's touch walk (sub_1002DF20, 0x1002E043..0x1002E0F1). For every object the
 // frustum query returned that has a geometry (object +0x38) whose template (geometry +0x38) is a
 // static, skinned or bundled mesh template: when both of the geometry's frame stamps (+0x20 drawn,
@@ -3367,6 +3376,7 @@ void streamTouchGeometry(Renderer* renderer)
         ++renderer->m_dword750;
     }
 }
+#endif
 
 } // anonymous namespace
 

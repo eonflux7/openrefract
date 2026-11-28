@@ -14,6 +14,7 @@
 #include "../Gfx/Device.h"
 #include "../Light/Blocks.h"
 
+#include <chrono>
 #include <cstdint>
 
 namespace rendvk {
@@ -114,15 +115,37 @@ gfx::CommandList* commands();
 void end();
 
 // Makes the scene's pipelines (the tonemap, the debug grid with BF2_REND_VK_SCENE_GRID, the
-// material system's: material::prepare after registering the scene pass, the queue's:
-// queue::prepare, the terrain's: terrain::prepare, and the sky's: sky::prepare). Called when the D3D9 stand-in has made its device, with the menu's
+// material system's: material::prepare after registering the scene pass, the GPU scene's:
+// gpuscene::prepare, the terrain's: terrain::prepare, and the sky's: sky::prepare). Called when the D3D9 stand-in has made its device, with the menu's
 // pipelines; later calls do nothing.
 void prepare();
 
-// Destroys the scene's targets and the material buffer (material::release). Called when the D3D9
+// Destroys the scene's targets, the material buffer (material::release) and the GPU scene's buffers
+// (gpuscene::release). Called when the D3D9
 // stand-in's device is destroyed, before the graphics device goes; a later begin() makes the
 // targets again.
 void release();
+
+// Adds `ms` of CPU time to the frame's "cpu:<name>" timing item (Device::addCpuTime); `name` is a
+// string literal. Does nothing without a device or while timing is off.
+void addCpuTime(const char* name, double ms);
+
+// Adds the time of its scope to addCpuTime(name).
+class CpuTimer
+{
+public:
+    explicit CpuTimer(const char* name) : name_(name), start_(std::chrono::steady_clock::now()) {}
+    ~CpuTimer()
+    {
+        addCpuTime(name_, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start_).count());
+    }
+    CpuTimer(const CpuTimer&) = delete;
+    CpuTimer& operator=(const CpuTimer&) = delete;
+
+private:
+    const char* name_;
+    std::chrono::steady_clock::time_point start_;
+};
 
 // Logs, once per name, that a world pass is not drawn by this renderer yet and which task ports
 // it. Pass names are string literals.

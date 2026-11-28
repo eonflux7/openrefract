@@ -71,6 +71,14 @@ public:
     // frame lists each name as "cpu:<name>=<ms>/<calls>" (M2.7). Does nothing while timing is off.
     void addCpuTime(const char* name, double ms);
 
+    // Whether frame timing is on (BF2_REND_VK_TIMING), for callers whose measurements cost time.
+    bool timing() const;
+
+    // Sets a count of the frame being built under `name` (a string literal); the timing file's line
+    // for the frame lists it as "n:<name>=<value>" (M3.6). The last value set in a frame is
+    // written. Does nothing while timing is off.
+    void addCount(const char* name, uint64_t value);
+
     // Starts the frame being built, or returns it if it has started: the frame's command list,
     // with nothing recorded yet. Returns null only on a device error, which is logged.
     //

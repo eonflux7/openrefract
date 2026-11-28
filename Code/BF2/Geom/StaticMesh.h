@@ -15,6 +15,9 @@
 #include "../Math/Plane3.h"
 #include "../Math/Vec3.h"
 #include "../RendDX9/Ra/RaShader.h"    // RaObjectParameters - the block embedded at +0x38
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Import/StaticMesh.h"   // rend-rewrite: StaticMesh::m_scene
+#endif
 
 #include <map>
 #include <vector>
@@ -339,6 +342,9 @@ public:
     // Parallel per-geometry bounds radii and LOD-distance counts.
     std::vector<float>        m_geomRadii;              // +0x35C
     std::vector<unsigned int> m_geomLodDistanceCounts;  // +0x36C - its +0x378 is the last ctor store
+#if defined(BF2_REND_VK)
+    ::rendvk::retail::StaticInstance m_scene;   // rend-rewrite M3.6: the GPU scene instance
+#endif
 };
 
 // Two helpers StaticMesh.cpp defines and StaticMeshLightmapGeneration.cpp (the attested TU of

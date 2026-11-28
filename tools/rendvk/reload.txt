@@ -5,6 +5,9 @@
 # the renderer shuts down and logs its validation count. 1280x800 window. Run with --skip-intros and
 # --singleplayer-map Dalian_plant. Format: docs/macos-c-input-script.md.
 #
+# Since M3.6 the disconnect must leave the GPU scene empty (no instance of the first load left,
+# cached objects included): the script waits for the scene's "empty" line before going on.
+#
 # Before M2.11 the second load crashed in RoadCompiledRenderer::add: the Vulkan world half drew no
 # roads and left the road queue holding the first level's roads.
 #
@@ -31,6 +34,7 @@ capture menu-over-scene
 phase disconnect
 camera-off
 click 1080 780
+wait-log gpuscene: empty
 wait-ms 8000
 capture after-disconnect
 # SINGLEPLAYER, START.

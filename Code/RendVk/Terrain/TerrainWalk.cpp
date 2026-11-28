@@ -8,7 +8,6 @@
 #include "../../BF2/Geom/Terrain.h"
 #include "../../BF2/Geom/QuadPatch.h"
 
-#include "../Queue/Queue.h"
 #include "../Scene/Scene.h"
 #include "../Texture/Texture.h"
 #include "Terrain.h"
@@ -181,7 +180,7 @@ void terrainSkip(const char* path, const char* task)
 
 void terrainDrawPatches(Terrain* t)
 {
-    const ::rendvk::queue::WalkTimer timer("terrain walk");
+    const ::rendvk::scene::CpuTimer timer("terrain walk");
     ::rendvk::gfx::CommandList* const cmd = ::rendvk::scene::commands();
     if (!cmd)
         return;

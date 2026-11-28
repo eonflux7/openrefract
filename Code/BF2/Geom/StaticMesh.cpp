@@ -1012,6 +1012,9 @@ StaticMesh::StaticMesh(void* objectTemplate)
 // PE 0x100FDE50
 StaticMesh::~StaticMesh()
 {
+#if defined(BF2_REND_VK)
+    ::rendvk::retail::staticInstanceRelease(m_scene);   // rend-rewrite M3.6
+#endif
     m_vptr = kStaticMeshVtable;
     m_lightSampleableVptr = kStaticMeshLightSampleableVtable;
     // 1. Release every cached lightmap texture; the nodes go with the map (step 7).
@@ -2017,7 +2020,7 @@ void StaticMesh::loadVertexLightLists()
 
 
 #if defined(BF2_REND_VK)
-#include "../../RendVk/Mesh/StaticMeshDraw.inc"   // rend-rewrite: into the Vulkan queue
+#include "../../RendVk/Mesh/StaticMeshDraw.inc"   // rend-rewrite: into the GPU scene
 #else
 #include "StaticMeshDraw.inc"   // StaticMesh::draw, StaticMesh::drawVanilla
 #endif

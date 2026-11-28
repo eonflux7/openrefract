@@ -4,7 +4,7 @@
 #include "../D3D9Off/Bridge.h"
 #include "../Light/Light.h"
 #include "../Material/Material.h"
-#include "../Queue/Queue.h"
+#include "../GpuScene/GpuScene.h"
 #include "../Sky/Sky.h"
 #include "../Terrain/Terrain.h"
 #include "Spheres.h"
@@ -445,14 +445,21 @@ void prepare()
     material::prepare();
     light::prepare();
     spheres::prepare();
-    queue::prepare();
+    gpuscene::prepare();
     terrain::prepare();
     sky::prepare();
+}
+
+void addCpuTime(const char* name, double ms)
+{
+    if (gfx::Device* const device = bridge::device())
+        device->addCpuTime(name, ms);
 }
 
 void release()
 {
     spheres::release();
+    gpuscene::release();
     material::release();
     light::release();
     State& s = state();

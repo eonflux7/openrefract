@@ -56,6 +56,8 @@ public:
     void setLabel(const char* label) { label_ = label ? label : ""; }
     // CPU time of a named part of the frame being built, written as "cpu:<name>" (Device::addCpuTime).
     void addCpu(const char* name, double ms);
+    // A count of the frame being built, written as "n:<name>=<value>" (Device::addCount).
+    void addCount(const char* name, uint64_t value);
 
 private:
     using Clock = std::chrono::steady_clock;
@@ -79,6 +81,7 @@ private:
         double waitMs = 0.0;
         std::string label;
         std::vector<std::pair<std::string, std::pair<double, uint32_t>>> cpu;  // name: ms, calls
+        std::vector<std::pair<std::string, uint64_t>> counts;
     };
 
     bool mark(VkCommandBuffer cmd, Slot& s, MarkKind kind, const std::string& name, uint32_t reserve);
@@ -97,6 +100,7 @@ private:
     Clock::time_point waitStart_;
     double waitMs_ = 0.0;          // blocked since the last present
     std::vector<std::pair<std::string, std::pair<double, uint32_t>>> cpu_;  // since the last present
+    std::vector<std::pair<std::string, uint64_t>> counts_;                  // since the last present
 };
 
 // Counts the time of its scope as blocked in the device; does nothing without a timer.

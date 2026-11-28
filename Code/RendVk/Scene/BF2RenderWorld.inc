@@ -8,9 +8,10 @@
 // opens with the camera of the render view and the frame's light read from the light manager
 // (M2.8), the ported passes draw into it in their retail places, and the tonemap writes it into
 // the swapchain. A pass that is not ported is logged once (scene::skip) and not called; the Ra
-// queues the frame filled are emptied without drawing (renderQueuesDiscard). Static meshes fill our
-// queue (Queue/Queue.h, M2.7): its opaque bucket is drawn where retail flushes the world queues,
-// its transparent bucket where retail flushes the transparency queue. The terrain draws through its
+// queues the frame filled are emptied without drawing (renderQueuesDiscard). Static meshes are
+// touched in the GPU scene by the ObjectDrawer's walk (GpuScene/GpuScene.h, M3.6): its opaque
+// bucket is drawn where retail flushes the world queues, its transparent bucket where retail
+// flushes the transparency queue. The terrain draws through its
 // own world pass (Terrain/TerrainWorldPass.inc, M2.9) in retail's two places: the patches in one
 // pass at the first, the surrounding patches at the second. The sky dome draws after the world
 // queues and the roads, in retail's place (Sky/SkyDomeDraw.inc, M2.10). After the tonemap the
@@ -63,15 +64,17 @@
             if (g_raShaderConstants && g_PostProductionFrameWorkOwner)
                 postProductionUpdateFog(underwaterDepth());
 
-            // The ObjectDrawer fills the queues: static meshes our queue (M2.7), bundled and skinned
-            // meshes the Ra queues. Its CPU time is the timing file's "cpu:object drawer" item.
-            ::rendvk::queue::beginFrame();
+            // The ObjectDrawer's walk: static meshes are touched in the GPU scene (M3.6), bundled and
+            // skinned meshes fill the Ra queues. Its CPU time is the timing file's "cpu:object
+            // drawer" item; the per-type counts of what it walked go to the timing file too.
+            ::rendvk::gpuscene::beginFrame();
             if (sw(1693) && m_objectDrawer)
             {
-                const ::rendvk::queue::WalkTimer walkTimer("object drawer");
+                const ::rendvk::scene::CpuTimer walkTimer("object drawer");
                 typedef void (__thiscall* TimeFn)(void*, float);
                 reinterpret_cast<TimeFn>((*reinterpret_cast<void***>(m_objectDrawer))[6])(
                     m_objectDrawer, timeF);
+                geom::objectDrawerCount(m_objectDrawer);
             }
 
             ::rendvk::scene::skip("queue RSMTZOnly (bundled-mesh depth)", "M3");
@@ -86,7 +89,7 @@
                 if (sw(1703) && g_OverGrowth)
                     ::rendvk::scene::skip("OverGrowth::render", "M3");
                 if (sceneCommands)
-                    ::rendvk::queue::flush(*sceneCommands, ::rendvk::queue::Bucket::opaque);
+                    ::rendvk::gpuscene::draw(*sceneCommands, ::rendvk::gpuscene::Bucket::opaque);
                 ::rendvk::scene::skip("renderQueuesFlushWorldPass (bundled and skinned meshes)", "M3");
                 if (sw(1702) && geom::g_UndergrowthSystem)
                     ::rendvk::scene::skip("UndergrowthSystem::render", "M3");
@@ -121,7 +124,7 @@
                 ::rendvk::scene::skip("ParticleSystemManager::onPathDraw", "M3");
             ::rendvk::scene::skip("queue RSMTWater", "M3");
             if (sceneCommands)
-                ::rendvk::queue::flush(*sceneCommands, ::rendvk::queue::Bucket::transparent);
+                ::rendvk::gpuscene::draw(*sceneCommands, ::rendvk::gpuscene::Bucket::transparent);
             ::rendvk::scene::skip("queues transparency (bundled and skinned meshes), additive", "M3");
             ::rendvk::scene::skip("queue RSMTFogTransparentPass", "M3");
             if ((m_weatherManager || m_rainManager) && sw(1695))
@@ -134,7 +137,7 @@
 
             ::rendvk::scene::skip("first-person queues", "M3");
             renderQueuesDiscard();
-            ::rendvk::queue::endFrame();
+            ::rendvk::gpuscene::endFrame();
 
             if (sceneCommands)
             {

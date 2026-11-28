@@ -6,11 +6,15 @@
 // material's technique and textures. Materials without dirt or crack become standard-surface
 // instances (Material/Standard.h); those with dirt or crack become instances of the retail static
 // layers (Import/StaticLayersBlock.h), a model this layer registers and owns. This is the only code
-// that knows the static-mesh technique bits; the draws (Mesh/StaticMeshQueue.cpp) name a part's
-// range and instance.
+// that knows the static-mesh technique bits.
+//
+// Since M3.6 each template becomes a mesh of the GPU scene (GpuScene/GpuScene.h) once its materials
+// are imported: its parts in the order of the template's material tree, and a variant for every
+// geom and lod (staticVariant). The per-frame touch (Mesh/StaticMeshScene.cpp) registers each
+// StaticMesh as an instance of that mesh the first time it is drawn.
 //
 // The parts live in the template (StaticMeshTemplate::m_import) and are destroyed with it, before
-// its textures are released. A material's textures usually get their images after the template has
+// its textures are released; the scene mesh, and with it every instance of it, goes first. A material's textures usually get their images after the template has
 // loaded (the texture manager loads them later, and replaces them in place on a reload), so every
 // imported instance is rebuilt before the next draw whenever a texture gets an image
 // (texture::images, refresh).
@@ -18,6 +22,7 @@
 #ifndef RENDVK_IMPORT_STATIC_MESH_H
 #define RENDVK_IMPORT_STATIC_MESH_H
 
+#include "../GpuScene/GpuScene.h"
 #include "../Material/Material.h"
 
 #include <cstdint>
@@ -45,12 +50,21 @@ struct StaticPart
     uint32_t indexCount = 0;
     int32_t vertexOffset = 0;
     material::Instance instance;  // null until the materials are imported, or if none could be made
+    uint32_t scenePart = ~0u;      // the part's index in the scene mesh
 };
 
-// A static mesh template's import: its parts, sorted by material.
+// A static mesh template's import: its parts, sorted by material, and its scene mesh.
 struct StaticTemplate
 {
     std::vector<StaticPart> parts;
+    gpuscene::MeshId mesh;
+    std::vector<uint32_t> firstVariant;  // per geom: the variant of its lod 0
+};
+
+// A StaticMesh's place in the GPU scene (StaticMesh::m_scene): null until it is first drawn.
+struct StaticInstance
+{
+    gpuscene::InstanceId id;
 };
 
 // From the Vulkan StaticMeshTemplate::buildIndexBuffer, with the template's `count` file indices:
@@ -61,14 +75,17 @@ void staticIndices(::dice::hfe::geom::StaticMeshTemplate& t, const uint16_t* ind
                    std::vector<uint16_t>& lists);
 
 // From the end of the Vulkan StaticMeshTemplate::finalizeMaterials, once the materials' textures
-// are bound: translates every part's material into a material instance.
+// are bound: translates every part's material into a material instance and registers the template
+// as a scene mesh (replacing one registered before).
 void staticMaterials(::dice::hfe::geom::StaticMeshTemplate& t);
 
-// The part of `material`, one of `t`'s; null if the template has none for it.
-const StaticPart* staticPart(const ::dice::hfe::geom::StaticMeshTemplate& t,
-                             const ::dice::hfe::geom::StaticMeshMaterial* material);
+// The scene variant of geom `geom`, lod `lod` of `t`; ~0u if the template has no such lod.
+uint32_t staticVariant(const ::dice::hfe::geom::StaticMeshTemplate& t, unsigned int geom, unsigned int lod);
 
-// Destroys the template's instances and forgets its parts. Called when the template releases its
+// Removes the StaticMesh's scene instance. Called from ~StaticMesh.
+void staticInstanceRelease(StaticInstance& instance);
+
+// Removes the template's scene mesh, destroys its material instances and forgets its parts. Called when the template releases its
 // shaders and streams, before the textures go.
 void staticRelease(::dice::hfe::geom::StaticMeshTemplate& t);
 
