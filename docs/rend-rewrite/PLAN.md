@@ -40,12 +40,14 @@ Tasks: [progress/m2-map.md](progress/m2-map.md)
 Goal: the renderer's own material system and GPU scene, with retail content imported into them.
 
 Done when: static, bundled and skinned meshes draw from a persistent GPU scene, culled and
-LOD-selected on the GPU and drawn with indirect draws, with PBR materials (metal/roughness, linear)
-that a retail import layer builds when the content loads. Skinned meshes are skinned on the GPU from
-the bone matrices the engine computes. The terrain draws with its own native material, still on the
-retail patch geometry. No per-frame CPU draw walk remains for meshes, and no material record
-carries retail technique bits or retail lighting formulas. Several maps draw, validation-clean, and
-a map reload works.
+LOD-selected on the GPU and drawn with indirect draws, with native PBR materials (metal/roughness,
+linear) that the retail import layer builds when the content loads. An engine adapter replaces the
+`ObjectDrawer`: it keeps the calls the engine relies on and hands the scene a per-frame update, and
+no retail draw half, sort or occluder runs for meshes. Skinned meshes are skinned on the GPU from the
+bone matrices the engine computes. The terrain draws with its own native material, still on the
+retail patch geometry. No native system names a retail concept (the layering rule, README). Several
+maps draw, validation-clean, and a map reload works. Trees are not drawn yet: every vanilla tree is
+overgrowth (M5).
 
 Tasks: [progress/m3-native-base.md](progress/m3-native-base.md)
 
@@ -65,16 +67,18 @@ out of the Vulkan build.
 Goal: everything else visible in a map draws.
 
 Done when: overgrowth and undergrowth (instances generated on the GPU, not by retail's per-cell CPU
-placement), roads, decals, particles (simulated in compute, not on the CPU), water, and weather and
-rain all draw through the native materials and the GPU scene, on several maps.
+placement), which include every vanilla tree, with the foliage shading model, roads, decals,
+particles (simulated in compute, not on the CPU), water, and weather and rain all draw through the
+native materials and the GPU scene, on several maps.
 
 ## M6: New look (planned)
 
 Goal: the look we want.
 
 Done when: clustered lighting for point lights (replacing retail's per-object light gathering),
-cascaded shadows, ambient occlusion, anti-aliasing, fog, glow and the sun flare, and tonemapping are
-in, and the visual direction is settled. The exact list is decided when M6 starts. M6 also
+two-phase occlusion culling against a depth pyramid (moved from M3), cascaded shadows, ambient
+occlusion, anti-aliasing, fog, glow and the sun flare, and tonemapping are in, and the visual
+direction is settled. The exact list is decided when M6 starts. M6 also
 decides what replaces the retail baked lighting, if anything: keeping retail's lightmaps (with
 their sun shadow giving way to the cascaded shadows), our own bake tool, or runtime global
 illumination. It also sets the draw distance together with the fog; the fog itself is decided

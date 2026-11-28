@@ -27,102 +27,125 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   engine computes them (or picks an animation LOD) only for instances the renderer marked visible;
   the first-person queues' own projection. Result: the scene's registration and update hooks, how
   readers outside drawing get their visibility answer, and revisions to the tasks below.
-- [ ] **M3.2 Material system.** The native material system (decision 1). A small set of shading
-  models, each with a typed parameter block: standard surface (PBR metal/roughness), foliage, and
-  terrain; water, particles and decals are reserved for M5. Material instances are persistent:
-  created when content loads, kept in a GPU material buffer with bindless textures, freed when the
-  content unloads, never rebuilt per frame. The parameter layouts are written once and shared by C++
-  and Slang (generated, or checked by reflection when the pack is built), not kept in sync by hand.
-  Pipelines are one per shading model and pipeline state (blend, cull, depth), made when a level
-  loads. Everything is shaded in linear space. Whether new content gets a material file format of
-  its own is noted here and decided later; the instance structure must not depend on retail's.
-  Result: a README section, `Code/RendVk/Material/` and the shader modules.
-- [ ] **M3.3 PBR shading baseline.** The standard surface and foliage models: base colour, normal
-  map (the tangent stream retail meshes carry), roughness and metalness, the sun as a directional
-  light, ambient from the sky's colours, and occlusion and shadow inputs that the import layer can
-  feed from baked data. An exposure and a standard filmic tonemap replace the clamp, so PBR output is
-  viewable; M6 settles the look. The sky moves into the same light units so it sits with the scene.
-  Checked against a reference (a furnace test and a few known materials), not against retail.
-- [ ] **M3.4 Retail import: static meshes.** The import layer for static meshes (decision 1): at
-  template load, each retail material (its technique key, textures and alpha mode) becomes a
-  native material instance. Base, detail, dirt and crack layers are composited into the standard
-  model's inputs, sRGB colour is decoded to linear, roughness is derived from the specular or gloss
-  data retail stores, leaves and trunks become the foliage model. The baked lightmap's channels
-  become the instance's occlusion and shadow inputs, through its atlas offset. These inputs are
-  optional per instance and no material reads the lightmap itself, so M6 can replace the baked
-  lighting (README, decisions) without touching materials. The translation is
-  tuned by eye on several maps; retail's look is not matched. The retail-shaped parts of the M2
-  queue (`queue::Material`'s feature bits, `queue::Lighting` and the retail formulas in
-  `mesh.slang`) leave the build.
-- [ ] **M3.5 GPU scene.** The persistent scene (decision 2): instances registered once with their
-  geometry, material instances per part, bounds, levels of detail and transform, in GPU buffers;
-  registered and removed through the hooks M3.1 found; static instances never touched again,
-  moving ones update only their transforms each frame. Static meshes move onto it, and their
-  per-frame draw walk (`drawVanilla`) leaves the Vulkan build, keeping only what M3.1 found the
-  engine reads. A map unload empties the scene; the reload script checks it. Revised by M3.1: an
-  instance is registered when its owner is set and its template is loaded (`setOwnerObject`, the
-  template's `postLoad`) and removed in the mesh's destructor. Geom, explicit LOD, FOV, first
-  person, flags, UV animation and opacity are marked in their setters. The engine's walk
-  (`updateVisible`, `draw`) stays, since it runs the engine's visual updates, transform push and
-  distance fade. The geometry's `+0x18` becomes a touch: the instance joins the frame's list, and a
-  transform set since the last read (`setGeometryTransformation` stores a pointer) is copied into
-  the frame's upload. Only touched instances draw. "Static" means data uploaded once, not instances
-  left out of the per-frame list; the per-instance "needs a touch" flag stays set for everything
-  until M6. The streaming preload scan leaves the Vulkan build. The touched-list size and the
-  share of changed matrices per frame are measured here.
-- [ ] **M3.6 GPU culling and indirect draws.** A compute pass culls the scene's instances against
-  the frustum and picks their level of detail, then writes the draws per pipeline, drawn with
-  indirect count draws. The transparent bucket's order (back to front) is solved here: sorted on the
-  GPU, or a small CPU list if M3.1 shows it stays small. Statistics of instances, draws and
-  triangles come back for the timing file. The cull distances are the pass's own parameters, set to
-  reproduce today's in M3; M6 sets the draw distance with the fog (PLAN.md). Revised by M3.1: the
-  pass's input is the frame's touched list (M3.5), not the whole scene. The engine's query has
-  already applied the distance cull and fade (`setCullFade`), so the pass refines the frustum test
-  against the instance's box, picks the LOD (keeping an explicit LOD the engine set) and writes the
-  draws. Its own distance parameters wait for M6. The transparent bucket (fading instances and
-  blended materials, 2 to 3 draws a frame in the M2.1 census) is a small CPU list, sorted at touch
-  time.
-- [ ] **M3.7 Occlusion culling.** Two-phase occlusion culling against a depth pyramid: last frame's
-  visible instances are drawn first, the pyramid is built from their depth, and the rest are tested
-  against it and drawn if visible. It replaces the `ObjectDrawer`'s occluder volumes for drawing
-  (other readers get their answer as M3.1 decides). Revised by M3.1: no reader outside drawing
-  needs the pass's answer. When the drawer's occluder pass (`m_byte60`) is turned off in the Vulkan
-  build, the engine's set grows by the objects retail's occluders hid, so they are also animated.
-  The CPU cost is measured. The overgrowth and undergrowth lose their occluder tests
-  (`isBoundsOccluded`) until M5 replaces them.
-- [ ] **M3.8 Terrain material.** The terrain shading model (decision 3): the colour map, the detail
-  layers with their weights, the low-detail texture and the lightmap become native terrain material
-  inputs, with each detail layer a standard-surface layer (base colour, normal, roughness) so new
-  content can give layers full PBR data. Drawn on the retail patch geometry and CPU culler exactly as
-  M2.9 left them; the terrain does not join the GPU scene, since M4 replaces its geometry. The
-  material takes only a world position, a normal and the terrain texture coordinates, so M4 can use
-  it unchanged. The hemi map is imported where the meshes that read it need it (M3.9).
-- [ ] **M3.9 Bundled meshes.** The bundled meshes' load half fills the geometry pool (their index
-  buffers too, which stayed D3D9 in M2.6); their materials are imported as in M3.4, with the hemi map
-  as an ambient occlusion input where retail reads it; they are registered in the scene with a
-  transform per part, as M3.1 found the parts move. Their depth-only queue (`RSMTZOnly`), their
-  transparency and the first-person draws go with them. Vehicles and props draw on several maps.
-  Revised by M3.1: the parts are `m_partTransforms`, pointers into the child objects' matrices (or
-  an animated bundle's bones), changed in place. They are copied at every touch, and a zero matrix
-  hides a part. A bundled mesh is first person when its FOV override is set or when it belongs to
-  the local player's vehicle in first-person view (`BundledMeshDraw.cpp`). First-person meshes draw
-  after the world with the renderer's second view (`+0xD4`), outside occlusion culling.
-- [ ] **M3.10 Skinned meshes.** The skinned meshes' load half fills the pool; the engine's bone
-  matrices are uploaded each frame into a bone buffer, and the meshes are skinned on the GPU
-  (in a compute pass into a per-instance vertex range, or in the vertex shader; decided here).
-  Their materials are imported, and they are registered in the scene. Soldiers draw, including in
-  first person. Revised by M3.1: the bones are a pointer to the skeleton's matrices
-  (`SkinnedMesh::setBoneTransforms`), set by `handleVisualUpdate` for every soldier in the engine's
-  set and final before the deferred pass. They are copied at the touch. The per-part palette
-  multiply (`updateBonePalettes`) moves to the GPU.
-- [ ] **M3.11 Close.** On several maps (chosen in M3.1 to cover clouds, the transparent bucket with
-  data, trees through the static-mesh arms and compact terrain, which Dalian Plant does not reach):
-  the scripted fly-overs validation-clean with synchronization validation, Release frame times
-  against M2.11's with the CPU parts listed, a map reload, the menu over the scene, the D3D9 flavour
-  still builds, and the summary written. Revised by M3.1: Dalian Plant, FuShe Pass (clouds, the most
-  likely static trees) and Strike at Karkand (a 513 grid, a town). Each fly-over gets a long shallow
-  view for the transparent bucket. Compact terrain is checked by M3.8's load log and may not exist in
-  vanilla content.
+- [x] **M3.12 Content census.** Done: see the notes below. Before designing the materials, read
+  what vanilla content holds. `tools/rendvk/mesh_materials.py` reads every static, bundled and
+  skinned mesh as the loaders do and reports each material's layers, the texture coordinate set each
+  layer reads, its range, the texture sizes and the placements in the levels' `StaticObjects.con`.
+  Result: the native material's inputs, what the import layer converts, where trees are drawn, and
+  revisions to M3.2 to M3.11.
+- [ ] **M3.2 Material system.** The native material system (decision 1, the layering rule). Shading
+  models with typed parameter blocks: the standard surface and terrain. The standard surface takes
+  base colour, normal, roughness and metalness, occlusion, an optional detail map (colour and normal
+  on a texture coordinate set and tiling of its own) and an alpha mode (opaque, cutout or blended).
+  Terrain is a general layered model (M3.8). Foliage, water, particles and decals come with their
+  content in M5. Material instances are persistent: created when content loads, kept in a GPU
+  material buffer with bindless textures, freed when the content unloads, never rebuilt per frame.
+  The parameter layouts are written once and shared by C++ and Slang (generated, or checked by
+  reflection when the pack is built), not kept in sync by hand. Pipelines are one per shading model
+  and pipeline state (blend, cull, depth), made when a level loads. Everything is shaded in linear
+  space. Shading modules the retail layer owns (M3.4) are models of their own with their own blocks;
+  no native model knows them. Whether new content gets a material file format of its own is noted
+  here and decided later; the instance structure must not depend on retail's. Result: a README
+  section, `Code/RendVk/Material/` and the shader modules.
+- [ ] **M3.3 PBR shading baseline.** The standard surface lit by the sun as a directional light,
+  with diffuse ambient from the sky and specular ambient from an environment cube prefiltered when
+  the level loads, and with occlusion and shadow inputs. The shading takes any cube; which one a level
+  uses is the import layer's choice (M3.4). An exposure and a standard filmic tonemap replace the
+  clamp, so PBR output is viewable; M6 settles the look. The sky moves into the same light units so it
+  sits with the scene. Checked against a reference (a furnace test and a few known materials), not
+  against retail.
+- [ ] **M3.4 Retail import: static meshes.** The retail layer's import for static meshes, the only
+  code that knows their technique names. At template load each retail material becomes a native
+  material instance: base to base colour (sRGB decoded to linear); detail and its normal map to the
+  detail map, which covers 65% of the materials completely (M3.12); alpha test to cutout; parallax
+  detail to plain detail; roughness from the gloss data retail stores (where that is, the census did
+  not read: finding it is part of this task). Dirt and crack, in 21% of the materials, read tiling
+  texture coordinate sets of their own and cannot be baked at load (M3.12), so they go to a retail
+  surface module that the import layer owns: it composites base, detail, dirt and crack per pixel
+  from their sets and hands the standard surface's inputs to the native lighting. The baked
+  lightmap's channels become the instance's occlusion and shadow inputs, through its atlas offset;
+  no material reads the lightmap itself, so M6 can replace the baked lighting (README, decisions).
+  The level's `Envmaps/EnvMap0.dds` becomes M3.3's environment cube. The translation is tuned by eye
+  on several maps; retail's look is not matched. The retail-shaped parts of the M2 queue
+  (`queue::Material`'s feature bits, `queue::Lighting` and the retail formulas in `mesh.slang`)
+  leave the build, and so do the leaf and trunk arms: no vanilla static object reaches them, since
+  every tree is overgrowth (M3.12, M5).
+- [ ] **M3.13 Engine adapter.** The retail layer's side of the frame (the layering rule). In the
+  Vulkan build the `ObjectDrawer` is replaced by an adapter registered in its place. It makes the
+  calls the engine relies on, in retail's order (M3.1): the grid query for the visible set, the visual
+  updates on its `0x1000` objects, the decal call and the transform push (with the absolute transform
+  of part children), then the same for the draw set. At the deferred point it hands the native scene
+  the frame's update in the scene's own terms: which instances are live this frame, their changed
+  transforms, part matrices and bones, an explicit LOD and first person. It registers instances in the
+  scene when their owner is set and their template is loaded (`setOwnerObject`, the template's
+  `postLoad`), removes them in the mesh's destructor, and passes on changes from the setters (geom,
+  explicit LOD, FOV, first person, flags, UV transform, opacity). A bundled mesh whose part 1 holds the
+  zero-matrix marker has all its parts follow part 0, as retail's draw does (`BundledMeshDraw.cpp`).
+  Retail's geometry-key sort, occluder volumes and per-geometry `+0x18` walk are not reused; before
+  the sort goes, check that the visual updates do not depend on its order. The drawer's other callers:
+  the overgrowth and undergrowth occlusion queries (`+0x38`, `+0x3C`) answer "not occluded" until M5,
+  and the editor's burns (`+0x1C`, `+0x20`) log and stop (the editor stays on `RendDX9`). Without
+  retail's occluders the engine also animates what they hid; the cost is measured on Strike at Karkand
+  (48 occluder buildings) with bots.
+- [ ] **M3.5 GPU scene.** The persistent native scene (decision 2): instances registered once with
+  their geometry, material instances per part, bounds, levels of detail and transform, in GPU buffers.
+  Static data (geometry, materials, bounds, a transform that does not change) is uploaded once; each
+  frame only the adapter's update travels: the live list and the changed matrices. The scene's API
+  names no retail concept; registration, removal and changes come from the adapter (M3.13). Static
+  meshes move onto it, and their per-frame draw walk (`drawVanilla`) and the streaming preload scan
+  leave the Vulkan build. Invariants: matrices are copied during the frame's update, never read later
+  through the pointers retail keeps (the frame interpolator restores the real transforms in
+  `postRender`); each instance keeps its previous transform (motion vectors, M6); every instance needs
+  an update to draw in M3, because hiding happens on object flags that only the engine's walk sees
+  (the object cache, a destroyed object's `OFIsVisible`; M3.12 notes), and M6 decides how statics
+  leave the per-frame list. A map unload empties the scene: the reload script requires exactly zero
+  instances, cached objects included. The counters come first (live instances and changed matrices
+  per frame, per mesh type), on a populated map with bots and vehicles.
+- [ ] **M3.6 GPU culling and indirect draws.** A compute pass over the frame's live list tests each
+  instance's box against the frustum, picks its level of detail (keeping an explicit override) and
+  writes the draws per pipeline, drawn with indirect count draws. The distance cull and fade are the
+  engine's, applied before the adapter's list, until M6 sets the draw distance with the fog (PLAN.md).
+  The transparent bucket is a small CPU list sorted at update time: fading instances and blended
+  materials (1 static and 61 bundled in vanilla, mostly glass and cockpits; M3.12). Statistics of
+  instances, draws and triangles come back for the timing file.
+- ~~**M3.7 Occlusion culling.**~~ Moved to M6 (decision 6): retail's occluders are sparse (0 to
+  49 occluder buildings a map), a map has 175 to 1,813 statics for the M3 scene, and occlusion pays once
+  the trees (M5) and longer draw distances (M6) arrive. The scene and the culling pass leave room for
+  two-phase culling.
+- [ ] **M3.8 Terrain material.** The native terrain shading model (decision 3): a general layered
+  model, each layer a standard surface (base colour, normal, roughness) blended by weight maps, with
+  a far colour and occlusion and shadow inputs. It takes only a world position, a normal and the
+  terrain texture coordinates, so M4 uses it unchanged, and new content can give layers full PBR
+  data. The import layer maps retail's terrain onto it: the colour map, the detail layers and their
+  weights, the low-detail texture and the lightmap. Drawn on the retail patch geometry and CPU culler
+  exactly as M2.9 left them, which stay in the retail layer until M4 replaces them; the terrain does
+  not join the GPU scene. The hemi map is imported where the meshes that read it need it (M3.9).
+- [ ] **M3.9 Bundled meshes.** The import layer puts the template's geometry into the pool in a
+  packed layout of the renderer's own (vanilla uses one vertex declaration for 500 of its 506 bundled
+  files; M3.12), not through retail's buffer build. Materials: colour to base colour, the gloss in
+  the colour map's alpha (the `colormapgloss` techniques) to roughness, the normal map, the GI map
+  (133 materials; retail multiplies diffuse and specular by it) to occlusion (whether the maps are
+  coloured is checked here), the alpha modes to cutout and blended, and animated UVs (6 materials) to
+  a per-instance UV transform. The SpecularLUT is dropped, and the env-mapped techniques need no
+  translation (M3.3's specular ambient). Instances come through the adapter with a transform per part
+  (M3.13). The depth-only queue (`RSMTZOnly`), transparency and the first-person draws go with them:
+  first person uses the renderer's second view (`+0xD4`) and draws after the world. Meshes drawn as
+  particles (`MeshParticleMesh`, most of `effects/`) are M5. Vehicles and props draw on several maps.
+- [ ] **M3.10 Skinned meshes.** The import layer puts the geometry into the pool in a packed layout
+  of the renderer's own (two bones per vertex in vanilla). The engine's bone matrices (the pointer
+  `setBoneTransforms` stores, final before the deferred point) are copied in the adapter's update into
+  a bone buffer, and the meshes are skinned on the GPU by a compute pass into a per-instance vertex
+  range, since several passes use the skinned vertices (first person, M6's shadows, motion vectors);
+  the per-part palette multiply moves there too. Materials: colour and normal; the object-space
+  normal maps (19 of 34) are converted to tangent space at import, and the four shared by two meshes
+  are checked to agree. Soldiers draw, including in first person.
+- [ ] **M3.11 Close.** On Dalian Plant, FuShe Pass (clouds, hills) and Strike at Karkand (a 513 grid,
+  a town, 48 occluder buildings), with bots and vehicles: the scripted fly-overs validation-clean with
+  synchronization validation, each with a long shallow view for the transparent bucket; Release frame
+  times against M2.11's with the CPU parts listed, including the adapter and the visual updates; a map
+  reload with the zero-instance check; the menu over the scene; the D3D9 flavour still builds; and the
+  summary written. No map draws trees until M5, since every vanilla tree is overgrowth. Compact
+  terrain is checked by M3.8's load log and may not exist in vanilla content.
 
 ## Decisions
 
@@ -143,13 +166,91 @@ Owner decisions, 2026-11-27 (also in the README's decisions).
 4. **Visibility for readers outside drawing comes from the GPU.** The culling pass writes a
    visibility bit per instance, and the CPU reads last frame's bits without waiting. It is free
    once the pass exists and includes occlusion; a CPU bounds test is kept only for a reader that
-   cannot take a frame's delay (decision 2026-11-28).
+   cannot take a frame's delay (decision 2026-11-28). Amended by M3.1 and M3.12: no reader outside
+   drawing needs it in M3, so the bits are not built. If they are, an answer read without waiting is
+   up to two frames old, since the device keeps two frames in flight (`Gfx/DeviceImpl.h`).
+
+Owner decisions, 2026-11-28 (also in the README's decisions).
+
+5. **The layering rule** (README, Rules). Retail structure and behaviour live only in the retail
+   layer: the import layer and the engine adapter (M3.13). Native systems are new, modular designs with
+   general inputs that take better content than retail's; retail data that does not fit is converted
+   by the retail layer, never worked around in a native system.
+6. **Occlusion culling moves to M6.** M3.7 is dropped from M3: retail's occluders are sparse and the
+   M3 scene is small. Two-phase occlusion culling comes with the trees and the longer draw distances.
+7. **Trees and the foliage model are M5.** Every vanilla tree is overgrowth (M3.12), so M3 draws none
+   and defines no foliage model; both come with overgrowth in M5.
 
 ## Summary
 
 Written when the milestone closes.
 
 ## Notes
+
+### 2026-11-28 — M3.12 done: content census
+
+What vanilla content holds, from `tools/rendvk/mesh_materials.py` over the client archives and the
+levels' `StaticObjects.con`, and from reading the code it points to (nothing was run in the client).
+All 1,635 mesh files (1,105 static, 506 bundled, 24 skinned) parse exactly to their last byte, so the
+reader matches the loaders. Placements are matched to meshes by name and cover map statics only;
+bundled meshes are spawned, so their placement counts mean nothing. 82 of 875 texture references
+do not resolve, and their sizes are missing.
+
+**Static mesh materials** (2,175 at geom 0, LOD 0):
+- Layer combinations: base, detail and detail normal 1,419 (65%); with dirt and/or crack 451 (21%);
+  base only 220; base and detail 49; parallax detail 18; a base normal map only 7. The normal map of
+  retail statics is the detail layer's.
+- Detail reads texture coordinate set 1 in all 1,937 materials that have it, and tiles in 84%. Dirt
+  reads set 2; its coordinates equal the base's in 1 of 427 materials and the lightmap's in none of
+  389, and they tile in 325 of 383 (the dirt textures are mostly 256 by 2048 strips). Crack reads set
+  2 or 3. One texture holding every layer at its authored density over the dirt set would need about
+  20k texels per axis at the median and is over 4096 for 400 of 451 materials, so dirt and crack
+  cannot be baked at load (M3.4).
+- Alpha: 1,967 opaque, 207 alpha-tested (147 of them vegetation), 1 blended.
+
+**Bundled and skinned materials** have no layers: one texture coordinate set, a colour map (gloss in
+its alpha for the `colormapgloss` techniques), a normal map (221 of 614 bundled, 34 of 35 skinned)
+and the SpecularLUT. A further bundled map (133 materials) is bound as the GI map, which
+`RaShaderBM.fx` multiplies into diffuse and specular. 80 bundled materials are env-mapped, and each
+level ships `Envmaps/EnvMap0.dds`. 61 bundled materials are blended (glass, cockpits). 6 animate their
+UVs. 19 of 34 skinned normal maps are object-space (`_b_os`); 17 of the 21 textures belong to one
+mesh and 4 to two. Bundled meshes with an empty technique are mostly under `effects/` and
+`weapons/`; the effect meshes are drawn as particles (`MeshParticleMesh`, M5).
+
+**Vertex layouts.** Vanilla uses eight vertex declarations, all float: one per mesh type, with the
+statics differing only in the number of texture coordinate sets (1 to 5). Skinned vertices carry one
+weight and two bone indices. Skinned meshes have 7k vertices at the median and 32k at most.
+
+**Trees are overgrowth.** All 7,098 vegetation placements in the 22 maps carry `Object.isOvergrowth
+1`; none is a plain static object. At load `addStaticObjects` (`Geom/Overgrowth/OverGrowthLoad.cpp`)
+turns them into overgrowth patches, and the near trees are drawn by `OverGrowth::render`, which the
+Vulkan world half skips. That is why M2 saw no tree on Dalian Plant, where 401 of the 907 statics are
+trees. The M3.1 notes' count of objects named like trees was by name and does not show this.
+
+**Occluders.** 54 `.occ` occluder files exist (Objects and Booster), placed 0 to 49 times a map:
+Dalian Plant 7, FuShe Pass 5, Strike at Karkand 48, Operation Road Rage 49. A map has 175 to 1,813
+non-tree statics.
+
+**From the code, for the scene and the adapter:**
+- Every caller of the `ObjectDrawer` is in the renderer image: the renderer (`setRenderView`,
+  `updateVisible`, `draw`, the deferred pass), the editor's burns through `renderScene` (`+0x1C`,
+  `+0x20`), and the overgrowth and undergrowth occlusion queries.
+- Hiding is done on object flags that the geometry never sees: the object cache sets `0x20`
+  (`Object::disableCachedObject`), and `ArmorGLComp` hides a destroyed object with one geom through
+  `OFIsVisible`. The geometry's own `updateFlags` (`+0xC0`) carries its own flags. So only the
+  engine's walk knows which instances are hidden (M3.5).
+- `BF2Engine` runs the frame interpolator's `interpolate`, then the render, then `postRender`, which
+  writes the real transforms back (M3.5's copy rule).
+- Templates can load after their instances exist (`GeometryTemplateManager.cpp`), but retail's
+  bundled draw reads part 0 unguarded, so the transform is always set by the first draw. When part 1
+  holds the zero-matrix marker, the draw points every part at part 0 (`BundledMeshDraw.cpp`).
+- `ObjectManager::deleteAllRegisteredObjects` destroys cached objects too and stops if anything stays
+  registered, so a map unload leaves no instance.
+- Mesh particles have their own geometry class, and destroyable windows set their part pointers on
+  state changes, so M3.1's finding that bundled parts are final after `draw` holds.
+
+Changes to the plan: M3.2 to M3.11 rewritten under the layering rule; M3.13 (the engine adapter)
+added; M3.7 moved to M6 and the trees to M5 (decisions 5 to 7).
 
 ### 2026-11-28 — M3.1 done
 

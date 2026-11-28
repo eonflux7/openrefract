@@ -78,6 +78,29 @@ them, the D3D9 stand-in and the texture bridge from the build (PLAN.md).
 
 ## Rules
 
+**Layering (decisions, 2026-11-28).** This rule decides every design question on the branch:
+
+- **Retail lives in one layer.** Retail file formats, technique names and bits, flags, structures
+  and behaviour are known only to the retail layer. It has two parts: the import layer (the load
+  halves, which turn retail content into native data) and the engine adapter (the calls the engine
+  expects from the renderer image, such as the `ObjectDrawer`'s visual updates and transform push,
+  and the geometry interfaces). Outside this layer no code names a retail type, field or technique,
+  and none reproduces a retail quirk.
+- **Native systems are new.** Materials, scene, culling, terrain, vegetation, particles and lighting
+  are designed from scratch for current hardware: modular, data-driven, with their own data layouts.
+  They are not modelled on retail and do not reuse retail systems (`RaShader`, `RenderQueue`, the
+  drawer's sets and occluders, LOD tables, per-object light gathering). Their inputs are general
+  concepts (base colour, normal, roughness and metalness, occlusion, a detail map, alpha cutout),
+  not retail features.
+- **No workarounds.** When retail data does not fit a native concept, the retail layer converts it:
+  at load, or in a shader module that the retail layer owns. A native system never gets a field,
+  flag or special case for retail content.
+- **Room for better content.** Native systems take content better than retail ships (higher
+  resolution, full PBR materials, new levels, more instances, longer draw distances) without any
+  change to the retail layer.
+- **The test:** would this still be here if retail content were removed? If so, it must not mention
+  retail. If not, it belongs in the retail layer.
+
 - Every milestone ends with a client that starts and shows its result. No half-switched renderer
   on the branch.
 - Unported paths log and are skipped: one line per method, never silently. In the Vulkan build no
@@ -539,3 +562,15 @@ Newest last. A decision that replaces an earlier one says so.
   with far representations where needed; moving objects draw to the full-update radius and fade
   there. Raising that radius (`objectManager-cullHandleUpdateOnClientFactor`) is a separate,
   measured choice. The fog is decided in M6 (owner decision, M3).
+- 2026-11-28: The layering rule (Rules above): retail structure and behaviour live only in the
+  retail layer (the import layer and the engine adapter). Native systems are new, modular designs
+  with general inputs, and they take better content than retail's. Retail data that does not fit is
+  converted by the retail layer, never worked around in a native system. Generalizes the M3
+  material and import-layer decision to every system (owner decision, M3).
+- 2026-11-28: Occlusion culling moves from M3 to M6: retail's occluders are sparse and the M3 scene
+  is small; it pays once the trees (M5) and longer draw distances (M6) arrive (owner decision, M3).
+- 2026-11-28: Trees and the foliage model are M5: every vanilla tree is overgrowth, so no static
+  object reaches a foliage model in M3 (owner decision, M3).
+- 2026-11-28: The GPU visibility readback (decision of 2026-11-28 above) is not built in M3, since no
+  reader outside drawing needs it. If it is built, an answer read without waiting is up to two frames
+  old, with two frames in flight. Amends that decision.
