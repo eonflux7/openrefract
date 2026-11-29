@@ -260,8 +260,8 @@ long as the content lives, each table with a CPU copy whose changed records are 
 before the frame's first draw (a table that outgrows its buffer moves into one twice the size):
 
 - a **mesh** is a `mesh::Geometry` in the pool, its parts (a triangle-list range and a material
-  instance each) and its variants (the parts drawn together with their local bounds: a level of
-  detail or an authored alternative);
+  instance each) and its variants (the parts drawn together with their local bounds: an authored
+  form), each with an optional chain of coarser levels (since M3.8, below);
 - an **instance** is a mesh placed in the world: its variant, its world transform and the one before
   it (for motion vectors, M6), its opacity and its baked inputs. The baked inputs are a texture over
   the instance's surface on a texture coordinate set and atlas transform of its own, with a channel
@@ -284,14 +284,33 @@ below); the standard surface's entry is `Shaders/standardscene.slang`, registere
 and the transparent bucket where it flushes its transparency queue. No culling yet: an instance is
 drawn when the engine's walk reaches it (M3.9 culls on the GPU).
 
+**Levels of detail (M3.8).** A variant may carry a chain of coarser levels, each a set of parts and
+its error: the largest distance of its surface from the variant's, in the mesh's units. When the
+buckets are built, each instance draws the coarsest level whose error, scaled by the instance's
+largest axis and projected at the distance of the variant's bounding sphere (the near plane at
+least), stays below one pixel of the swapchain's height; a variant without levels draws as it is.
+This choice is made on the CPU until M3.9 moves it into the culling pass. The chains are made at
+import by `Code/RendVk/Lod/` with meshoptimizer's simplifier (vendored, `External/meshoptimizer/`):
+each part is simplified on its own with the vertices it shares with another part locked, so parts
+and materials that meet keep meeting, and small disconnected pieces are pruned once the error
+allows; levels aim at half the triangles of the one before, and the chain ends after six
+levels, when a level keeps more than 85% of the one before, or below eight triangles. Each level
+starts from the one before and adds its error, and its indices are ordered for the vertex cache.
+Simplification only removes vertices, so every level draws LOD 0's vertices with all their
+attributes and reads its lightmap. The counts `gpuscene level draws` and `gpuscene triangles` reach
+the timing file.
+
 The retail side (`Mesh/StaticMeshDraw.inc`, `Mesh/StaticMeshScene.cpp`): the Vulkan
 `StaticMesh::draw` is a touch. It keeps retail's early outs (the fade, the renderer's switches for
 static meshes, roads and overgrowth, the material override flag), the lazy lightmap load and the
 frame stamp, and hands the scene the template's mesh, the variant of the geom and lod the instance
 holds, the matrix copied from the transform the object pushed, the fade as the opacity and the
 lightmap as baked inputs. A StaticMesh is registered as an instance the first time it is touched
-and removed in its destructor. Retail's distance LOD choice is not made: the scene draws lod 0, or
-the lod the engine set explicitly, until M3.8 generates levels of detail. The object parameters,
+and removed in its destructor. Retail's distance LODs are not drawn (decision 10): each geom's lod 0
+is simplified when its indices load (`staticIndices`, from the file's positions, which
+`buildVertexBuffers` keeps for it), the levels are appended to the template's index range, and the
+geom gets a variant of its own, lod 0 with the chain. An instance draws that variant unless the
+engine chose a lod with `setLod`, which is drawn as authored. The object parameters,
 the point-light gather (M6), the per-material frustum test and the statistics are gone, and so is
 the streaming preload scan (`streamTouchGeometry`, `BF2Render.cpp`): pool geometry stays resident.
 Static-mesh templates keep their technique bits but build no `RaShader` (`StaticMeshTemplate.cpp`;
@@ -646,6 +665,7 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
 - `Code/RendVk/GpuScene/` is the GPU scene (M3.6, GPU scene above), which replaced M2.7's queue
   (`Code/RendVk/Queue/`); its records are read by `Shaders/meshscene.slang`, and the standard
   surface's scene entry is `Shaders/standardscene.slang`.
+- `Code/RendVk/Lod/` generates levels of detail (M3.8, GPU scene above) with meshoptimizer.
 - `Code/RendVk/Draw2D/` is the 2D draw helper (menu, HUD, fonts): one vertex format, one shader
   (`Shaders/ui.slang`), D3D9 clip space and pixel centres, the D3D9 blend, stencil, cull and
   alpha-test states. Its pipelines for the menu are made when the device is created.
@@ -664,7 +684,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   reading results back (`Gfx/Check.cpp`, `Shaders/check.slang`), likewise the geometry pool and
   vertex pulling, and refuses to start if any is wrong.
 - `Code/RendVk/External/` holds vendored third-party code: VMA (`External/vma/README.md` names
-  the release and checksums).
+  the release and checksums) and meshoptimizer's simplifier (`External/meshoptimizer/README.md`),
+  built as `bf2_rendvk_meshopt` and prelinked into the renderer image with it.
 - `Code/RendVk/Shaders/` holds the Slang sources. `bindless.slang` declares the bindless table
   and must match `Gfx/Bindless.cpp`. The pack format is described in
   `Gfx/ShaderPack.h`, which reads it; `tools/rendvk/pack_shaders.py` writes it.

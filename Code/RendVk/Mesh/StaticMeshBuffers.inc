@@ -17,7 +17,8 @@
 // binormal as cross(tangent, normal) * (1 - 2 w), so s = 2 w - 1. Retail reads w from the
 // compressed position only, and an uncompressed vertex always as 1; here it is read from the file
 // for both. The vertex declaration is still the one MeshTemplate::readGeometry makes (a stand-in
-// declaration), read and released here as in the D3D9 body.
+// declaration), read and released here as in the D3D9 body. Since M3.8 the file's positions are
+// kept for buildIndexBuffer, which generates the levels of detail from them.
 
 // buildVertexBuffers - 0x10117410, 3421 bytes: the largest body in this file.
 
@@ -429,6 +430,14 @@ void StaticMeshTemplate::buildVertexBuffers()
         }
 
         gpu.vertices = vkm::upload(staging.data(), vertexBytes, m_name.c_str());
+
+        // rend-rewrite M3.8: the file's positions, which buildIndexBuffer simplifies lod 0 with
+        // (Import/StaticMesh.h); the file's data is freed below.
+        std::vector<float>& positions = m_import.positions;
+        positions.resize(3u * m_vertexCount);
+        for (unsigned int v = 0; v < m_vertexCount; ++v)
+            ::memcpy(&positions[3u * v], static_cast<const char*>(m_vertexData) + m_vertexStride * v,
+                        3u * sizeof(float));
     }
     if (!gpu.vertices)
     {

@@ -3,7 +3,8 @@
 // The world's meshes and their instances, kept in GPU buffers for as long as the content lives:
 // - a mesh is a geometry in the geometry pool (Mesh/Mesh.h), its parts (a triangle-list range and a
 //   material instance each, Material/Material.h) and its variants (the parts drawn together, and
-//   their bounds; a level of detail or an alternative form of the mesh);
+//   their bounds; an alternative form of the mesh), each with an optional chain of coarser levels
+//   of detail (Lod/Lod.h) that the scene picks from by the instance's projected size;
 // - an instance is a mesh placed in the world: the variant it draws, its world transform and the
 //   one before it, its opacity and its baked inputs.
 // Both are registered once and changed only when something about them changes; setters compare
@@ -53,14 +54,29 @@ struct Part
     material::Instance material;
 };
 
+// A coarser form of a variant: `partCount` parts from `firstPart`, drawn in place of the variant's
+// own parts while `error` (the largest distance of its surface from theirs, in the mesh's units)
+// projects to less than a pixel at the instance's distance.
+struct Level
+{
+    uint32_t firstPart = 0;
+    uint32_t partCount = 0;
+    float error = 0.0f;
+};
+
 // The parts an instance of a mesh draws together: `partCount` parts from `firstPart`, and their
-// bounding box in the mesh's own space.
+// bounding box in the mesh's own space; and its coarser levels, `levelCount` of the mesh's levels
+// from `firstLevel`, finest first with growing errors. Each frame the scene draws the coarsest level
+// that projects below a pixel, or the variant's own parts if none does. A variant without levels is
+// always drawn as it is.
 struct Variant
 {
     uint32_t firstPart = 0;
     uint32_t partCount = 0;
     float boundsMin[3] = {0.0f, 0.0f, 0.0f};
     float boundsMax[3] = {0.0f, 0.0f, 0.0f};
+    uint32_t firstLevel = 0;
+    uint32_t levelCount = 0;
 };
 
 struct MeshDesc
@@ -70,11 +86,14 @@ struct MeshDesc
     uint32_t partCount = 0;
     const Variant* variants = nullptr;
     uint32_t variantCount = 0;
+    const Level* levels = nullptr;
+    uint32_t levelCount = 0;
     const char* name = nullptr;  // for logs; copied
 };
 
 // Registers a mesh; its records reach the GPU before the next draw. Returns the null handle, after
-// logging why, for a mesh without geometry, parts or variants, or a variant outside its parts.
+// logging why, for a mesh without geometry, parts or variants, or a variant or level outside its
+// parts or levels.
 MeshId addMesh(const MeshDesc& desc);
 
 // Removes a mesh and every instance of it.
@@ -176,6 +195,8 @@ struct Stats
     uint32_t live = 0;               // instances touched
     uint32_t changedTransforms = 0;  // transforms set to a different value
     uint32_t draws = 0;
+    uint32_t levelDraws = 0;         // draws of a coarser level's parts
+    uint64_t triangles = 0;          // drawn
     uint64_t uploadedBytes = 0;      // records uploaded
 };
 Stats stats();

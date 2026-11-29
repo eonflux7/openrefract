@@ -18,7 +18,7 @@ task can move as long as those come first.
 | M3.5  | [Retail import: static meshes](m3/05-static-import.md)       | done   | M3.3, M3.4 |
 | M3.6  | [GPU scene](m3/06-gpu-scene.md)                              | done   | M3.1, M3.5 |
 | M3.7  | [Engine adapter](m3/07-engine-adapter.md)                    | done   | M3.6       |
-| M3.8  | [Generated levels of detail](m3/08-generated-lods.md)        | todo   | M3.5       |
+| M3.8  | [Generated levels of detail](m3/08-generated-lods.md)        | done   | M3.5       |
 | M3.9  | [GPU culling and indirect draws](m3/09-gpu-culling.md)       | todo   | M3.6, M3.8 |
 | M3.10 | [Terrain material](m3/10-terrain-material.md)                | todo   | M3.3       |
 | M3.11 | [Bundled meshes](m3/11-bundled-meshes.md)                    | todo   | M3.4, M3.7 |

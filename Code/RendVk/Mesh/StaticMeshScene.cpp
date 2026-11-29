@@ -78,9 +78,9 @@ void staticMeshTouch(StaticMesh* mesh)
     const gs::MeshId sceneMesh = t->m_import.mesh;
     if (!gs::alive(sceneMesh))
         return;
-    // The geom and the lod setGeom and setLod hold: lod 0 unless the engine chose one (M3.8 adds
-    // generated levels of detail).
-    const uint32_t variant = retail::staticVariant(*t, mesh->m_dword314, mesh->m_dword318);
+    // The geom and the lod setGeom and setLod hold: lod 0 with its generated levels unless the
+    // engine chose a lod (setLod's flag), which is drawn as authored (M3.8).
+    const uint32_t variant = retail::staticVariant(*t, mesh->m_dword314, mesh->m_dword318, mesh->m_byte357 != 0);
     if (variant == ~0u)
         return;
     const float* const transform = mesh->m_transform->m;

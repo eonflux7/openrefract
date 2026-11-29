@@ -13,6 +13,12 @@
 // geom and lod (staticVariant). The per-frame touch (Mesh/StaticMeshScene.cpp) registers each
 // StaticMesh as an instance of that mesh the first time it is drawn.
 //
+// Since M3.8 retail's distance lods are not drawn (decision 10). Each geom's lod 0 gets a chain of
+// generated levels when its indices load (Lod/Lod.h), appended to the template's index range, and a
+// variant of its own that carries them: an instance whose lod the engine did not choose draws that
+// variant, and the scene picks its level. A lod the engine chooses (StaticMesh::setLod) is drawn as
+// authored, without levels.
+//
 // The parts live in the template (StaticMeshTemplate::m_import) and are destroyed with it, before
 // its textures are released; the scene mesh, and with it every instance of it, goes first. A material's textures usually get their images after the template has
 // loaded (the texture manager loads them later, and replaces them in place on a reload), so every
@@ -51,6 +57,16 @@ struct StaticPart
     int32_t vertexOffset = 0;
     material::Instance instance;  // null until the materials are imported, or if none could be made
     uint32_t scenePart = ~0u;      // the part's index in the scene mesh
+
+    // A lod-0 part's generated levels (M3.8), coarser ones later: each a range of the template's
+    // pool indices with the part's vertex offset, and its part in the scene mesh.
+    struct Level
+    {
+        uint32_t firstIndex = 0;
+        uint32_t indexCount = 0;
+        uint32_t scenePart = ~0u;
+    };
+    std::vector<Level> levels;
 };
 
 // A static mesh template's import: its parts, sorted by material, and its scene mesh.
@@ -58,7 +74,13 @@ struct StaticTemplate
 {
     std::vector<StaticPart> parts;
     gpuscene::MeshId mesh;
-    std::vector<uint32_t> firstVariant;  // per geom: the variant of its lod 0
+    std::vector<uint32_t> firstVariant;      // per geom: the variant of its lod 0
+    std::vector<uint32_t> generatedVariant;  // per geom: the variant of its lod 0 with its levels
+    std::vector<std::vector<float>> levelErrors;  // per geom: its generated levels' errors
+
+    // The file's vertex positions, three floats each, from buildVertexBuffers (which frees the
+    // file's data) to buildIndexBuffer, which simplifies with them and frees them.
+    std::vector<float> positions;
 };
 
 // A StaticMesh's place in the GPU scene (StaticMesh::m_scene): null until it is first drawn.
@@ -68,9 +90,11 @@ struct StaticInstance
 };
 
 // From the Vulkan StaticMeshTemplate::buildIndexBuffer, with the template's `count` file indices:
-// records every material's range as a part. For a template of triangle strips `lists` receives the
-// whole index buffer rewritten as triangle lists (degenerate triangles dropped), to be uploaded in
-// place of the file's; for triangle lists it is left empty.
+// records every material's range as a part, and generates each geom's levels from its lod 0 with
+// the template's positions (which it frees). `lists` receives the index buffer to upload in place
+// of the file's: the file's triangle lists, or its triangle strips rewritten as lists (degenerate
+// triangles dropped), followed by the generated levels. It is left empty when the file's indices
+// can be uploaded as they are.
 void staticIndices(::dice::hfe::geom::StaticMeshTemplate& t, const uint16_t* indices, uint32_t count,
                    std::vector<uint16_t>& lists);
 
@@ -79,8 +103,11 @@ void staticIndices(::dice::hfe::geom::StaticMeshTemplate& t, const uint16_t* ind
 // as a scene mesh (replacing one registered before).
 void staticMaterials(::dice::hfe::geom::StaticMeshTemplate& t);
 
-// The scene variant of geom `geom`, lod `lod` of `t`; ~0u if the template has no such lod.
-uint32_t staticVariant(const ::dice::hfe::geom::StaticMeshTemplate& t, unsigned int geom, unsigned int lod);
+// The scene variant of geom `geom`, lod `lod` of `t`: the authored lod when the engine chose it
+// (`chosen`), else lod 0 with its generated levels if it has any. ~0u if the template has no such
+// lod.
+uint32_t staticVariant(const ::dice::hfe::geom::StaticMeshTemplate& t, unsigned int geom, unsigned int lod,
+                       bool chosen);
 
 // Removes the StaticMesh's scene instance. Called from ~StaticMesh.
 void staticInstanceRelease(StaticInstance& instance);

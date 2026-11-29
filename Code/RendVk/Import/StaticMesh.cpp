@@ -9,6 +9,7 @@
 #include "StaticLayersBlock.h"
 
 #include "../D3D9Off/Bridge.h"
+#include "../Lod/Lod.h"
 #include "../Material/Standard.h"
 #include "../Scene/Scene.h"
 #include "../Texture/Texture.h"
@@ -300,29 +301,38 @@ struct Totals
 };
 Totals g_totals;
 
+StaticPart* findPart(StaticTemplate& imported, const geom::StaticMeshMaterial& m)
+{
+    const auto it = std::lower_bound(imported.parts.begin(), imported.parts.end(), &m,
+                                     [](const StaticPart& p, const geom::StaticMeshMaterial* key) { return p.material < key; });
+    return it == imported.parts.end() || it->material != &m ? nullptr : &*it;
+}
+
 // Registers the template as a scene mesh: its parts in the order of its material tree (geom, lod,
-// material), each lod's materials one variant with the lod's bounds.
+// material), each lod's materials one variant with the lod's bounds. A geom with generated levels
+// gets one more variant, its lod 0 with them, after its lods; each level's parts follow it.
 void registerMesh(geom::StaticMeshTemplate& t)
 {
     StaticTemplate& imported = t.m_import;
     gpuscene::removeMesh(imported.mesh);
     imported.mesh = gpuscene::MeshId();
     imported.firstVariant.clear();
+    imported.generatedVariant.clear();
     std::vector<gpuscene::Part> parts;
     std::vector<gpuscene::Variant> variants;
+    std::vector<gpuscene::Level> levels;
     for (size_t g = 0; g < t.m_materials.size(); ++g)
     {
         imported.firstVariant.push_back(static_cast<uint32_t>(variants.size()));
+        imported.generatedVariant.push_back(~0u);
         for (size_t l = 0; l < t.m_materials[g].size(); ++l)
         {
             gpuscene::Variant v;
             v.firstPart = static_cast<uint32_t>(parts.size());
             for (const geom::StaticMeshMaterial& m : t.m_materials[g][l])
             {
-                const auto it = std::lower_bound(
-                    imported.parts.begin(), imported.parts.end(), &m,
-                    [](const StaticPart& p, const geom::StaticMeshMaterial* key) { return p.material < key; });
-                if (it == imported.parts.end() || it->material != &m)
+                StaticPart* const it = findPart(imported, m);
+                if (!it)
                     continue;
                 it->scenePart = static_cast<uint32_t>(parts.size());
                 gpuscene::Part part;
@@ -345,6 +355,36 @@ void registerMesh(geom::StaticMeshTemplate& t)
             }
             variants.push_back(v);
         }
+
+        const size_t levelCount = g < imported.levelErrors.size() ? imported.levelErrors[g].size() : 0;
+        if (!levelCount || t.m_materials[g].empty())
+            continue;
+        gpuscene::Variant generated = variants[imported.firstVariant[g]];
+        generated.firstLevel = static_cast<uint32_t>(levels.size());
+        generated.levelCount = static_cast<uint32_t>(levelCount);
+        for (size_t k = 0; k < levelCount; ++k)
+        {
+            gpuscene::Level level;
+            level.firstPart = static_cast<uint32_t>(parts.size());
+            level.error = imported.levelErrors[g][k];
+            for (const geom::StaticMeshMaterial& m : t.m_materials[g][0])
+            {
+                StaticPart* const it = findPart(imported, m);
+                if (!it || k >= it->levels.size())
+                    continue;
+                it->levels[k].scenePart = static_cast<uint32_t>(parts.size());
+                gpuscene::Part part;
+                part.firstIndex = it->levels[k].firstIndex;
+                part.indexCount = it->levels[k].indexCount;
+                part.vertexOffset = it->vertexOffset;
+                part.material = it->instance;
+                parts.push_back(part);
+            }
+            level.partCount = static_cast<uint32_t>(parts.size()) - level.firstPart;
+            levels.push_back(level);
+        }
+        imported.generatedVariant[g] = static_cast<uint32_t>(variants.size());
+        variants.push_back(generated);
     }
     if (parts.empty())
         return;
@@ -354,8 +394,86 @@ void registerMesh(geom::StaticMeshTemplate& t)
     desc.partCount = static_cast<uint32_t>(parts.size());
     desc.variants = variants.data();
     desc.variantCount = static_cast<uint32_t>(variants.size());
+    desc.levels = levels.empty() ? nullptr : levels.data();
+    desc.levelCount = static_cast<uint32_t>(levels.size());
     desc.name = t.m_name.c_str();
     imported.mesh = gpuscene::addMesh(desc);
+}
+
+// Generates each geom's levels from its lod 0 (Lod/Lod.h), with the parts still in the order of the
+// material tree, and frees the positions. `indices` (`count` of them) are the lists the parts
+// address; when levels are made, `lists` becomes those lists followed by the levels.
+void generateLevels(geom::StaticMeshTemplate& t, const uint16_t* indices, uint32_t count, std::vector<uint16_t>& lists)
+{
+    StaticTemplate& imported = t.m_import;
+    imported.levelErrors.assign(t.m_materials.size(), std::vector<float>());
+    if (imported.positions.size() < 3ull * t.m_vertexCount || t.m_vertexCount == 0)
+    {
+        std::vector<float>().swap(imported.positions);
+        return;
+    }
+    std::vector<uint16_t> generated;
+    size_t first = 0;  // the geom's first part in the tree's order
+    for (size_t g = 0; g < t.m_materials.size(); ++g)
+    {
+        size_t lod0 = 0, all = 0;
+        for (size_t l = 0; l < t.m_materials[g].size(); ++l)
+        {
+            all += t.m_materials[g][l].size();
+            if (l == 0)
+                lod0 = t.m_materials[g][l].size();
+        }
+        std::vector<lod::Range> ranges;
+        for (size_t p = first; p < first + lod0 && p < imported.parts.size(); ++p)
+        {
+            lod::Range r;
+            r.firstIndex = imported.parts[p].firstIndex;
+            r.indexCount = imported.parts[p].indexCount;
+            r.vertexOffset = imported.parts[p].vertexOffset;
+            ranges.push_back(r);
+        }
+        if (!ranges.empty())
+        {
+            lod::Input in;
+            in.positions = imported.positions.data();
+            in.vertexCount = t.m_vertexCount;
+            in.indices = indices;
+            in.ranges = ranges.data();
+            in.rangeCount = static_cast<uint32_t>(ranges.size());
+            in.name = t.m_name.c_str();
+            const std::vector<lod::Level> levels = lod::generate(in, generated);
+            for (const lod::Level& level : levels)
+            {
+                imported.levelErrors[g].push_back(level.error);
+                for (size_t r = 0; r < level.ranges.size(); ++r)
+                {
+                    StaticPart::Level pl;
+                    pl.firstIndex = count + level.ranges[r].firstIndex;
+                    pl.indexCount = level.ranges[r].indexCount;
+                    imported.parts[first + r].levels.push_back(pl);
+                }
+            }
+        }
+        first += all;
+    }
+    std::vector<float>().swap(imported.positions);
+    if (generated.empty())
+        return;
+    if (lists.empty())
+        lists.assign(indices, indices + count);
+    lists.insert(lists.end(), generated.begin(), generated.end());
+
+    // The load log's line for the levels, every 64 templates.
+    static uint32_t templates = 0;
+    if (++templates % 64 == 1)
+    {
+        const lod::Totals totals = lod::totals();
+        std::fprintf(stderr,
+                     "[rend-vk] lod: %u meshes, %u levels, %.1f ms; level indices %.2f times the full detail's\n",
+                     totals.meshes, totals.levels, totals.milliseconds,
+                     totals.inputIndices ? double(totals.levelIndices) / double(totals.inputIndices) : 0.0);
+        std::fflush(stderr);
+    }
 }
 
 } // namespace
@@ -399,6 +517,7 @@ void staticIndices(geom::StaticMeshTemplate& t, const uint16_t* indices, uint32_
                     part.indexCount = 0;  // a range past the indices is not drawn
                 imported.parts.push_back(part);
             }
+    generateLevels(t, strips ? lists.data() : indices, strips ? static_cast<uint32_t>(lists.size()) : count, lists);
     std::sort(imported.parts.begin(), imported.parts.end(),
               [](const StaticPart& a, const StaticPart& b) { return a.material < b.material; });
     if (strips)
@@ -440,11 +559,13 @@ void staticMaterials(geom::StaticMeshTemplate& t)
                        g_totals.failed);
 }
 
-uint32_t staticVariant(const geom::StaticMeshTemplate& t, unsigned int geom, unsigned int lod)
+uint32_t staticVariant(const geom::StaticMeshTemplate& t, unsigned int geom, unsigned int lod, bool chosen)
 {
     const StaticTemplate& imported = t.m_import;
     if (geom >= imported.firstVariant.size() || geom >= t.m_materials.size() || lod >= t.m_materials[geom].size())
         return ~0u;
+    if (!chosen && geom < imported.generatedVariant.size() && imported.generatedVariant[geom] != ~0u)
+        return imported.generatedVariant[geom];
     return imported.firstVariant[geom] + lod;
 }
 
@@ -459,6 +580,9 @@ void staticRelease(geom::StaticMeshTemplate& t)
     gpuscene::removeMesh(t.m_import.mesh);
     t.m_import.mesh = gpuscene::MeshId();
     std::vector<uint32_t>().swap(t.m_import.firstVariant);
+    std::vector<uint32_t>().swap(t.m_import.generatedVariant);
+    std::vector<std::vector<float>>().swap(t.m_import.levelErrors);
+    std::vector<float>().swap(t.m_import.positions);
     for (StaticPart& part : t.m_import.parts)
         material::destroy(part.instance);
     // Freed, not only cleared: the template's storage is released without running its destructor.
@@ -478,6 +602,8 @@ void refresh()
         {
             translate(*t, part);
             gpuscene::setMaterial(t->m_import.mesh, part.scenePart, part.instance);
+            for (const StaticPart::Level& level : part.levels)
+                gpuscene::setMaterial(t->m_import.mesh, level.scenePart, part.instance);
             ++parts;
         }
     static uint32_t refreshes = 0;

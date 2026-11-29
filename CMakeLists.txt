@@ -2020,6 +2020,11 @@ if(BF2_BUILD_MACOS OR BF2_LINUX_CLIENT)
             if(library STREQUAL "bf2_renddx9_static")
                 list(APPEND extra_archives "$<TARGET_FILE:bf2_dxvk_d3dx>" "$<TARGET_FILE:bf2_dxvk_effect>")
                 list(APPEND extra_targets bf2_dxvk_d3dx bf2_dxvk_effect)
+                # rend-rewrite M3.8: meshoptimizer's simplifier (Code/RendVk/RendVk.cmake).
+                if(TARGET bf2_rendvk_meshopt)
+                    list(APPEND extra_archives "$<TARGET_FILE:bf2_rendvk_meshopt>")
+                    list(APPEND extra_targets bf2_rendvk_meshopt)
+                endif()
             endif()
             add_custom_command(OUTPUT "${prelinked}"
                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/linux/prelink-plugin.py"

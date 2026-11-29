@@ -8,7 +8,7 @@
 // outs that decide whether retail draws the instance at all stay: the fade, the renderer's switches
 // for static meshes, roads and overgrowth, and the material override flag. So does the lazy
 // lightmap load and the frame stamp. Retail's per-frame work is gone: no LOD choice (the scene
-// draws lod 0 or the lod the engine set explicitly; generated levels of detail are M3.8), no object
+// draws lod 0 with its generated levels, or the lod the engine set explicitly; M3.8), no object
 // parameters, no point-light gather (M6), no per-material frustum test (M3.9) and no statistics.
 // Water and road materials (M5) and the expansion pack's draw are logged once and not drawn.
 // Design: docs/rend-rewrite/ (M2.7, M3.5, M3.6).

@@ -212,6 +212,7 @@ struct Mesh
     uint32_t partCount = 0;
     std::vector<Part> parts;  // the parts' materials as handed over
     std::vector<Variant> variants;
+    std::vector<Level> levels;
     std::vector<uint32_t> instances;  // live instances of the mesh
     std::string name;
 };
@@ -262,6 +263,8 @@ struct State
     uint32_t changedTransforms = 0;
     uint64_t uploadedBytes = 0;
     uint32_t draws = 0;
+    uint32_t levelDraws = 0;
+    uint64_t triangles = 0;
     Stats last;
 };
 
@@ -371,14 +374,92 @@ void dropInstance(uint32_t index)
         logf("empty: %u meshes, 0 instances", s.liveMeshes);
 }
 
-// Plans the frame's draws from the live list: every part of each touched instance's variant, with
-// the pipeline its material and the instance's opacity call for.
+// The largest projected error, in pixels, at which a coarser level is drawn.
+constexpr float kLevelPixels = 1.0f;
+
+// How a frame's view turns an error at a distance into pixels: pixels = error * scale / distance for
+// a perspective view, error * scale for an orthographic one.
+struct Projection
+{
+    float scale = 0.0f;
+    bool perspective = true;
+    float nearPlane = 0.0f;
+};
+
+Projection projection(const scene::View& view)
+{
+    Projection p;
+    uint32_t width = 0, height = 0;
+    gfx::Device* const device = bridge::device();
+    if (device)
+        device->swapchainExtent(width, height);
+    // Row vectors: the y scale is row 1, column 1; a perspective projection puts view z into w.
+    p.scale = std::fabs(view.projection[5]) * 0.5f * float(height);
+    p.perspective = view.projection[11] != 0.0f;
+    p.nearPlane = view.nearPlane > 0.0f ? view.nearPlane : 0.01f;
+    return p;
+}
+
+// The parts an instance draws this frame: its variant's coarsest level whose error projects below
+// kLevelPixels at the distance of the variant's bounding sphere, or the variant's own parts. Returns
+// whether a level was picked.
+bool pickParts(const Mesh& m, const Variant& v, const InstanceRecord& r, const scene::View& view, const Projection& p,
+               uint32_t& firstPart, uint32_t& partCount)
+{
+    firstPart = v.firstPart;
+    partCount = v.partCount;
+    if (!v.levelCount || p.scale <= 0.0f)
+        return false;
+    float centre[3], extent[3];
+    for (int i = 0; i < 3; ++i)
+    {
+        centre[i] = 0.5f * (v.boundsMin[i] + v.boundsMax[i]);
+        extent[i] = 0.5f * (v.boundsMax[i] - v.boundsMin[i]);
+    }
+    // The world scale is the longest of the transform's axes.
+    float scale = 0.0f;
+    float world[3];
+    for (int j = 0; j < 3; ++j)
+    {
+        world[j] = r.transform[j][0] * centre[0] + r.transform[j][1] * centre[1] + r.transform[j][2] * centre[2] +
+                   r.transform[j][3];
+        const float axis = std::sqrt(r.transform[0][j] * r.transform[0][j] + r.transform[1][j] * r.transform[1][j] +
+                                     r.transform[2][j] * r.transform[2][j]);
+        scale = std::max(scale, axis);
+    }
+    float distance = 1.0f;
+    if (p.perspective)
+    {
+        const float dx = world[0] - view.position[0];
+        const float dy = world[1] - view.position[1];
+        const float dz = world[2] - view.position[2];
+        const float radius = scale * std::sqrt(extent[0] * extent[0] + extent[1] * extent[1] + extent[2] * extent[2]);
+        distance = std::max(std::sqrt(dx * dx + dy * dy + dz * dz) - radius, p.nearPlane);
+    }
+    const float pixelsPerError = p.scale * scale / distance;
+    bool picked = false;
+    for (uint32_t l = 0; l < v.levelCount; ++l)
+    {
+        const Level& level = m.levels[v.firstLevel + l];
+        if (level.error * pixelsPerError > kLevelPixels)
+            break;
+        firstPart = level.firstPart;
+        partCount = level.partCount;
+        picked = true;
+    }
+    return picked;
+}
+
+// Plans the frame's draws from the live list: every part of each touched instance's variant, or of
+// the level of it picked for the instance's size on screen, with the pipeline its material and the
+// instance's opacity call for.
 void build()
 {
     State& s = state();
     s.items[0].clear();
     s.items[1].clear();
     const scene::View& view = scene::view();
+    const Projection proj = projection(view);
     for (uint32_t index : s.touched)
     {
         const Instance& inst = s.instances[index];
@@ -391,7 +472,9 @@ void build()
         const float dy = r.transform[1][3] - view.position[1];
         const float dz = r.transform[2][3] - view.position[2];
         const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-        for (uint32_t p = v.firstPart; p < v.firstPart + v.partCount; ++p)
+        uint32_t firstPart = 0, partCount = 0;
+        const bool level = pickParts(m, v, r, view, proj, firstPart, partCount);
+        for (uint32_t p = firstPart; p < firstPart + partCount; ++p)
         {
             const Part& part = m.parts[p];
             if (!part.indexCount)
@@ -413,6 +496,9 @@ void build()
             if (!pipeline)
                 continue;
             s.items[transparent ? 1 : 0].push_back(Item{pipeline, address, inst.mesh, index, row, distance});
+            s.triangles += part.indexCount / 3;
+            if (level)
+                ++s.levelDraws;
         }
     }
     std::sort(s.items[0].begin(), s.items[0].end(), [](const Item& a, const Item& b) {
@@ -458,10 +544,26 @@ MeshId addMesh(const MeshDesc& desc)
         logf("mesh %s not added: no geometry, parts or variants", name);
         return MeshId();
     }
+    if (desc.levelCount && !desc.levels)
+    {
+        logf("mesh %s not added: %u levels without their records", name, desc.levelCount);
+        return MeshId();
+    }
     for (uint32_t v = 0; v < desc.variantCount; ++v)
-        if (desc.variants[v].firstPart + desc.variants[v].partCount > desc.partCount)
+    {
+        const Variant& variant = desc.variants[v];
+        if (variant.firstPart + variant.partCount > desc.partCount ||
+            variant.firstLevel + variant.levelCount > desc.levelCount)
         {
-            logf("mesh %s not added: variant %u reaches past its %u parts", name, v, desc.partCount);
+            logf("mesh %s not added: variant %u reaches past its %u parts or %u levels", name, v, desc.partCount,
+                 desc.levelCount);
+            return MeshId();
+        }
+    }
+    for (uint32_t l = 0; l < desc.levelCount; ++l)
+        if (desc.levels[l].firstPart + desc.levels[l].partCount > desc.partCount)
+        {
+            logf("mesh %s not added: level %u reaches past its %u parts", name, l, desc.partCount);
             return MeshId();
         }
 
@@ -482,6 +584,10 @@ MeshId addMesh(const MeshDesc& desc)
     m.geometry = desc.geometry;
     m.parts.assign(desc.parts, desc.parts + desc.partCount);
     m.variants.assign(desc.variants, desc.variants + desc.variantCount);
+    if (desc.levelCount)
+        m.levels.assign(desc.levels, desc.levels + desc.levelCount);
+    else
+        m.levels.clear();
     m.instances.clear();
     m.name = name;
     m.partCount = desc.partCount;
@@ -529,6 +635,7 @@ void removeMesh(MeshId id)
     m->geometry = nullptr;
     std::vector<Part>().swap(m->parts);
     std::vector<Variant>().swap(m->variants);
+    std::vector<Level>().swap(m->levels);
     std::vector<uint32_t>().swap(m->instances);
     m->name.clear();
     s.freeMeshes.push_back(id.index);
@@ -689,6 +796,8 @@ void beginFrame()
     s.changedTransforms = 0;
     s.uploadedBytes = 0;
     s.draws = 0;
+    s.levelDraws = 0;
+    s.triangles = 0;
 }
 
 void draw(gfx::CommandList& cmd, Bucket bucket)
@@ -764,6 +873,8 @@ void endFrame()
     s.last.live = static_cast<uint32_t>(s.touched.size());
     s.last.changedTransforms = s.changedTransforms;
     s.last.draws = s.draws;
+    s.last.levelDraws = s.levelDraws;
+    s.last.triangles = s.triangles;
     s.last.uploadedBytes = s.uploadedBytes;
     s.items[0].clear();
     s.items[1].clear();
@@ -774,6 +885,8 @@ void endFrame()
         device->addCount("gpuscene live", s.last.live);
         device->addCount("gpuscene changed transforms", s.last.changedTransforms);
         device->addCount("gpuscene draws", s.last.draws);
+        device->addCount("gpuscene level draws", s.last.levelDraws);
+        device->addCount("gpuscene triangles", s.last.triangles);
         device->addCount("gpuscene uploaded bytes", s.last.uploadedBytes);
     }
 }

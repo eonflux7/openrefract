@@ -27,6 +27,7 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Adapter/Census.cpp"
         "${BF2_REND_VK_DIR}/Import/StaticMesh.cpp"
         "${BF2_REND_VK_DIR}/GpuScene/GpuScene.cpp"
+        "${BF2_REND_VK_DIR}/Lod/Lod.cpp"
         "${BF2_REND_VK_DIR}/Material/Material.cpp"
         "${BF2_REND_VK_DIR}/Material/Standard.cpp"
         "${BF2_REND_VK_DIR}/Material/Check.cpp"
@@ -50,6 +51,15 @@ elseif(BF2_REND_VK_STAGE STREQUAL "target")
     find_package(Vulkan 1.3 REQUIRED)
     target_compile_definitions(bf2_renddx9_static PRIVATE BF2_REND_VK=1)
     target_include_directories(bf2_renddx9_static PRIVATE ${Vulkan_INCLUDE_DIRS})
+    # meshoptimizer, vendored and pinned (External/meshoptimizer/README.md): the simplifier behind
+    # the generated levels of detail (Lod/Lod.cpp), built on its own and without warnings.
+    add_library(bf2_rendvk_meshopt STATIC EXCLUDE_FROM_ALL
+        "${BF2_REND_VK_DIR}/External/meshoptimizer/allocator.cpp"
+        "${BF2_REND_VK_DIR}/External/meshoptimizer/simplifier.cpp"
+        "${BF2_REND_VK_DIR}/External/meshoptimizer/vcacheoptimizer.cpp")
+    target_compile_options(bf2_rendvk_meshopt PRIVATE -w)
+    set_target_properties(bf2_rendvk_meshopt PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_link_libraries(bf2_renddx9_static PUBLIC bf2_rendvk_meshopt)
 
 elseif(BF2_REND_VK_STAGE STREQUAL "client")
     # The forwarding layer (Platform/Gfx/D3D9Forward) built a second time, with the D3D9-off
