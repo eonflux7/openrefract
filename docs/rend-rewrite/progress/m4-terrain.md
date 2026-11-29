@@ -33,10 +33,14 @@ Owner decisions of 2026-11-29. The full entries, dated, are in the
    position (heights, normals, macro colour, layer weights, variation strength, baked shadow and
    occlusion); it knows no patches or tiles. The retail import stitches the patches' maps into them.
    The number of layers is not fixed (the import fills vanilla's six), and macro colour and
-   variation strength are optional, so content with full PBR layers leaves them out. The surface's
-   shading stays as M3.10 made it apart from its far values (decision 11); its inputs change from
-   per-tile to world-space. A virtual texture can later sit behind the same sampling if content
-   outgrows plain textures.
+   variation strength are optional, so content with full PBR layers leaves them out. Each texture
+   carries its own origin and texel spacing. The weights are a texture array in the content's
+   format, with a table naming each layer's slice and channel; they sum to 1, which the importer
+   ensures. The textures have a budget of 64 MB at vanilla's density, a target and not a limit
+   (amended after M4.1). The surface's shading stays as M3.10 made it apart from its far values
+   (decision 11); its inputs change from per-tile to world-space. A virtual texture can later sit
+   behind the same sampling if content outgrows plain textures, or the quality settings scale them
+   down.
 4. **Height regions at mixed resolution.** The native terrain takes a list of height regions, each
    a world rectangle with its own sample spacing and a priority, its edges on node boundaries. Each
    node reads the finest region that covers it whole; one traversal and one draw cover them all.
@@ -46,7 +50,8 @@ Owner decisions of 2026-11-29. The full entries, dated, are in the
    M4.1). The retail import gives two: the primary, and the ring merged into one coarse
    region over the whole terrain. A region also states how its grid squares split into triangles,
    so the drawn ground can match the ground its source uses; the retail import gives the cluster's
-   split (M4.1).
+   split (M4.1). The quadtree's roots form a uniform grid whose size the native terrain chooses so
+   that every region's edges fall on node boundaries (amended after M4.1).
 5. **Retail lightmaps become a world-space input.** Stitched like the other maps, as generic baked
    shadow and occlusion inputs, as the meshes take them. The shadow channel is temporary and gives way
    to cascaded shadows in M6 (M3 decision 13); M6 decides only on occlusion.
@@ -58,7 +63,8 @@ Owner decisions of 2026-11-29. The full entries, dated, are in the
    documented, so M5's vegetation, decals and roads sample them; no separate query system.
 9. **Far terrain waits for M6.** The draw distance stays the engine's far plane until M6 sets it with
    the fog.
-10. **The layer fade has its own distances.** Set by content or the quality settings, not by any
+10. **The layer fade has its own distances.** Set by content or the native quality settings (the
+    engine's terrain quality maps onto them; the retail import drops no layers for it), not by any
     geometry's level of detail (retail's culler in M3.10, or the CDLOD ranges): the fade is texture
     detail, so changing the level-of-detail ranges leaves the ground's look alone.
 11. **The layers fade to far values of their own.** Each layer has a far colour and a far roughness,
@@ -102,3 +108,13 @@ Starting points, from M3 and a first read (nothing run yet; M4.1 checks it):
   checked and kept the variation term (a general overlay; its retail values are set by the import)
   and M4.3's draw on the patch geometry (only the surface's inputs change, and the stitching is
   checked against M3.13's screenshots).
+
+### 2026-11-29 — M4.1 review
+
+A review of M4.1's findings against the layering rule kept the edge rule's amendment (the finer
+region's heights win whatever the content) and the census's retail facts, which reach the native
+terrain only as region parameters. It took BC1 out of the native weights' description (a layer
+table, any format, normalised weights), made the 64 MB a target rather than a limit, made the root
+grid's size the native terrain's choice (decision 4), moved the terrain quality setting to native
+quality (decision 10), gave each world-space texture its own origin and spacing (decision 3), and
+added to M4.2 a check of the retail ring's drawn heights against the cluster's.

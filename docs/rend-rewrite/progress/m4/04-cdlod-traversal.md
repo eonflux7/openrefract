@@ -6,7 +6,9 @@ Status: see the [index](../m4-terrain.md). After M4.2.
 
 The terrain's level of detail and culling on the GPU (decisions 2, 4 and 7).
 
-- A quadtree over the terrain, with each node's height range taken from the height regions at load
+- A quadtree over the terrain, its roots a uniform grid whose size the terrain chooses so that every
+  region's edges fall on node boundaries (decision 4; the retail regions give the sector size), with
+  each node's height range taken from the height regions at load
   (a min/max pyramid), and each node reading the finest region that covers it whole (decision 4).
 - A compute pass per view walks it: frustum culling against the nodes' bounds, the level chosen by
   distance ranges with the morph regions between them, and the selected nodes written to a node list

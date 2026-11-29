@@ -12,8 +12,11 @@ The terrain surface's inputs become world-space (decisions 3 and 5).
   variation terms, fade, roughness) does not change, except that each layer fades to far values of
   its own (decision 11): a far colour and roughness, by default the layer's mean colour and its
   roughness. The retail import sets far colour 1 and the terrain's far roughness.
-- The weights hold any number of layers (a texture array, or the strongest few layers as indices and
-  weights); vanilla's six are what the import fills. Macro colour and variation strength are
+- The weights hold any number of layers: a texture array in the content's format, with a table
+  naming each layer's slice and channel, normalised so they sum to 1 (M4.1 rules out indices and
+  weights). Vanilla's six are what the import fills, in two BC1 slices of three, normalised by the
+  import. Each world-space texture carries its own origin and texel spacing, so the stitched
+  lightmaps sit exactly where the generator put them. Macro colour and variation strength are
   optional, and content without them takes no special case (decision 3).
 - The retail import (`Import/Terrain.{h,cpp}`) stitches each patch's maps into those textures,
   copying their blocks (the maps carry no duplicated border, M4.1), turning the per-patch layer masks into weights and building mips across

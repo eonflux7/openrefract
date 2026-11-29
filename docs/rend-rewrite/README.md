@@ -1138,3 +1138,14 @@ Newest last. A decision that replaces an earlier one says so.
   4.7 m and lets the ring's first cell take the step. The terrain's whole-terrain textures have a
   budget of 64 MB per level, and the layer weights are a texture array of slices of up to four
   layers (the retail import: two BC1 slices of three) (owner decision, M4.1).
+- 2026-11-29: The layer weights are a texture array in whatever format the content gives, with a
+  table naming each layer's slice and channel, so a slice holds as many layers as its format has
+  channels; the weights are normalised (they sum to 1), and the importer normalises them. The retail
+  import gives two BC1 slices of three layers, block-copied, because that is how vanilla stores them;
+  nothing native assumes BC1 or three per slice. The 64 MB is a target for vanilla's density, not a
+  limit: content beyond it goes behind the virtual texture decision 3 allows for, or the quality
+  settings scale it down. The quadtree's roots form a uniform grid whose size the native terrain
+  chooses so that every region's edges fall on node boundaries; the retail import's regions give
+  the sector size. The terrain quality setting is a native quality setting; the retail import does
+  not drop layers for it. Each world-space texture carries its own origin and texel spacing. These
+  replace the M4.1 entry's weights and budget wording (owner decision, M4.1 review).
