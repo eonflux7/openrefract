@@ -17,11 +17,14 @@ The terrain's heights and normals as native resources (decisions 1, 4, 6 and 8).
   The coarse region is one rectangle, so its texture needs heights under the primary too; the import
   fills them by downsampling the primary (M4.1), which keeps the coarse region a valid ground for its
   min/max pyramid and any sampler that reads it.
-- Before the ring is taken from the cluster, the retail ring's drawn heights (the surrounding
-  patches' heights in `terraindata.raw`) are compared with the cluster's ring, at the inner edge
-  in particular, where the edge rule leaves steps of up to 147 m in the ring's first cell (M4.1). If
-  retail draws no such step, the notes record whether the step is accepted (it is the ground physics
-  uses) or the import smooths the ring's inner cells.
+- The ring's inner edge keeps the cluster's step (up to 147 m in the ring's first cell, M4.1),
+  whatever retail draws there: the drawn ground is the ground physics uses (decision 1), aircraft
+  fly over the ring, and only a change to the client's physics ground, which would part it from
+  retail servers', could remove the step from both. A step that looks wrong is the level data's to
+  fix, not the renderer's. `tools/rendvk/terrain_census.py` reads the retail ring's drawn heights
+  (the surrounding patches' heights in `terraindata.raw`) and compares them with the cluster's ring
+  at the inner edge on every level, so the notes record where the drawn ground now differs from
+  retail's look.
 - A compute pass makes a normal texture from each height texture at load, matching the cluster's
   interpolation where the near field must agree with physics. It takes a rectangle, so it can be run
   again over a changed area later (an editor, deformation) at no cost now.
