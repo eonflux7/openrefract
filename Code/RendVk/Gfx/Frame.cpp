@@ -190,15 +190,15 @@ void Device::Impl::endPass()
         vkCmdEndRendering(f.cmd);
         if (timer)
             timer->endPass(f.cmd, frameIndex);
-        // Sampled targets go back to the shader-read layout, so any later draw can sample them.
+        // Sampled targets go back to their resting layout, so any later draw can sample them.
         for (uint32_t i = 0; i < pass.colourCount; ++i)
             if (!pass.colourIsSwapchain[i])
                 if (TextureRecord* t = textures.get(pass.colour[i]))
                     if (has(t->desc.usage, TextureUsage::sampled))
-                        transition(*t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                        transition(*t, restLayout(t->desc));
         if (TextureRecord* t = textures.get(pass.depth))
             if (has(t->desc.usage, TextureUsage::sampled))
-                transition(*t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                transition(*t, restLayout(t->desc));
     }
     pass = PassState();
 }

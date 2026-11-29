@@ -13,8 +13,10 @@
 //   3  Texture3D[]
 //   4  SamplerState[]
 //   5  ByteAddressBuffer[]
-// The four texture bindings share one index space. Index 0 of each binding is a placeholder, and a
-// freed index points back at it before it is reused, so a stale index reads defined data.
+//   6  RWTexture2D[]     one mip of a storage texture (M4.2), written without a declared format
+// The four texture bindings share one index space; the storage binding has its own. Index 0 of
+// each binding is a placeholder, and a freed index points back at it before it is reused, so a
+// stale index reads defined data.
 #include "DeviceImpl.h"
 
 #include <algorithm>
@@ -28,10 +30,12 @@ namespace {
 constexpr uint32_t kWantedTextures = 16384;  // per texture binding
 constexpr uint32_t kWantedBuffers = 8192;
 constexpr uint32_t kWantedSamplers = 256;
+constexpr uint32_t kWantedStorage = 1024;
 // Below these the GPU is refused.
 constexpr uint32_t kMinTextures = 1024;
 constexpr uint32_t kMinBuffers = 1024;
 constexpr uint32_t kMinSamplers = 64;
+constexpr uint32_t kMinStorage = 64;
 
 constexpr uint64_t kPlaceholderBufferBytes = 256;
 
@@ -92,13 +96,16 @@ bool Device::Impl::createTable()
     tableSamplers = std::min({kWantedSamplers, p12.maxDescriptorSetUpdateAfterBindSamplers,
                               p12.maxPerStageDescriptorUpdateAfterBindSamplers,
                               props.properties.limits.maxSamplerAllocationCount});
-    const uint64_t resources = uint64_t(tableTextures) * kTextureBindings + tableBuffers + tableSamplers;
+    tableStorage = std::min({kWantedStorage, p12.maxDescriptorSetUpdateAfterBindStorageImages,
+                             p12.maxPerStageDescriptorUpdateAfterBindStorageImages});
+    const uint64_t resources =
+        uint64_t(tableTextures) * kTextureBindings + tableBuffers + tableSamplers + tableStorage;
     if (tableTextures < kMinTextures || tableBuffers < kMinBuffers || tableSamplers < kMinSamplers ||
-        resources > p12.maxPerStageUpdateAfterBindResources)
+        tableStorage < kMinStorage || resources > p12.maxPerStageUpdateAfterBindResources)
     {
         logf("the GPU's update-after-bind limits are too small for the bindless table (%u textures, %u "
-             "buffers, %u samplers; %u resources per stage)",
-             tableTextures, tableBuffers, tableSamplers, p12.maxPerStageUpdateAfterBindResources);
+             "buffers, %u samplers, %u storage textures; %u resources per stage)",
+             tableTextures, tableBuffers, tableSamplers, tableStorage, p12.maxPerStageUpdateAfterBindResources);
         return false;
     }
 
@@ -119,6 +126,8 @@ bool Device::Impl::createTable()
     bindings[kBindingSamplers].descriptorCount = tableSamplers;
     bindings[kBindingBuffers].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     bindings[kBindingBuffers].descriptorCount = tableBuffers;
+    bindings[kBindingStorage].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    bindings[kBindingStorage].descriptorCount = tableStorage;
 
     VkDescriptorSetLayoutBindingFlagsCreateInfo flagInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
     flagInfo.bindingCount = kTableBindings;
@@ -135,11 +144,12 @@ bool Device::Impl::createTable()
         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, tableTextures * kTextureBindings},
         {VK_DESCRIPTOR_TYPE_SAMPLER, tableSamplers},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, tableBuffers},
+        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, tableStorage},
     };
     VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
     poolInfo.maxSets = 1;
-    poolInfo.poolSizeCount = 3;
+    poolInfo.poolSizeCount = 4;
     poolInfo.pPoolSizes = sizes;
     if (!check(vkCreateDescriptorPool(device, &poolInfo, nullptr, &tablePool), "vkCreateDescriptorPool"))
         return false;
@@ -185,8 +195,16 @@ bool Device::Impl::createTable()
     if (!check(vmaCreateImage(allocator, &volume, &gpuMemory, &placeholderVolume, &placeholderVolumeMemory, nullptr),
                "vmaCreateImage (placeholder volume)"))
         return false;
+    VkImageCreateInfo storage = image;
+    storage.flags = 0;
+    storage.arrayLayers = 1;
+    storage.usage = VK_IMAGE_USAGE_STORAGE_BIT;
+    if (!check(vmaCreateImage(allocator, &storage, &gpuMemory, &placeholderStorage, &placeholderStorageMemory, nullptr),
+               "vmaCreateImage (placeholder storage)"))
+        return false;
     nameObject(VK_OBJECT_TYPE_IMAGE, reinterpret_cast<uint64_t>(placeholderImage), "placeholder texture");
     nameObject(VK_OBJECT_TYPE_IMAGE, reinterpret_cast<uint64_t>(placeholderVolume), "placeholder volume");
+    nameObject(VK_OBJECT_TYPE_IMAGE, reinterpret_cast<uint64_t>(placeholderStorage), "placeholder storage");
 
     const struct
     {
@@ -207,6 +225,16 @@ bool Device::Impl::createTable()
         view.format = image.format;
         view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, views[i].layers};
         if (!check(vkCreateImageView(device, &view, nullptr, &placeholderViews[i]), "vkCreateImageView (placeholder)"))
+            return false;
+    }
+    {
+        VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        view.image = placeholderStorage;
+        view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        view.format = image.format;
+        view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        if (!check(vkCreateImageView(device, &view, nullptr, &placeholderStorageView),
+                   "vkCreateImageView (placeholder storage)"))
             return false;
     }
 
@@ -256,16 +284,28 @@ bool Device::Impl::createTable()
     }
     dep.pImageMemoryBarriers = toRead;
     vkCmdPipelineBarrier2(cmd, &dep);  // the fill is made visible by the batch's closing barrier
+    // The storage placeholder is never cleared: nothing samples it, and what is written to it is
+    // never read.
+    VkImageMemoryBarrier2 toGeneral = toClear[0];
+    toGeneral.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    toGeneral.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+    toGeneral.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+    toGeneral.image = placeholderStorage;
+    toGeneral.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    dep.imageMemoryBarrierCount = 1;
+    dep.pImageMemoryBarriers = &toGeneral;
+    vkCmdPipelineBarrier2(cmd, &dep);
 
     // Index 0 of every binding.
     for (uint32_t i = 0; i < kTextureBindings; ++i)
         removeTexture(0, i);
     removeBuffer(0);
+    removeStorage(0);
     if (addSampler(SamplerDesc()) != 0)
         return false;
 
-    logf("bindless table: %u textures in each of %u bindings, %u buffers, %u samplers", tableTextures,
-         kTextureBindings, tableBuffers, tableSamplers);
+    logf("bindless table: %u textures in each of %u bindings, %u buffers, %u samplers, %u storage textures",
+         tableTextures, kTextureBindings, tableBuffers, tableSamplers, tableStorage);
     return true;
 }
 
@@ -286,7 +326,12 @@ void Device::Impl::destroyTable()
         vmaDestroyImage(allocator, placeholderVolume, placeholderVolumeMemory);
     if (placeholderBuffer)
         vmaDestroyBuffer(allocator, placeholderBuffer, placeholderBufferMemory);
-    placeholderImage = placeholderVolume = VK_NULL_HANDLE;
+    if (placeholderStorageView)
+        vkDestroyImageView(device, placeholderStorageView, nullptr);
+    if (placeholderStorage)
+        vmaDestroyImage(allocator, placeholderStorage, placeholderStorageMemory);
+    placeholderImage = placeholderVolume = placeholderStorage = VK_NULL_HANDLE;
+    placeholderStorageView = VK_NULL_HANDLE;
     placeholderBuffer = VK_NULL_HANDLE;
     if (pipelineLayout)
         vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
@@ -302,15 +347,16 @@ void Device::Impl::destroyTable()
 
 namespace {
 
-void writeImage(VkDevice device, VkDescriptorSet table, uint32_t binding, uint32_t index, VkImageView view)
+void writeImage(VkDevice device, VkDescriptorSet table, uint32_t binding, uint32_t index, VkImageView view,
+                VkImageLayout layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
 {
-    VkDescriptorImageInfo info{VK_NULL_HANDLE, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkDescriptorImageInfo info{VK_NULL_HANDLE, view, layout};
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     write.dstSet = table;
     write.dstBinding = binding;
     write.dstArrayElement = index;
     write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    write.descriptorType = binding == kBindingStorage ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
     write.pImageInfo = &info;
     vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
 }
@@ -330,7 +376,7 @@ void writeBuffer(VkDevice device, VkDescriptorSet table, uint32_t index, VkBuffe
 
 } // namespace
 
-uint32_t Device::Impl::addTexture(VkImageView view, uint32_t binding)
+uint32_t Device::Impl::addTexture(VkImageView view, uint32_t binding, VkImageLayout layout)
 {
     uint32_t index;
     if (!freeTextureDescriptors.empty())
@@ -345,7 +391,26 @@ uint32_t Device::Impl::addTexture(VkImageView view, uint32_t binding)
         logf("the bindless table's %u texture entries are used up", tableTextures);
         return 0;
     }
-    writeImage(device, table, binding, index, view);
+    writeImage(device, table, binding, index, view, layout);
+    return index;
+}
+
+uint32_t Device::Impl::addStorage(VkImageView view)
+{
+    uint32_t index;
+    if (!freeStorageDescriptors.empty())
+    {
+        index = freeStorageDescriptors.back();
+        freeStorageDescriptors.pop_back();
+    }
+    else if (nextStorageDescriptor < tableStorage)
+        index = nextStorageDescriptor++;
+    else
+    {
+        logf("the bindless table's %u storage texture entries are used up", tableStorage);
+        return 0;
+    }
+    writeImage(device, table, kBindingStorage, index, view, VK_IMAGE_LAYOUT_GENERAL);
     return index;
 }
 
@@ -378,6 +443,15 @@ void Device::Impl::removeTexture(uint32_t index, uint32_t binding)
         freeTextureDescriptors.push_back(index);
 }
 
+void Device::Impl::removeStorage(uint32_t index)
+{
+    if (tearingDown)
+        return;
+    writeImage(device, table, kBindingStorage, index, placeholderStorageView, VK_IMAGE_LAYOUT_GENERAL);
+    if (index != 0)
+        freeStorageDescriptors.push_back(index);
+}
+
 void Device::Impl::removeBuffer(uint32_t index)
 {
     if (tearingDown)
@@ -404,6 +478,12 @@ uint32_t Device::descriptor(Texture texture, TextureView view) const
     if (!r)
         return 0;
     return view == TextureView::srgb ? r->srgbDescriptor : r->descriptor;
+}
+
+uint32_t Device::storageDescriptor(Texture texture, uint32_t mip) const
+{
+    const TextureRecord* r = impl_->textures.get(texture);
+    return r && mip < r->storageDescriptors.size() ? r->storageDescriptors[mip] : 0;
 }
 
 uint32_t Device::descriptor(Buffer buffer) const

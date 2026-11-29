@@ -6,6 +6,9 @@
 // frame, and that an extra empty block is released; then it draws quads whose vertices are pulled
 // from the pool, one element of each VertexElement type, and reads the decoded values back.
 //
+// M4.2: the storage check uploads mip 0 of a storage texture, has a dispatch read it through the
+// sampled view and write mip 1 through the storage binding, and reads mip 1 back.
+//
 // The pass check draws through the public frame and pipeline API into two 16x16 offscreen targets
 // and reads the result back, so a broken pass, layout, barrier, stencil, blend, clear or vertex
 // format path stops the device at start-up instead of drawing wrongly later. The swizzle check
@@ -614,6 +617,98 @@ bool Device::Impl::checkPool(Device& owner)
     owner.destroy(target);
     owner.destroy(readback);
     poolPeakBytes = poolUsedBytes;  // the statistics count the renderer's geometry, not the check's
+    return ok;
+}
+
+namespace {
+
+float halfToFloat(uint16_t h)
+{
+    const uint32_t exponent = (h >> 10) & 0x1F, mantissa = h & 0x3FF;
+    const float sign = (h & 0x8000) ? -1.0f : 1.0f;
+    if (exponent == 0)
+        return sign * std::ldexp(static_cast<float>(mantissa), -24);
+    if (exponent == 31)
+        return sign * INFINITY;
+    return sign * std::ldexp(static_cast<float>(mantissa | 0x400), static_cast<int>(exponent) - 25);
+}
+
+uint16_t floatToHalf(float f)  // exact for the small integers and halves the check uses
+{
+    if (f == 0.0f)
+        return 0;
+    int exponent;
+    const float m = std::frexp(f, &exponent);  // f = m * 2^exponent, m in [0.5, 1)
+    return static_cast<uint16_t>(((exponent + 14) << 10) | (static_cast<uint32_t>(m * 2048.0f) & 0x3FF));
+}
+
+} // namespace
+
+bool Device::Impl::checkStorage(Device& owner)
+{
+    constexpr uint32_t kTexels = 8;
+    TextureDesc td;
+    td.format = Format::rg16Float;
+    td.width = td.height = kTexels;
+    td.mipLevels = 2;
+    td.usage = TextureUsage::sampled | TextureUsage::storage | TextureUsage::copySource;
+    td.name = "storage check";
+    const Texture texture = owner.createTexture(td);
+    BufferDesc bd;
+    bd.size = (kTexels / 2) * (kTexels / 2) * 4;
+    bd.memory = Memory::readback;
+    bd.name = "storage check: readback";
+    const Buffer readback = owner.createBuffer(bd);
+    ComputePipelineDesc pd;
+    pd.name = "check: storage";
+    pd.module = "check";
+    pd.entry = "csStorage";
+    const Pipeline pipeline = owner.createComputePipeline(pd);
+    uint16_t mip0[kTexels * kTexels * 2];
+    for (uint32_t y = 0; y < kTexels; ++y)
+        for (uint32_t x = 0; x < kTexels; ++x)
+        {
+            mip0[(y * kTexels + x) * 2] = floatToHalf(static_cast<float>(x));
+            mip0[(y * kTexels + x) * 2 + 1] = floatToHalf(static_cast<float>(y));
+        }
+    bool ok = texture && readback && pipeline && owner.storageDescriptor(texture, 1) != 0 &&
+              owner.upload(texture, 0, 0, mip0);
+    CommandList* cmd = ok ? owner.beginFrame() : nullptr;
+    if (cmd)
+    {
+        CheckPush push{};
+        push.texture = owner.descriptor(texture);
+        push.sampler = owner.storageDescriptor(texture, 1);
+        cmd->dispatch(pipeline, &push, sizeof(push), 1, 1);
+        ok = cmd->copyToBuffer(texture, 1, 0, readback);
+        ok = owner.present() && ok;
+        owner.waitIdle();
+    }
+    else
+        ok = false;
+    if (ok)
+    {
+        const uint16_t* got = static_cast<const uint16_t*>(owner.mapped(readback));
+        for (uint32_t y = 0; y < kTexels / 2 && ok; ++y)
+            for (uint32_t x = 0; x < kTexels / 2 && ok; ++x)
+            {
+                const float gx = halfToFloat(got[(y * kTexels / 2 + x) * 2]);
+                const float gy = halfToFloat(got[(y * kTexels / 2 + x) * 2 + 1]);
+                if (gx != 2.0f * x + 1.0f || gy != 2.0f * y + 0.5f)
+                {
+                    logf("storage check: texel %u,%u of mip 1 reads %g,%g; expected %g,%g", x, y, gx, gy,
+                         2.0f * x + 1.0f, 2.0f * y + 0.5f);
+                    ok = false;
+                }
+            }
+    }
+    else
+        logf("storage check: resources could not be made, or recording or submitting failed");
+    if (ok)
+        logf("storage check: a dispatch read an uploaded mip through the sampled view and wrote the next "
+             "through the storage binding as expected");
+    owner.destroy(texture);
+    owner.destroy(readback);
     return ok;
 }
 

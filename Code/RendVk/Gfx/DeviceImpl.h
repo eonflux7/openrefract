@@ -42,8 +42,9 @@ enum TableBinding : uint32_t
     kBindingTex3D = 3,
     kBindingSamplers = 4,
     kBindingBuffers = 5,
+    kBindingStorage = 6,  // storage textures, one entry per mip (M4.2)
     kTextureBindings = 4,
-    kTableBindings = 6,
+    kTableBindings = 7,
 };
 
 // Every pipeline uses one layout: the table as set 0 and this many bytes of push constants,
@@ -152,14 +153,24 @@ struct TextureRecord
     // made by the first pass that draws into it.
     std::vector<VkImageView> attachmentViews;
     VkImageView srgbView = VK_NULL_HANDLE;  // TextureView::srgb; null if the texture has none
+    // A storage texture's views and table indices in the storage binding, one per mip level.
+    std::vector<VkImageView> storageViews;
+    std::vector<uint32_t> storageDescriptors;
     TextureDesc desc;
     uint32_t descriptor = 0;  // index in the table's texture bindings; 0 if not sampled
     uint32_t srgbDescriptor = 0;  // the sRGB view's index, in the same binding; 0 if none
     // The layout of every subresource as of the commands recorded so far. A sampled texture is in
-    // the shader-read layout whenever no pass or copy is using it, so every submission leaves it
-    // there; a target that is not sampled stays in the layout of its last use.
+    // its resting layout (restLayout) whenever no pass or copy is using it, so every submission
+    // leaves it there; a target that is not sampled stays in the layout of its last use.
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
 };
+
+// Where a sampled texture rests between passes and copies: the shader-read layout, or the general
+// layout for a storage texture, which dispatches write and draws sample in the same layout (M4.2).
+inline VkImageLayout restLayout(const TextureDesc& desc)
+{
+    return has(desc.usage, TextureUsage::storage) ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+}
 
 // The serial of garbage released while a frame is being recorded: that frame's, which is only
 // known when it is submitted (Frame.cpp).
@@ -174,8 +185,10 @@ struct Garbage
     VkImageView view = VK_NULL_HANDLE;
     std::vector<VkImageView> attachmentViews;
     VkImageView srgbView = VK_NULL_HANDLE;
+    std::vector<VkImageView> storageViews;
     VmaAllocation allocation = VK_NULL_HANDLE;
     // Table entries to point back at the placeholders and free with the object.
+    std::vector<uint32_t> storageDescriptors;
     uint32_t textureDescriptor = 0;
     uint32_t srgbDescriptor = 0;  // in textureBinding too
     uint32_t textureBinding = 0;
@@ -311,10 +324,13 @@ struct Device::Impl
     uint32_t tableTextures = 0;  // entries in each texture binding
     uint32_t tableBuffers = 0;
     uint32_t tableSamplers = 0;
+    uint32_t tableStorage = 0;
     uint32_t nextTextureDescriptor = 1;  // index 0 is the placeholder
     uint32_t nextBufferDescriptor = 1;
+    uint32_t nextStorageDescriptor = 1;
     std::vector<uint32_t> freeTextureDescriptors;
     std::vector<uint32_t> freeBufferDescriptors;
+    std::vector<uint32_t> freeStorageDescriptors;
     struct SamplerEntry
     {
         SamplerDesc desc;
@@ -328,6 +344,9 @@ struct Device::Impl
     VmaAllocation placeholderImageMemory = VK_NULL_HANDLE;
     VkImage placeholderVolume = VK_NULL_HANDLE;  // 1x1x1
     VmaAllocation placeholderVolumeMemory = VK_NULL_HANDLE;
+    VkImage placeholderStorage = VK_NULL_HANDLE;  // 1x1 RGBA8, in the general layout
+    VmaAllocation placeholderStorageMemory = VK_NULL_HANDLE;
+    VkImageView placeholderStorageView = VK_NULL_HANDLE;
     VkImageView placeholderViews[kTextureBindings] = {};
     VkBuffer placeholderBuffer = VK_NULL_HANDLE;
     VmaAllocation placeholderBufferMemory = VK_NULL_HANDLE;
@@ -416,14 +435,18 @@ struct Device::Impl
     void returnPoolRange(Buffer block, uint64_t offset, uint64_t bytes);  // from releaseGarbage
     void destroyPool();  // at device destruction: logs ranges still allocated, destroys the blocks
     bool checkPool(Device& owner);  // Check.cpp
+    bool checkStorage(Device& owner);  // Check.cpp
 
     // Bindless.cpp
     bool createTable();     // after createResourceState: the table, its placeholders, the pipeline layout
     void destroyTable();    // before the allocator goes
-    uint32_t addTexture(VkImageView view, uint32_t binding);  // 0 if the table is full
+    // 0 if the table is full. `layout` is the one the texture rests in (restLayout).
+    uint32_t addTexture(VkImageView view, uint32_t binding, VkImageLayout layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     uint32_t addBuffer(VkBuffer buffer);
+    uint32_t addStorage(VkImageView view);  // 0 if the table is full
     void removeTexture(uint32_t index, uint32_t binding);
     void removeBuffer(uint32_t index);
+    void removeStorage(uint32_t index);
     int addSampler(const SamplerDesc& desc);  // the table index, or -1 after logging why
     void bindTable(VkCommandBuffer cmd, VkPipelineBindPoint point) const;
 };

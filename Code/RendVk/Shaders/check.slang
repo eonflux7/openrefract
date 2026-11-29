@@ -2,7 +2,7 @@
 // quads from a vertex buffer with a D3DCOLOR attribute, drawn in solid colour through a stencil
 // mask and with alpha blending, and one that samples a render target through the bindless table.
 // M2.4: the pool check's quads, pulled from the geometry pool with one vertex element of each type.
-// Nothing here is drawn on screen.
+// M4.2: the storage check's dispatch. Nothing here is drawn on screen.
 import bindless;
 
 // Gfx/Check.cpp, CheckPush.
@@ -84,4 +84,15 @@ PulledOut vsPulled(uint id : SV_VulkanVertexID)
 float4 psPulled(PulledOut i) : SV_Target0
 {
     return i.value;
+}
+
+// The storage check (M4.2): each texel of mip 1 of the check texture is the texel of mip 0 at twice
+// its coordinates, read through the sampled view, plus (1, 0.5); written through mip 1's storage
+// index, `texture` the sampled index and `sampler` the storage index.
+[shader("compute")]
+[numthreads(4, 4, 1)]
+void csStorage(uint3 id : SV_DispatchThreadID)
+{
+    const float2 below = g_textures2D[push.texture].Load(int3(id.xy * 2, 0)).xy;
+    g_storage[push.sampler].Store(id.xy, float4(below + float2(1.0, 0.5), 0.0, 0.0));
 }

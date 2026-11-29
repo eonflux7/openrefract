@@ -43,10 +43,11 @@ public:
     // shader pack, which stays loaded for createPipeline, and checks the upload path and the pass
     // path once, each by reading results back: an upload round trip (M0.6), two offscreen passes
     // with a stencil mask, an in-pass clear, a scissored blend and a sampled render target (M1.2),
-    // textures sampled through swizzles and blitted (M1.3), and the geometry pool's allocator and
-    // vertex pulling (M2.4; Gfx/Check.cpp). Validation is on unless the build is a release build;
-    // the environment variable BF2_REND_VK_VALIDATION=0 or 1 overrides that. Returns null, after
-    // logging why, if any step fails.
+    // textures sampled through swizzles and blitted (M1.3), the geometry pool's allocator and
+    // vertex pulling (M2.4), and a storage texture written by a dispatch (M4.2; Gfx/Check.cpp).
+    // Validation is on unless the build is a release build; the environment variable
+    // BF2_REND_VK_VALIDATION=0 or 1 overrides that. Returns null, after logging why, if any step
+    // fails.
     static std::unique_ptr<Device> create(const DeviceDesc& desc);
 
     // Waits for the GPU, destroys everything, and logs how many validation messages were seen and
@@ -160,6 +161,12 @@ public:
     // plain view. 0 for a stale handle or a view the texture does not have: a texture whose format
     // has no sRGB form has no sRGB view.
     uint32_t descriptor(Texture texture, TextureView view) const;
+
+    // The table index of one mip level of a storage texture (TextureUsage::storage) in the storage
+    // binding (RWTexture2D, Shaders/bindless.slang), from creation until it is destroyed (M4.2). 0,
+    // a placeholder whose writes are lost, for a stale handle, a texture without storage usage or a
+    // mip it does not have.
+    uint32_t storageDescriptor(Texture texture, uint32_t mip = 0) const;
 
     // The table index of a sampler with this description, created on first use and kept for the
     // device's life. Returns 0, the default sampler, after logging why, if the table's samplers

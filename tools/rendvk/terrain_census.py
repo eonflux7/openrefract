@@ -12,6 +12,11 @@ For each level under <mod dir>/Levels:
   scale.x, z likewise, height = sample * scale.y. The seams between tiles are compared there.
 - terraindata.raw's header (client.zip), as Geom/Terrain.cpp load reads it: the scales, patch size
   and count, the detail and colour map sizes and the map base names.
+- terraindata.raw's surrounding patches (client.zip, M4.2), parsed through the whole file as
+  Terrain::load reads it: the ring retail draws, each vertex placed as SurroundingPatch places it.
+  Its heights are compared with the cluster's ring at every vertex and, at the ring's inner edge,
+  with the primary's and the ring tile's own edge samples: where the drawn ground differs from the
+  ground physics uses (and the native terrain draws).
 - The patches' maps (client.zip): every colour, detail, low-detail and lightmap DDS's size, format
   and mip count; for each kind, how the maps of neighbouring patches meet (whether a patch's edge
   texels repeat its neighbour's, which says whether the maps carry shared border texels); and from
@@ -192,9 +197,15 @@ def cluster_census(z, names, level_dir):
             d = np.abs(up - primary["heights"])
             cluster["primaryVsCoarse"] = {"maxDiff": float(d.max()), "p99": float(np.percentile(d, 99)),
                                           "mean": float(d.mean())}
-    for tile in cluster["tiles"]:
-        tile.pop("heights", None)
+    cluster["_bySector"] = by_sector  # for ring_census; removed by drop_heights
     return cluster
+
+
+def drop_heights(cluster):
+    if cluster:
+        cluster.pop("_bySector", None)
+        for tile in cluster["tiles"]:
+            tile.pop("heights", None)
 
 
 # ---------------------------------------------------------------- terraindata.raw
@@ -227,6 +238,170 @@ class Reader:
         s = self.d[self.o:end].decode("latin-1")
         self.o = end + 1
         return s
+
+
+def parse_terraindata(data):
+    """terraindata.raw read as Terrain::load reads it (Geom/Terrain.cpp load, loadDetailTextures,
+    TerrainBaseGrid.inc, QuadPatchLoad.inc, QuadPatch.cpp loadDetailLayers,
+    TerrainSurroundingGeometry.inc, SurroundingPatchLoad.inc), for version 0x18 or later. Returns the
+    header fields and the surrounding patches: slot and per-vertex height (secondary units)."""
+    r = Reader(data)
+    version, has_version = struct.unpack_from("<HH", data, 0)
+    r.o = 4
+    if not has_version or version < 0x18:
+        return {"version": version, "error": "version below 0x18 is not parsed"}
+    t = {"version": version}
+    t["primaryWorldScale"] = r.vec(3)
+    t["secondaryWorldScale"] = r.vec(3)
+    r.u32()
+    r.u32(); r.u32()  # max and min height
+    t["patchSize"] = r.u32()
+    r.byte()
+    t["patchCount"] = r.u32()
+    r.u32(); r.u32()  # detail and colour map sizes
+    for _ in range(4):
+        r.line()
+    r.vec(2)
+    r.u32()
+    if version >= 0x17:
+        r.u32()
+    r.u32()
+    r.vec(3); r.vec(3); r.vec(3)  # sun, GI and water colours
+    detail = r.u32()
+    for _ in range(detail):
+        r.line(); r.byte(); r.vec(2); r.u32(); r.u32(); r.byte()
+    # LOD tables (version 0x1A on): 21 records of 2 + 18 + 18 words, then 64 of 6.
+    if version >= 0x1A:
+        r.o += 4 * (21 * 38 + 64 * 6)
+    else:
+        r.o += 4 * 9
+    lod_indices = r.u32()
+    r.o += 2 * lod_indices
+    compact = r.byte() if version >= 0x19 else 0
+    t["compact"] = compact
+    n = t["patchSize"]
+    vertex_bytes = 20 if compact else 24
+    for _ in range(t["patchCount"] ** 2):
+        r.o += 4 * 4 + 12 + 4                     # grid x, z, max and min height, sphere
+        r.o += vertex_bytes * (n + 1) * (n + 1)
+        marker = r.u32()
+        while marker != 0xFFFFFFFF:
+            # QuadPatchDetailLayer::load, after the marker word
+            r.u32(); r.vec(3); r.u32()
+            index_count = r.u32()
+            r.u32(); r.o += 4
+            tables = r.u32()
+            r.o += 24 * tables + 2 * index_count
+            marker = r.u32()
+    # The ring's grids, generated as buildSurroundingGeometry does; vertex counts per kind.
+    span = int((t["patchSize"] * t["patchCount"]) * t["primaryWorldScale"][0] / t["secondaryWorldScale"][0])
+    q, h = span // 4, span // 2
+
+    def grid(parts):
+        xs, zs = [], []
+        for x0, z0, x1, z1, step in parts:
+            for z in range(z0, z1 + 1, step):
+                for x in range(x0, x1 + 1, step):
+                    xs.append(x)
+                    zs.append(z)
+        return np.array(xs, dtype=np.float64), np.array(zs, dtype=np.float64)
+
+    side = grid([(0, 0, span, q, 1), (0, q, span, h, 2), (0, h, span, span, 4)])
+    corner = grid([(0, 0, q, q, 1), (q, 0, h, q, 2), (0, q, h, h, 2), (h, 0, span, h, 4),
+                   (0, h, span, span, 4)])
+    patches = []
+    slot = r.u32()
+    while slot != 0xFFFFFFFF:
+        if slot > 7:
+            return dict(t, error="surrounding slot %d: the parse went wrong" % slot)
+        r.u32(); r.u32(); r.vec(3); r.u32()
+        is_corner = slot in (0, 2, 4, 6)
+        xs, zs = corner if is_corner else side
+        count = len(xs)
+        heights = np.frombuffer(data, dtype="<f4", count=count, offset=r.o).astype(np.float64)
+        r.o += 4 * count + 12 * count              # heights, then normals
+        patches.append({"slot": slot, "x": xs, "z": zs, "heights": heights})
+        slot = r.u32()
+    t["ring"] = patches
+    t["span"] = span
+    return t
+
+
+def ring_placement(slot, span_world, scale):
+    """SurroundingPatch::setupPlacement: world x and z from the grid's (x, z), as row vectors."""
+    h, half = span_world, span_world // 2
+    left, right = -h - half, h - half
+    s = scale
+    # (a, b, c, d, ox, oz): world x = x * a + z * c + ox, world z = x * b + z * d + oz
+    table = {
+        0: (0, s, -s, 0, left + h, right),
+        1: (s, 0, 0, s, -half, right),
+        2: (s, 0, 0, s, right, right),
+        3: (0, -s, s, 0, right, -half + h),
+        4: (0, -s, s, 0, right, left + h),
+        5: (-s, 0, 0, -s, -half + h, left + h),
+        6: (-s, 0, 0, -s, left + h, left + h),
+        7: (0, s, -s, 0, left + h, -half),
+    }
+    return table[slot]
+
+
+def ring_census(cluster, t):
+    """The retail ring's drawn heights against the cluster's ring and, at its inner edge, the primary."""
+    by_sector = cluster.get("_bySector") or {}
+    primary = by_sector.get((0, 0))
+    if not t or "ring" not in t or primary is None or primary.get("heights") is None:
+        return None
+    T = cluster["heightmapSize"]
+    sec = t["secondaryWorldScale"]
+    span_world = int(t["primaryWorldScale"][0]) * (t["patchSize"] * t["patchCount"])
+
+    def tile_sample(tile, x, z):
+        xs, zs = world_coords(cluster, tile)
+        c = np.round((x - xs[0]) / tile["scale"][0]).astype(int)
+        r = np.round((z - zs[0]) / tile["scale"][2]).astype(int)
+        ok = (c >= 0) & (c < tile["size"][0]) & (r >= 0) & (r < tile["size"][1])
+        out = np.full(x.shape, np.nan)
+        out[ok] = tile["heights"][r[ok], c[ok]]
+        return out
+
+    all_d, edge_vs_primary, edge_vs_ring, outer_heights = [], [], [], []
+    for p in t["ring"]:
+        a, b, c, d, ox, oz = ring_placement(p["slot"], span_world, int(sec[0]))
+        wx = p["x"] * a + p["z"] * c + ox
+        wz = p["x"] * b + p["z"] * d + oz
+        drawn = p["heights"] * sec[1]
+        # The cluster's ring at each vertex: any ring tile holding a sample there (on a seam the
+        # largest difference of the tiles that do).
+        ring_best = np.full(wx.shape, np.nan)
+        for (sx, sz), tile in by_sector.items():
+            if (sx, sz) == (0, 0) or tile.get("heights") is None:
+                continue
+            v = np.abs(tile_sample(tile, wx, wz) - drawn)
+            ring_best = np.where(np.isnan(ring_best), v, np.where(np.isnan(v), ring_best, np.maximum(ring_best, v)))
+        # The ring's outermost row (the cluster's edge) apart: retail draws it at height 0.
+        outer = (np.abs(np.abs(wx) - 1.5 * T) < 1e-3) | (np.abs(np.abs(wz) - 1.5 * T) < 1e-3)
+        outer_heights.append(drawn[outer])
+        keep = ~outer & ~np.isnan(ring_best)
+        all_d.append(ring_best[keep])
+        inner = ((np.abs(np.abs(wx) - T / 2) < 1e-3) & (np.abs(wz) <= T / 2 + 1e-3)) | \
+                ((np.abs(np.abs(wz) - T / 2) < 1e-3) & (np.abs(wx) <= T / 2 + 1e-3))
+        if inner.any():
+            ps = tile_sample(primary, wx[inner], wz[inner])
+            edge_vs_primary.append(np.abs(ps - drawn[inner])[~np.isnan(ps)])
+            edge_vs_ring.append(ring_best[inner][~np.isnan(ring_best[inner])])
+
+    def stats(parts):
+        v = np.concatenate(parts) if parts else np.array([])
+        if not len(v):
+            return None
+        return {"n": int(len(v)), "max": float(v.max()), "p99": float(np.percentile(v, 99)),
+                "mean": float(v.mean()), "over1m": float((v > 1.0).mean())}
+
+    outer_all = np.concatenate(outer_heights) if outer_heights else np.array([])
+    return {"patches": len(t["ring"]), "all": stats(all_d), "innerVsPrimary": stats(edge_vs_primary),
+            "innerVsRing": stats(edge_vs_ring),
+            "outerEdge": {"n": int(len(outer_all)), "maxHeight": float(np.abs(outer_all).max()) if len(outer_all) else 0.0}}
 
 
 def terrain_header(z, names):
@@ -447,6 +622,12 @@ def main():
         with zipfile.ZipFile(client) as z:
             names = zip_names(z)
             entry["terrain"] = terrain_header(z, names)
+            raw = read_member(z, names, "terraindata.raw")
+            if raw is not None and entry["cluster"]:
+                parsed = parse_terraindata(raw)
+                entry["ringDrawn"] = ring_census(entry["cluster"], parsed) if "error" not in parsed \
+                    else {"error": parsed["error"]}
+            drop_heights(entry["cluster"])
             entry["maps"] = maps_census(z, names, not args.no_images, args.budget_mb)
         entry["stitched"] = stitched(entry)
         report[level] = entry
@@ -488,6 +669,23 @@ def print_level(level, e):
             p = c["primaryVsCoarse"]
             print("    primary vs its %g-sample downsample: max %.2f m, p99 %.2f m, mean %.3f m" % (
                 c["ringStepInPrimarySamples"], p["maxDiff"], p["p99"], p["mean"]))
+    rd = e.get("ringDrawn")
+    if rd:
+        if "error" in rd:
+            print("    retail ring: %s" % rd["error"])
+        else:
+            o = rd.get("outerEdge")
+            if o:
+                print("    retail ring (%d patches), outer edge: %d vertices, largest height drawn %.2f m" % (
+                    rd["patches"], o["n"], o["maxHeight"]))
+            for key, label in (("all", "every vertex but the outer edge vs the cluster's ring"),
+                               ("innerVsPrimary", "inner edge vs the primary"),
+                               ("innerVsRing", "inner edge vs the ring tile")):
+                s = rd.get(key)
+                if s:
+                    print("    retail ring (%d patches), %s: %d vertices, max %.2f m, p99 %.2f m, mean %.3f m, "
+                          "%.1f %% over 1 m" % (rd["patches"], label, s["n"], s["max"], s["p99"], s["mean"],
+                                                100 * s["over1m"]))
     if t:
         print("  terraindata v%d: patch %d x %d, scales %s / %s, detailmap %d, colormap %d" % (
             t["version"], t["patchSize"], t["patchCount"],

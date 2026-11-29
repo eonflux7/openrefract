@@ -12,7 +12,7 @@ task can move as long as those come first.
 | ID   | Task                                             | Status | After      |
 | ---- | ------------------------------------------------ | ------ | ---------- |
 | M4.1 | [Terrain census](m4/01-terrain-census.md)        | done   |            |
-| M4.2 | [Height import](m4/02-height-import.md)          | todo   | M4.1       |
+| M4.2 | [Height import](m4/02-height-import.md)          | done   | M4.1       |
 | M4.3 | [World-space layers](m4/03-world-layers.md)      | todo   | M4.1       |
 | M4.4 | [CDLOD traversal](m4/04-cdlod-traversal.md)      | todo   | M4.2       |
 | M4.5 | [CDLOD draw](m4/05-cdlod-draw.md)                | todo   | M4.3, M4.4 |

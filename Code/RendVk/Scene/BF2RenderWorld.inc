@@ -107,6 +107,10 @@
             // The surrounding terrain out to the horizon (M2.9).
             if (sw(1701) && terrain)
                 static_cast<geom::Terrain*>(terrain)->renderWorldPassEnd();     // +0xBC
+            // The heightfield's debug view over the terrain (BF2_REND_VK_HEIGHTFIELD_DEBUG, M4.2).
+            if (sceneCommands)
+                ::rendvk::heightfield::drawDebug(*sceneCommands, ::rendvk::scene::frame(),
+                                                 ::rendvk::scene::view().position);
 
             // The roads (M3). The compiled-road queue the ObjectDrawer filled is emptied whether or
             // not the pass is on: nothing else drains it, and it holds raw pointers into the level.

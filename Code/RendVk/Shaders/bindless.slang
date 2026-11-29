@@ -2,7 +2,10 @@
 // read vertices through it. Mirrors Gfx/Bindless.cpp: one descriptor set (set 0) that every
 // pipeline binds. The four texture arrays share one index space; a texture's index is valid only in
 // the array of its view type. Index 0 of every array is a placeholder (an opaque black texel, a
-// zeroed buffer); the table's sampler 0 is linear filtering with wrapping. Indices come from push
+// zeroed buffer, a storage texel whose writes are lost); the table's sampler 0 is linear filtering
+// with wrapping. Storage textures (M4.2) have an index space of their own, one index per mip level
+// (Device::storageDescriptor), and are written without a declared format: Store a float4 whose
+// components the texture's format keeps. They are written only through uniform indices. Indices come from push
 // constants or from data in buffers; wrap an index that can differ between invocations of one draw
 // in NonUniformResourceIndex.
 module bindless;
@@ -13,6 +16,7 @@ module bindless;
 [[vk::binding(3, 0)]] public Texture3D g_textures3D[];
 [[vk::binding(4, 0)]] public SamplerState g_samplers[];
 [[vk::binding(5, 0)]] public ByteAddressBuffer g_buffers[];
+[[vk::binding(6, 0)]] public WTexture2D<float4> g_storage[];
 
 // Vertex pulling (M2.4). Geometry lives in the device's pool (Gfx/Device.h, allocate): a vertex
 // shader gets a range's buffer index and offset from its push constants or a material record and

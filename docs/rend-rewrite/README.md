@@ -67,6 +67,18 @@ them, the D3D9 stand-in and the texture bridge from the build (PLAN.md).
   constants; `dispatch`, `fill` and `copy` run outside a pass behind conservative memory barriers on
   both sides, so what one writes is visible to every later command; `drawIndexedIndirect` draws a
   count the GPU wrote. The device needs `drawIndirectCount` and `drawIndirectFirstInstance`.
+- Storage textures (M4.2): a sampled 2D texture of one layer made with `TextureUsage::storage` gets
+  one entry per mip in the table's storage binding (`RWTexture2D`, declared `WTexture2D` in
+  `bindless.slang`, binding 6, an index space of its own; `Device::storageDescriptor`), written
+  without a declared format (`shaderStorageImageWriteWithoutFormat`), through uniform indices only.
+  It rests in the general layout, which sampling and storage writes both accept, so a dispatch can
+  write one mip while draws sample the others; the dispatch's barriers order them. The device's
+  start-up check writes one through a dispatch and reads it back. `r16Unorm` joined the formats.
+- A compute module that writes buffers through the table declares binding 5 writable itself (a
+  `RWByteAddressBuffer` array over the same descriptors, as `cull.slang` does). One that also imports
+  `bindless` is listed in `BF2_REND_VK_WRITABLE_BUFFERS` (`RendVk.cmake`), which turns Slang's
+  binding-overlap warning off for it alone; Vulkan allows the aliasing, which is of one descriptor
+  type.
 - Debug builds run with the validation layers on; the frame should stay validation-clean.
 
 ## Shaders
@@ -635,6 +647,63 @@ they are read after the culler's first update and followed when its LOD distance
 The instances are made when the terrain loads, rebuilt when a texture gets an image, and destroyed
 with the terrain.
 
+### Heightfield
+
+Since M4.2 the native terrain's ground is a list of height regions (`Heightfield/Heightfield.h`,
+decision 4 of M4). A region is a grid of 16-bit samples over a world rectangle: its origin (the world
+x and z of sample (0, 0)), its sample spacing along x and z, its size, its height scale and offset
+(metres = stored / 65535 × scale + offset), a priority and the diagonal its grid squares split along.
+Any number of regions works, one included; where they overlap, the one of higher priority is the
+finer ground, and a point's ground is that of the covering region of highest priority. For each
+region the heightfield holds two bindless textures, made with the level and destroyed with it:
+
+- heights, `r16Unorm`, texel (c, r) sample (c, r), rows along z;
+- normals, `rg16Float`, the same size: the unit normal's x and z, its y positive. A compute pass
+  (`csNormals`, `Shaders/heightfieldpasses.slang`) makes them from the heights before the first
+  scene pass after the load: each sample's normal is the sum of the face normals of the grid
+  triangles that meet at it, as the region's split divides the squares (an edge sample takes the
+  triangles inside the grid only). It takes a rectangle of samples, so changed heights can be
+  recomputed in part (`recomputeNormals`).
+
+Shaders find them through the region table (`Heightfield/Blocks.h`, a storage buffer whose index is
+`heightfield::table()`): a header row with the count, then per region its placement (origin and
+reciprocal spacing), its scale (spacing, height scale and offset), its two texture indices and size,
+and its priority and split. `Shaders/heightfield.slang` reads it for any pass that needs the ground:
+`regionCovers`, `regionSampleHeight`, `regionHeight` (the plane of the grid triangle under a point,
+as the split divides the square: the ground the region describes, not a bilinear blend) and
+`regionNormal` (the normals filtered, for shading). This is the mapping M5's vegetation, decals and
+roads sample (decision 8). `heightfield::query` evaluates the ground at world points on the GPU
+through the same module (`csQuery`: the covering region of highest priority), for checks.
+
+**The retail import** (`Import/TerrainHeights.{h,cpp}`) copies the engine's heightmap cluster when
+the terrain has loaded (from `terrainLoaded`, `Import/Terrain.cpp`; released from `terrainRelease`),
+so the drawn ground is the ground physics uses (decision 1). It gives two regions, both split along
+the diagonal from (x + 1, z) to (x, z + 1) as every tile is (M4.1):
+
+- the primary, sector (0, 0), at its full resolution, priority 1 (an 8-bit tile would be widened by
+  256);
+- the ring merged into one coarse region over the whole cluster at the ring's spacing, priority 0.
+  Every ring tile must have the same size and scale and span its sector, or the ring is left out
+  (logged). Where neighbouring tiles disagree on their shared edge, the merged grid takes the tile
+  physics reads at that point (a point on a boundary belongs to the sector after it), except on the
+  primary's edges, which take the primary's heights (the finer side's, decision 4). Under the
+  primary it holds the primary's samples at the ring's spacing (every 4th on the 2048 m levels).
+  Its unit is the ring's step / 256, so a ring sample is stored exactly and the primary's samples
+  under it to within 3.2 mm.
+
+The ring's inner edge keeps the cluster's step where physics has one (up to 147 m on Midnight Sun);
+retail's drawn ring, which `tools/rendvk/terrain_census.py` reads from `terraindata.raw`, matches the
+cluster's ring away from that edge and at the edge follows neither side exactly (M4.2's notes). Each
+load logs a `terrain heights:` line with the cluster and a `heightfield: region` line per region.
+
+`BF2_REND_VK_HEIGHTFIELD_CHECK=1` queries the regions on the GPU once after each load, at every
+primary sample, every ring sample outside the primary and 200,000 random points, and logs the largest
+difference from the cluster's `getHeightInWorldCoords` in three classes: the primary, the ring, and
+the seams (within a ring cell of a boundary between tiles, where the tiles disagree).
+`BF2_REND_VK_HEIGHTFIELD_DEBUG=1` draws each region's grid as lines over 129 samples around the
+camera, at the samples' heights lifted 0.15 m and coloured by their normals (the ring's darker),
+where no region of higher priority covers them; it draws after the terrain's surrounding ring.
+
 ### Sky
 
 Since M2.10 the sky dome draws into the scene where retail draws it, after the world queues and the
@@ -857,14 +926,19 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   (parts, material translation, the surface-class table, refresh) and the retail static layers'
   block (`StaticLayersBlock.h`, shared with Slang); its shaders are `Shaders/staticlayers.slang`
   and `staticlayersscene.slang`. Since M3.10 also `Terrain.{h,cpp}`, the terrain surface's import,
-  since M3.11 `BundledMesh.{h,cpp}`, and since M3.12 `SkinnedMesh.{h,cpp}` and
-  `ObjectNormals.{h,cpp}` (the object-space normal maps' conversion).
+  since M3.11 `BundledMesh.{h,cpp}`, since M3.12 `SkinnedMesh.{h,cpp}` and
+  `ObjectNormals.{h,cpp}` (the object-space normal maps' conversion), and since M4.2
+  `TerrainHeights.{h,cpp}` (the heightmap cluster into the heightfield).
 - `Code/RendVk/Terrain/` is the terrain (M2.9, Terrain above): the Vulkan load halves
   (`TerrainBaseGrid.inc`, `TerrainSurroundingGeometry.inc`, included by `Geom/Terrain.cpp`;
   `QuadPatchLoad.inc` by `Geom/QuadPatch.cpp`; `SurroundingPatchLoad.inc` by
   `Geom/SurroundingPatch.cpp`), the world pass (`TerrainWorldPass.inc`, by `Geom/TerrainDraw.cpp`),
   the draw lists (`TerrainWalk.cpp`) and the geometry records, pipelines and draws (`Terrain.{h,cpp}`),
   drawn with `Shaders/terrain.slang`.
+- `Code/RendVk/Heightfield/` is the heightfield (M4.2, Heightfield above): the regions, their
+  textures and table, the normals pass, the query and the debug view (`Heightfield.{h,cpp}`) and the
+  table shared with Slang (`Blocks.h`); its shaders are `Shaders/heightfield.slang` (no entry points)
+  and `heightfieldpasses.slang`. The cluster's import is `Import/TerrainHeights.{h,cpp}`.
 - `Code/RendVk/Sky/` is the sky dome (M2.10, Sky above): the Vulkan
   `SkyDome::onRenderPathNotification` (`SkyDomeDraw.inc`, included by `Geom/SkyDome.cpp`) and the
   record, pipelines and draw (`Sky.{h,cpp}`), drawn with `Shaders/sky.slang`.
@@ -952,7 +1026,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   (the technique name handed to the import in `readMaterials`, the buffers' include in place of the
   D3D9 `finalizeMaterials`, kept in its `#else`, and `skinnedRelease` at the start of
   `destroyMembers`), `Geom/SkinnedMesh.h` (`m_scene`) and `Geom/SkinnedMesh.cpp` (`~SkinnedMesh`
-  removes the scene instance; the draw's include, the D3D9 draw kept in its `#else`).
+  removes the scene instance; the draw's include, the D3D9 draw kept in its `#else`). Since M4.2:
+  `RendDX9/BF2Render.cpp` (the heightfield's header, for its debug view in the world half).
 
 ## How this is tracked
 

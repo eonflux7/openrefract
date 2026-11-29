@@ -145,6 +145,7 @@ struct Features
     {
         core.features.samplerAnisotropy = VK_TRUE;
         core.features.drawIndirectFirstInstance = VK_TRUE;  // the GPU scene's draw index (M3.9)
+        core.features.shaderStorageImageWriteWithoutFormat = VK_TRUE;  // one storage binding (M4.2)
         v11.shaderDrawParameters = VK_TRUE;  // Slang reads SV_VertexID as VertexIndex - BaseVertex
         v12.timelineSemaphore = VK_TRUE;
         v12.descriptorIndexing = VK_TRUE;
@@ -153,6 +154,7 @@ struct Features
         v12.descriptorBindingVariableDescriptorCount = VK_TRUE;
         v12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
         v12.descriptorBindingStorageBufferUpdateAfterBind = VK_TRUE;
+        v12.descriptorBindingStorageImageUpdateAfterBind = VK_TRUE;
         v12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
         v12.bufferDeviceAddress = VK_TRUE;
         v12.drawIndirectCount = VK_TRUE;
@@ -166,6 +168,7 @@ struct Features
     {
         if (!core.features.samplerAnisotropy) return "samplerAnisotropy";
         if (!core.features.drawIndirectFirstInstance) return "drawIndirectFirstInstance";
+        if (!core.features.shaderStorageImageWriteWithoutFormat) return "shaderStorageImageWriteWithoutFormat";
         if (!v11.shaderDrawParameters) return "shaderDrawParameters";
         if (!v12.timelineSemaphore) return "timelineSemaphore";
         if (!v12.descriptorIndexing) return "descriptorIndexing";
@@ -174,6 +177,7 @@ struct Features
         if (!v12.descriptorBindingVariableDescriptorCount) return "descriptorBindingVariableDescriptorCount";
         if (!v12.descriptorBindingSampledImageUpdateAfterBind) return "descriptorBindingSampledImageUpdateAfterBind";
         if (!v12.descriptorBindingStorageBufferUpdateAfterBind) return "descriptorBindingStorageBufferUpdateAfterBind";
+        if (!v12.descriptorBindingStorageImageUpdateAfterBind) return "descriptorBindingStorageImageUpdateAfterBind";
         if (!v12.shaderSampledImageArrayNonUniformIndexing) return "shaderSampledImageArrayNonUniformIndexing";
         if (!v12.bufferDeviceAddress) return "bufferDeviceAddress";
         if (!v12.drawIndirectCount) return "drawIndirectCount";
@@ -789,7 +793,8 @@ std::unique_ptr<Device> Device::create(const DeviceDesc& desc)
     impl->rebuild = false;
     std::unique_ptr<Device> device(new Device(std::move(impl)));
     if (!device->impl_->createCheckResources(*device) || !device->impl_->checkPasses(*device) ||
-        !device->impl_->checkSwizzles(*device) || !device->impl_->checkPool(*device))
+        !device->impl_->checkSwizzles(*device) || !device->impl_->checkPool(*device) ||
+        !device->impl_->checkStorage(*device))
         return nullptr;  // the destructor logs and cleans up
     // After the checks, so their frames are not timed.
     Impl& d = *device->impl_;

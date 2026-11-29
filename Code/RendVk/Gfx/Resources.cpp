@@ -25,6 +25,7 @@ constexpr FormatEntry kFormats[] = {
     {VK_FORMAT_UNDEFINED, {0, 0, 0, false, false}},
     {VK_FORMAT_R8_UNORM, {1, 1, 1, false, false}},
     {VK_FORMAT_R8G8_UNORM, {2, 1, 1, false, false}},
+    {VK_FORMAT_R16_UNORM, {2, 1, 1, false, false}},
     {VK_FORMAT_R8G8B8A8_UNORM, {4, 1, 1, false, false}},
     {VK_FORMAT_R8G8B8A8_SRGB, {4, 1, 1, false, false}},
     {VK_FORMAT_B8G8R8A8_UNORM, {4, 1, 1, false, false}},
@@ -323,6 +324,11 @@ void Device::Impl::releaseGarbage(const Garbage& g)
         removeTexture(g.srgbDescriptor, g.textureBinding);
     if (g.bufferDescriptor)
         removeBuffer(g.bufferDescriptor);
+    for (uint32_t index : g.storageDescriptors)
+        if (index)
+            removeStorage(index);
+    for (VkImageView v : g.storageViews)
+        vkDestroyImageView(device, v, nullptr);
     if (g.view)
         vkDestroyImageView(device, g.view, nullptr);
     for (VkImageView v : g.attachmentViews)
@@ -615,6 +621,9 @@ Texture Device::createTexture(const TextureDesc& desc)
         return refuse("more mip levels than the full chain");
     if (desc.usage == TextureUsage::none)
         return refuse("no usage");
+    if (has(desc.usage, TextureUsage::storage) &&
+        (desc.type != TextureType::tex2D || desc.layers != 1 || !has(desc.usage, TextureUsage::sampled)))
+        return refuse("a storage texture that is not a sampled 2D texture of one layer");
     if (!isIdentity(desc.swizzle) && (fi->depth || !has(desc.usage, TextureUsage::sampled)))
         return refuse("a swizzle on a texture that is not a sampled colour texture");
     if (fi->depth ? has(desc.usage, TextureUsage::colorTarget) || has(desc.usage, TextureUsage::storage)
@@ -701,25 +710,48 @@ Texture Device::createTexture(const TextureDesc& desc)
             }
         }
 
-        // A sampled texture rests in the shader-read layout from the start, so uploads and draws
-        // never meet an undefined layout. Passes and copies return it there (Frame.cpp).
+        // A storage texture gets a view of each mip for the storage binding.
+        for (uint32_t mip = 0; has(desc.usage, TextureUsage::storage) && mip < desc.mipLevels; ++mip)
+        {
+            VkImageViewCreateInfo mipView = view;
+            mipView.components = {};
+            mipView.subresourceRange.baseMipLevel = mip;
+            mipView.subresourceRange.levelCount = 1;
+            VkImageView v = VK_NULL_HANDLE;
+            if (!check(vkCreateImageView(d.device, &mipView, nullptr, &v), "vkCreateImageView (storage)"))
+            {
+                for (VkImageView made : r.storageViews)
+                    vkDestroyImageView(d.device, made, nullptr);
+                vkDestroyImageView(d.device, r.view, nullptr);
+                vmaDestroyImage(d.allocator, r.image, r.allocation);
+                return refuse("no storage view");
+            }
+            r.storageViews.push_back(v);
+        }
+
+        // A sampled texture rests in its resting layout (restLayout) from the start, so uploads and
+        // draws never meet an undefined layout. Passes and copies return it there (Frame.cpp).
         VkCommandBuffer cmd = d.uploadCmd();
         if (!cmd)
         {
             vkDestroyImageView(d.device, r.view, nullptr);
+            for (VkImageView made : r.storageViews)
+                vkDestroyImageView(d.device, made, nullptr);
             if (r.srgbView)
                 vkDestroyImageView(d.device, r.srgbView, nullptr);
             vmaDestroyImage(d.allocator, r.image, r.allocation);
             return refuse("no upload command buffer");
         }
-        VkImageMemoryBarrier2 toRead = imageBarrier(r.image, all, VK_IMAGE_LAYOUT_UNDEFINED,
-                                                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        const VkImageLayout rest = restLayout(desc);
+        VkImageMemoryBarrier2 toRead = imageBarrier(r.image, all, VK_IMAGE_LAYOUT_UNDEFINED, rest);
         toRead.srcStageMask = VK_PIPELINE_STAGE_2_NONE;
         toRead.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
         toRead.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
         cmdBarrier(cmd, nullptr, &toRead);
-        r.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        r.descriptor = d.addTexture(r.view, textureBinding(desc));
+        r.layout = rest;
+        r.descriptor = d.addTexture(r.view, textureBinding(desc), rest);
+        for (VkImageView v : r.storageViews)
+            r.storageDescriptors.push_back(d.addStorage(v));
         if (r.srgbView)
             r.srgbDescriptor = d.addTexture(r.srgbView, textureBinding(desc));
         else if (srgb == desc.format)
@@ -745,6 +777,8 @@ void Device::destroy(Texture texture)
     g.view = r->view;
     g.attachmentViews = std::move(r->attachmentViews);
     g.srgbView = r->srgbView;
+    g.storageViews = std::move(r->storageViews);
+    g.storageDescriptors = std::move(r->storageDescriptors);
     g.allocation = r->allocation;
     g.textureDescriptor = r->descriptor;
     g.srgbDescriptor = r->srgbDescriptor;
@@ -836,6 +870,7 @@ bool Device::upload(Texture texture, uint32_t mip, uint32_t layer, const void* d
         return false;
     }
     const VkImage image = r->image;
+    const VkImageLayout rest = restLayout(r->desc);
     const uint64_t rows = static_cast<uint64_t>(blocksHigh) * depth;
     const uint64_t size = tightRow * rows;
 
@@ -856,8 +891,7 @@ bool Device::upload(Texture texture, uint32_t mip, uint32_t layer, const void* d
             std::memcpy(ptr + row * tightRow, src + row * pitch, tightRow);
 
     const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, mip, 1, layer, 1};
-    VkImageMemoryBarrier2 toCopy = imageBarrier(image, range, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkImageMemoryBarrier2 toCopy = imageBarrier(image, range, rest, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     toCopy.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     toCopy.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
     toCopy.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
@@ -869,8 +903,7 @@ bool Device::upload(Texture texture, uint32_t mip, uint32_t layer, const void* d
     region.imageExtent = {w, h, depth};
     vkCmdCopyBufferToImage(cmd, staging, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 
-    VkImageMemoryBarrier2 toRead = imageBarrier(image, range, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    VkImageMemoryBarrier2 toRead = imageBarrier(image, range, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, rest);
     toRead.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
     toRead.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
     toRead.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;

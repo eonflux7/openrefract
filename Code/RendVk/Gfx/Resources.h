@@ -38,6 +38,7 @@ enum class Format : uint8_t
     undefined,
     r8Unorm,
     rg8Unorm,
+    r16Unorm,  // heights (M4.2)
     rgba8Unorm,
     rgba8Srgb,
     bgra8Unorm,
@@ -108,6 +109,9 @@ enum class TextureUsage : uint32_t
     sampled = 1u << 0,
     colorTarget = 1u << 1,
     depthTarget = 1u << 2,
+    // Written by compute shaders (M4.2): a 2D texture of one layer, its mips each in the table's
+    // storage binding (Device::storageDescriptor). It rests in a layout that both sampling and
+    // storage writes accept, so a dispatch can write one mip while draws sample the others.
     storage = 1u << 3,
     copySource = 1u << 4,
 };

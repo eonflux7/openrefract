@@ -32,6 +32,8 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Import/SkinnedMesh.cpp"
         "${BF2_REND_VK_DIR}/Import/ObjectNormals.cpp"
         "${BF2_REND_VK_DIR}/Import/Terrain.cpp"
+        "${BF2_REND_VK_DIR}/Import/TerrainHeights.cpp"
+        "${BF2_REND_VK_DIR}/Heightfield/Heightfield.cpp"
         "${BF2_REND_VK_DIR}/GpuScene/GpuScene.cpp"
         "${BF2_REND_VK_DIR}/Lod/Lod.cpp"
         "${BF2_REND_VK_DIR}/Material/Material.cpp"
@@ -141,7 +143,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     # bindless.slang) are found through -I and tracked by the depfile, and so are the headers shared
     # with C++ that material.slang and lighting.slang include (Material/Blocks.h, Light/Blocks.h), through -I on Code/RendVk.
     set(BF2_REND_VK_SHADERS check ui scene standardscene staticlayersscene terrain sky materialcheck
-        terrainsurfacecheck environment cull lightcheck spheres)
+        terrainsurfacecheck environment cull lightcheck spheres heightfieldpasses)
     set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/rendvk_shaders")
     get_target_property(client_dir bf2_client RUNTIME_OUTPUT_DIRECTORY)
     set(shader_pack "${client_dir}/rendvk/shaders.pak")
@@ -151,12 +153,22 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     # every possible lowering of an intrinsic such as Texture2D.Sample (sparse residency, min-lod,
     # derivative control), not those it emits. spirv-val and the validation layer's shader checks
     # see the capabilities a module really declares.
+    #
+    # The modules in BF2_REND_VK_WRITABLE_BUFFERS import the bindless table and also declare its
+    # buffer binding writable (a RWByteAddressBuffer array at binding 5, the same descriptors), to
+    # write results through it from compute. Vulkan allows the aliasing, which is of one descriptor
+    # type; for them alone warning 39001 ("explicit binding overlap") is off.
+    set(BF2_REND_VK_WRITABLE_BUFFERS heightfieldpasses)
     foreach(name IN LISTS BF2_REND_VK_SHADERS)
         set(src "${BF2_REND_VK_DIR}/Shaders/${name}.slang")
         set(spv "${shader_dir}/${name}.spv")
+        set(disabled 41012)
+        if(name IN_LIST BF2_REND_VK_WRITABLE_BUFFERS)
+            set(disabled 41012,39001)
+        endif()
         add_custom_command(OUTPUT "${spv}"
             COMMAND "${BF2_SLANGC}" "${src}" -target spirv -profile spirv_1_6 -fvk-use-entrypoint-name
-                    -warnings-as-errors all -warnings-disable 41012 -I "${BF2_REND_VK_DIR}/Shaders" -I "${BF2_REND_VK_DIR}" -depfile "${spv}.d" -o "${spv}"
+                    -warnings-as-errors all -warnings-disable ${disabled} -I "${BF2_REND_VK_DIR}/Shaders" -I "${BF2_REND_VK_DIR}" -depfile "${spv}.d" -o "${spv}"
             DEPENDS "${src}" "${BF2_SLANGC}"
             DEPFILE "${spv}.d"
             COMMENT "slangc ${name}.slang"

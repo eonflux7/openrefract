@@ -6,6 +6,7 @@
 #include "../../BF2/RendDX9/Texture.h"
 
 #include "Terrain.h"
+#include "TerrainHeights.h"
 
 #include "../Texture/Texture.h"
 
@@ -234,6 +235,7 @@ void build(const geom::Terrain& t, const Key& k)
 void terrainLoaded(const geom::Terrain& t)
 {
     build(t, keyOf(t, false));
+    terrainHeightsLoaded();  // M4.2: the heights, from the cluster
 }
 
 TerrainMaterials terrainMaterials(const geom::Terrain& t)
@@ -277,6 +279,7 @@ void terrainRelease(const geom::Terrain& t)
     State& s = state();
     if (s.terrain != &t)
         return;
+    terrainHeightsRelease();
     material::destroy(s.materials.patches);
     material::destroy(s.materials.ring);
     s = State();

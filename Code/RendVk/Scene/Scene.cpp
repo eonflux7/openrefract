@@ -5,6 +5,7 @@
 #include "../Light/Light.h"
 #include "../Material/Material.h"
 #include "../GpuScene/GpuScene.h"
+#include "../Heightfield/Heightfield.h"
 #include "../Sky/Sky.h"
 #include "../Terrain/Terrain.h"
 #include "Spheres.h"
@@ -347,6 +348,8 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
         const CpuTimer cullTimer("gpu scene cull");
         gpuscene::cull(*cmd);
     }
+    // The heightfield's work after a load (its normals, M4.2), outside the pass too.
+    heightfield::update(*cmd);
 
     gfx::PassDesc pass;
     pass.name = "scene";
@@ -470,6 +473,7 @@ void prepare()
     light::prepare();
     spheres::prepare();
     gpuscene::prepare();
+    heightfield::prepare();
     terrain::prepare();
     sky::prepare();
 }
@@ -484,6 +488,7 @@ void release()
 {
     spheres::release();
     gpuscene::release();
+    heightfield::release();
     material::release();
     light::release();
     State& s = state();
