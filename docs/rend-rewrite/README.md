@@ -42,7 +42,7 @@ GPU; it replaces the per-frame draw halves (culling, LOD, light gathering and dr
 object). The terrain gets its own GPU-driven heightfield renderer (M4), overgrowth and undergrowth
 are generated on the GPU and particles simulated in compute (M5), and point lights are clustered on
 the GPU (M6). Game state, physics, animation and the engine-facing interfaces above are not
-touched; the engine's bone matrices are uploaded and skinned on the GPU.
+touched; the engine's bone matrices are uploaded, and the meshes skinned in the scene's vertex shader.
 
 **Replaced.** The draw layer in `RendDX9/`: `DiceEffect`, `Effect`, `FXParameter`,
 `ShaderManager`, `Ra/` (shaders and permutations), `StateManager`, `RenderQueues`,
@@ -207,7 +207,7 @@ tools/rendvk/frametimes.py timing.txt --skip loading,loaded
 The client runs in the content directory, so the script's path must be absolute. Captures cost
 about 90 ms in their frame; a frame-time run leaves them out and turns the frame cap off:
 `sed -e 's/^exec renderer.drawHud 0$/&\nexec game.lockFps 0/' -e '/^capture /d'
-tools/rendvk/flyover.txt` (M2.11). `tools/rendvk/spawn.txt` spawns a Special Forces soldier on Dalian Plant through the spawn screen (kit, a press on the map, DONE), with captures of the first-person rifle and pistol with the HUD off, and quits through the menu; the spawn point inside the group is random. `tools/rendvk/reload.txt` checks a map unload and reload: it
+tools/rendvk/flyover.txt` (M2.11). `tools/rendvk/spawn.txt` spawns a Special Forces soldier on Dalian Plant through the spawn screen (kit, a press on the map, DONE), with captures of the first-person rifle and pistol with the HUD off, and quits through the menu; the spawn point inside the group is random. `tools/rendvk/soldiers.txt` (M3.12) spawns the same way, then turns twice through eight captures, right after the spawn and 15 s later, to catch teammate bots in third person. `tools/rendvk/reload.txt` checks a map unload and reload: it
 holds a view, opens the in-game menu over the scene, disconnects, starts the selected single-player
 map again, holds the same view and quits through the menu, so the device is destroyed and logs its
 validation count.
@@ -249,13 +249,12 @@ position's w; uncompressed vertices read w as 1 there, here the file's byte for 
 tangents) lie one after another in one pool range and the 16-bit indices in another; the
 template's `m_gpuGeometry` (`Mesh/Mesh.h`) holds them with each stream's offset, stride and
 elements (usage, set and `VertexElement` type), and they go back to the pool when the template is
-destroyed. The record is the same for every mesh type; bundled meshes fill it since M3.11 (below)
-and skinned meshes in M3.12. The template has no
+destroyed. The record is the same for every mesh type; bundled meshes fill it since M3.11 and
+skinned meshes since M3.12 (below). The template has no
 D3D9 buffers: `m_vertexStream`, `m_uvStreams`, `m_tangentStream` and `m_indexBuffer` stay null, so
 the D3D9 draw paths that test them (`drawShadowMap`, the expansion pack's draw) return early; the
 Vulkan `drawVanilla` tests `m_gpuGeometry` instead (GPU scene below). Each load logs a `StaticMesh:` line in the renderer log
-with the running totals and the pool's state. Skinned meshes keep their D3D9 vertex and index
-buffers (`MeshTemplate::buildIndexBuffer` is unchanged) until M3.12.
+with the running totals and the pool's state.
 
 Since M3.11 a bundled template's geometry goes into the pool in a layout of the renderer's own, not
 the D3D9 body's compressed buffer (`Mesh/BundledMeshBuffers.inc`, `Import/BundledMesh.cpp`): one
@@ -266,6 +265,14 @@ coordinates add their second set and the texture transform index (the blend indi
 52 bytes. 500 of vanilla's 506 bundled files share one float layout (48 bytes) and the other six
 add the second set (56). The template's compression scales stay the identity, so
 `decompressPosition` answers the file's positions. Each load logs a `BundledMesh:` line.
+
+Since M3.12 a skinned template's geometry goes into the pool likewise (`Mesh/SkinnedMeshBuffers.inc`,
+`Import/SkinnedMesh.cpp`), in place of `MeshTemplate`'s D3D9 buffer build: one stream of position
+float3, normal and tangent `short4n` (the sign from the blend indices' third byte, as for bundled
+meshes), texture coordinates float2, two joint indices (`ubyte4`, 255 for none) and their two weights
+(`ubyte4n`, the file's weight and one minus it), 44 bytes. Every vanilla skinned file has the same
+52-byte float layout: one weight and two palette indices per vertex. The indices are remapped at
+import (Skinned meshes below). Each load logs a `SkinnedMesh:` line.
 
 ### GPU scene
 
@@ -415,8 +422,8 @@ creates the adapter in its place, and `Geom/ObjectDrawer.cpp` is the first file 
   follows its geometry chain (`+0xCC`) and hands each geometry to its type's part of the retail
   layer, by its template's class id: a static mesh's `+0x18` is its scene touch
   (`Mesh/StaticMeshDraw.inc`), a bundled mesh's its scene touch since M3.11
-  (`Mesh/BundledMeshDraw.inc`, Bundled meshes below); skinned meshes still run their D3D9 draw half
-  into the Ra queues the world half empties, until M3.12; any other class
+  (`Mesh/BundledMeshDraw.inc`, Bundled meshes below), a skinned mesh's its scene touch since M3.12
+  (`Mesh/SkinnedMeshDraw.inc`, Skinned meshes below); any other class
   (the compiled roads, `CID_RoadCompiledTemplate`) is logged once and skipped until M5. Then it
   writes the census (`Adapter/Census.cpp`).
 - **What it does not support.** The editor's entry points (`+0x1C`, `+0x20`, reached through
@@ -526,6 +533,55 @@ code that knows the bundled technique names and texture slots.
   hemi map's ground colour is not read (M6 decides on ambient).
 - Point lights, dynamic shadows and the shadow fade are M6; meshes drawn as particles
   (`MeshParticleMesh`) are M5.
+
+### Skinned meshes
+
+Since M3.12 skinned meshes (soldiers and their first-person arms, kits, flags, parachutes, antennas)
+draw from the GPU scene as jointed meshes whose vertices blend two joints, skinned in the scene's
+vertex shader (decision of 2026-11-29: no compute pre-pass). Their import is the retail layer's
+(`Import/SkinnedMesh.{h,cpp}`); it is the only code that knows the skinned technique names, texture
+slots and palettes.
+
+- **Joints.** Retail keeps up to four palettes per lod, one per material, each a list of entries (a
+  skeleton bone and a matrix of the part's own), and a vertex names two entries of its material's
+  palette. The import lays a lod's palettes end to end as the lod's joint list and remaps each
+  vertex's two indices into it by the material whose vertex range holds it; the weights are the
+  file's weight and one minus it. Each joint keeps the box, in the bind pose, of the vertices it
+  moves.
+- **Parts, levels and variants** as for bundled meshes: every retail material (geom, lod, material) a
+  part, each lod a variant, each geom's lod 0 given generated levels (decision 10), simplified in the
+  bind pose.
+- **Materials** become standard surfaces: the colour map as the base colour; the normal map
+  (texture 1) as it is when it is a tangent-space `_b` map, converted when it is an object-space
+  `_b_os` map (below); alpha-tested techniques (`alpha_test` in the name, from `readMaterials`) cut
+  at 127/255 and draw both faces; roughness from a class table on the colour map's and template's
+  paths (decision 11; heads 0.5, flags and cloth 0.85, the rest 0.7), metalness 0. Retail's gloss
+  (the normal map's alpha), the SpecularLUT, the `humanskin` path, the light easing and the point
+  lights are not used.
+- **Object-space normal maps** (`Import/ObjectNormals.{h,cpp}`): 13 vanilla maps, the soldiers' and
+  the parachute's. The map's top level is read back from the GPU once it has its image, and a worker
+  thread renders the mesh's triangles into its texture space: each covered texel's object-space
+  normal is expressed in the tangent frame interpolated from the triangle's vertices (as the scene
+  builds it). Mirrored geometry samples the texels of the copy the map was made for, so each
+  triangle is mirrored across x, y or z when that clearly fits its vertex normals better; uncovered
+  texels take their covered neighbours' normals eight texels out. The result is a BC5 texture with
+  its mip chain. A map shared by two meshes (four in vanilla) is converted once, from the first, and
+  the second is compared with it and the agreement logged. Until a conversion is done the material
+  has no normal map; then the skinned materials are rebuilt (`normals::poll`).
+- **The touch** (`Mesh/SkinnedMeshDraw.inc`, the Vulkan `SkinnedMesh::draw`, and
+  `Mesh/SkinnedMeshScene.cpp`) keeps retail's early outs, the height probe, the distance and the lod
+  selection (for the engine's readers of the lod), the sun factor and the first-person decision, and
+  hands the scene the variant (lod 0 with its levels unless the engine set a lod), and that lod's
+  joints: each palette entry's matrix times the engine's bone matrix times the transform, as affine
+  transforms (retail's shader reads both as 4 by 3), the identity without a skeleton and zero for the
+  excluded part (so its vertices fold to the instance's origin, as in retail); their world bounds
+  (each joint's box placed by it), the fade as the opacity, first person as an overlay layer
+  (`overlayView` for the FOV override, the first-person arms), and the sun factor and the roof as its
+  visibility, as for bundled meshes. A SkinnedMesh becomes an instance at its first touch and is
+  removed in its destructor; the template's mesh, materials, conversions and geometry go at the start
+  of `destroyMembers`.
+- Not drawn: point lights, dynamic shadows (M6). Retail's `SkinnedMeshRenderer` submission is not
+  made.
 
 ### Terrain
 
@@ -786,7 +842,10 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   the bundled meshes' (M3.11): `BundledMeshBuffers.inc` (the Vulkan `buildVertexBuffers`,
   `buildIndexBuffer` and `finalizeMaterials`, included by `Geom/BundledMeshTemplate.cpp`),
   `BundledMeshDraw.inc` (the Vulkan `BundledMesh::draw`, included by `Geom/BundledMeshDraw.cpp`)
-  and `BundledMeshScene.cpp`.
+  and `BundledMeshScene.cpp`; the skinned meshes' (M3.12): `SkinnedMeshBuffers.inc` (the Vulkan
+  `buildVertexBuffers`, `buildIndexBuffer` and `finalizeMaterials`, included by
+  `Geom/SkinnedMeshTemplate.cpp`), `SkinnedMeshDraw.inc` (the Vulkan `SkinnedMesh::draw`, included
+  by `Geom/SkinnedMesh.cpp`) and `SkinnedMeshScene.cpp`.
 - `Code/RendVk/Adapter/` is the engine adapter (M3.7, Engine adapter above): `Drawer.cpp` (the
   `ObjectDrawer`'s replacement and its factory), `DrawerConsole.inc` (its console rows, included by
   `Geom/ObjectGeometryConsole.cpp`) and `Census.{h,cpp}` (the counts of its walk, moved from
@@ -795,7 +854,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   (parts, material translation, the surface-class table, refresh) and the retail static layers'
   block (`StaticLayersBlock.h`, shared with Slang); its shaders are `Shaders/staticlayers.slang`
   and `staticlayersscene.slang`. Since M3.10 also `Terrain.{h,cpp}`, the terrain surface's import,
-  and since M3.11 `BundledMesh.{h,cpp}`.
+  since M3.11 `BundledMesh.{h,cpp}`, and since M3.12 `SkinnedMesh.{h,cpp}` and
+  `ObjectNormals.{h,cpp}` (the object-space normal maps' conversion).
 - `Code/RendVk/Terrain/` is the terrain (M2.9, Terrain above): the Vulkan load halves
   (`TerrainBaseGrid.inc`, `TerrainSurroundingGeometry.inc`, included by `Geom/Terrain.cpp`;
   `QuadPatchLoad.inc` by `Geom/QuadPatch.cpp`; `SurroundingPatchLoad.inc` by
@@ -884,7 +944,12 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   `finalizeMaterials` moved unchanged into `Geom/BundledMeshBuffers.inc`, and `bundledRelease` at the
   start of `destroyMembers`), `Geom/BundledMesh.h` (`m_scene`), `Geom/BundledMesh.cpp`
   (`~BundledMesh` removes the scene instance) and `Geom/BundledMeshDraw.cpp` (the draw's include, the
-  D3D9 draw kept in its `#else`).
+  D3D9 draw kept in its `#else`). Since M3.12: `Geom/SkinnedMeshTemplate.h` (`m_gpuGeometry`,
+  `m_import` and `buildVertexBuffers` and `buildIndexBuffer` overrides), `Geom/SkinnedMeshTemplate.cpp`
+  (the technique name handed to the import in `readMaterials`, the buffers' include in place of the
+  D3D9 `finalizeMaterials`, kept in its `#else`, and `skinnedRelease` at the start of
+  `destroyMembers`), `Geom/SkinnedMesh.h` (`m_scene`) and `Geom/SkinnedMesh.cpp` (`~SkinnedMesh`
+  removes the scene instance; the draw's include, the D3D9 draw kept in its `#else`).
 
 ## How this is tracked
 
@@ -1021,3 +1086,8 @@ Newest last. A decision that replaces an earlier one says so.
   from a surface-class table, not from a search for retail gloss. Compact terrain is ported only if
   vanilla uses it. The lightmap's baked sun shadow gives way to cascaded shadows whatever M6 decides
   about baked lighting. CDLOD is the lead candidate for M4's terrain (owner decision, M3).
+- 2026-11-29: Skinned meshes are skinned in the scene's vertex shader, through the jointed path of
+  M3.11, not by a compute pass into per-instance vertices. The renderer targets mid-budget PCs, so
+  ray tracing, the main reason for pre-skinned vertices, is unlikely; vanilla's two-bone blend costs
+  little per pass, and a compute pass would cost bandwidth in every pass. A compute pre-pass can be
+  added in M6 if the shadow cascades show the cost. Amends the M3.12 scope (owner decision, M3).

@@ -45,8 +45,8 @@
                 postProductionUpdateFog(underwaterDepth());
 
             // The deferred pass of the engine adapter, the ObjectDrawer's replacement (Adapter/Drawer.cpp,
-            // M3.7): static meshes are touched in the GPU scene (M3.6), bundled and skinned meshes fill
-            // the Ra queues. Its CPU time is the timing file's "cpu:object drawer" item; the adapter
+            // M3.7): static, bundled and skinned meshes are touched in the GPU scene (M3.6, M3.11,
+            // M3.12). Its CPU time is the timing file's "cpu:object drawer" item; the adapter
             // writes the per-type counts of what it walked to the timing file too.
             ::rendvk::gpuscene::beginFrame();
             if (sw(1693) && m_objectDrawer)
@@ -95,7 +95,6 @@
                     ::rendvk::scene::skip("OverGrowth::render", "M3");
                 if (sceneCommands)
                     ::rendvk::gpuscene::draw(*sceneCommands, ::rendvk::gpuscene::Bucket::opaque);
-                ::rendvk::scene::skip("renderQueuesFlushWorldPass (skinned meshes)", "M3.12");
                 if (sw(1702) && geom::g_UndergrowthSystem)
                     ::rendvk::scene::skip("UndergrowthSystem::render", "M3");
                 terrain = geom::g_Terrain;
@@ -130,7 +129,7 @@
             ::rendvk::scene::skip("queue RSMTWater", "M3");
             if (sceneCommands)
                 ::rendvk::gpuscene::draw(*sceneCommands, ::rendvk::gpuscene::Bucket::transparent);
-            ::rendvk::scene::skip("queues transparency (skinned meshes), additive", "M3.12");
+            ::rendvk::scene::skip("queue additive (the bundled glows)", "M6");
             ::rendvk::scene::skip("queue RSMTFogTransparentPass", "M3");
             if ((m_weatherManager || m_rainManager) && sw(1695))
                 ::rendvk::scene::skip("WeatherManager and RainManager::render", "M3");
@@ -166,7 +165,7 @@
                 if (overlayOpen)
                     ::rendvk::gpuscene::draw(*sceneCommands, ::rendvk::gpuscene::Bucket::overlay, &overlayFrame);
             }
-            ::rendvk::scene::skip("first-person queues (skinned meshes, particles)", "M3.12");
+            ::rendvk::scene::skip("first-person queues (particles)", "M5");
             renderQueuesDiscard();
             ::rendvk::gpuscene::endFrame();
 

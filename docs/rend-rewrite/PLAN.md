@@ -44,8 +44,8 @@ LOD-selected on the GPU and drawn with indirect draws, with native PBR materials
 linear) that the retail import layer builds when the content loads. An engine adapter replaces the
 `ObjectDrawer`: it keeps the calls the engine relies on and hands the scene a per-frame update, and
 no retail draw half, sort or occluder runs for meshes. Distance levels of detail are generated at
-import; retail's distance LODs are not used, and its environment maps are not loaded. Skinned meshes are skinned on the GPU from the
-bone matrices the engine computes. The terrain draws with its own native material, still on the
+import; retail's distance LODs are not used, and its environment maps are not loaded. Skinned meshes are skinned in the scene's vertex
+shader from the bone matrices the engine computes. The terrain draws with its own native material, still on the
 retail patch geometry. No native system names a retail concept (the layering rule, README). Several
 maps draw, validation-clean, and a map reload works. Trees are not drawn yet: every vanilla tree is
 overgrowth (M5).
@@ -81,7 +81,7 @@ Done when: clustered lighting for point lights (replacing retail's per-object li
 two-phase occlusion culling against a depth pyramid (moved from M3), cascaded shadows, ambient
 occlusion, anti-aliasing, fog, glow and the sun flare, a physical sky and atmosphere with clouds
 (replacing the sky dome), reflections (screen-space over the captured sky cube, with local probes
-and ray tracing as options), and tonemapping are in, and the visual
+and ray tracing unlikely, since the renderer targets mid-budget PCs), and tonemapping are in, and the visual
 direction is settled. The exact list is decided when M6 starts. M6 also
 decides what replaces the retail baked lighting, if anything: keeping retail's lightmaps (with
 their sun shadow giving way to the cascaded shadows), our own bake tool, or runtime global

@@ -12,6 +12,9 @@
 #include "../Math/Mat4.h"
 #include "../RendDX9/Ra/RaShader.h"   // RaObjectParameters, RaLightRecord
 #include "GeometryInstanceData.h"
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Import/SkinnedMesh.h"   // rend-rewrite: SkinnedMesh::m_scene
+#endif
 
 #include <vector>
 
@@ -215,6 +218,9 @@ public:
     // +0x584: the draw sizes this to one 68-byte record per gathered light.
     std::vector< ::dice::hfe::dx9rend::Ra::RaLightRecord> m_lightRecords;   // +0x584
     unsigned int        m_dword594;             // +0x594  NOT written by the constructor
+#if defined(BF2_REND_VK)
+    ::rendvk::retail::SkinnedInstance m_scene;    // rend-rewrite M3.12: the GPU scene instance
+#endif
 };
 
 #if defined(_M_IX86)

@@ -12,9 +12,8 @@
 // query, its visual updates and its per-object calls (draw, +0x10). It does not sort the sets, build
 // occluders or cull against them. At the deferred pass (+0x18) it walks each object's geometry chain
 // and hands each geometry to its type's part of the retail layer: a static mesh's +0x18 is its scene
-// touch (Mesh/StaticMeshDraw.inc); bundled and skinned meshes still run their D3D9 draw halves, whose
-// queues the world half empties without drawing, until M3.11 and M3.12 hand them to the scene; any
-// other geometry (the compiled roads) is logged once per class and skipped (M5).
+// touch (Mesh/StaticMeshDraw.inc), and so are a bundled mesh's (Mesh/BundledMeshDraw.inc, M3.11) and
+// a skinned mesh's (Mesh/SkinnedMeshDraw.inc, M3.12); any other geometry (the compiled roads) is logged once per class and skipped (M5).
 //
 // The occlusion queries of the overgrowth (+0x38) and undergrowth (+0x3C) answer "not occluded",
 // retail's own answer with no occluders (ObjectDrawer.useOcclusion 0). The editor's entry points

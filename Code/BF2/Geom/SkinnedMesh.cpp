@@ -1581,6 +1581,9 @@ void SkinnedMesh::updateHeightOverTerrain()
 
 
 // PE 0x101A7AF0: instance rendering, including the optional Xp light-association diagnostic.
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Mesh/SkinnedMeshDraw.inc"   // rend-rewrite: into the GPU scene
+#else
 void SkinnedMesh::draw(void*, void*, void*)
 {
     // -- 1. the entry gate
@@ -2006,6 +2009,7 @@ void SkinnedMesh::draw(void*, void*, void*)
 
     m_dword20 = dx9rend::rendererFrameOrdinal();
 }
+#endif
 
 
 // Unregisters the instance, frees bone palettes and owned vectors, then destroys the name.
@@ -2014,6 +2018,9 @@ void SkinnedMesh::draw(void*, void*, void*)
 
 SkinnedMesh::~SkinnedMesh()
 {
+#if defined(BF2_REND_VK)
+    ::rendvk::retail::skinnedInstanceRelease(m_scene);   // rend-rewrite M3.12
+#endif
     // m_template is dereferenced without a null test, exactly as shipped.
     instanceSetErase(m_template->m_instances, this);
 

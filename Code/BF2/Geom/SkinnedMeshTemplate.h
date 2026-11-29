@@ -10,6 +10,10 @@
 
 #include "MeshTemplate.h"
 #include "../Math/Mat4.h"
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Mesh/Mesh.h"   // rend-rewrite: SkinnedMeshTemplate::m_gpuGeometry
+#include "../../RendVk/Import/SkinnedMesh.h"   // rend-rewrite: SkinnedMeshTemplate::m_import
+#endif
 #include <string>
 
 #include <map>
@@ -160,6 +164,10 @@ public:
     virtual int   getMaterialCount(unsigned int lod);                // +0xA0
     virtual int   getLodPrimitiveCount(unsigned int lod);            // +0xA4
     virtual void  mergeMaterials();                                  // +0xC4
+#if defined(BF2_REND_VK)
+    virtual void  buildVertexBuffers();   // rend-rewrite M3.12: into the geometry pool
+    virtual void  buildIndexBuffer();     // rend-rewrite M3.12: into the geometry pool
+#endif
     virtual void  finalizeMaterials();                               // +0xD0
 
     virtual void  readMaterials(::renddx9abi::HostNonlinearStream* stream);
@@ -183,6 +191,10 @@ public:
     unsigned char       m_byte0FC;            // +0xFC
     unsigned char       m_pad0FD[3];          // +0xFD..+0xFF
     std::set<SkinnedMesh*> m_instances;       // +0x100  live instances, in pointer order
+#if defined(BF2_REND_VK)
+    ::rendvk::mesh::Geometry m_gpuGeometry;      // rend-rewrite M3.12: in place of the buffers
+    ::rendvk::retail::SkinnedTemplate m_import;  // rend-rewrite M3.12: parts, joints, material instances
+#endif
 };
 
 } // namespace geom

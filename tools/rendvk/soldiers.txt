@@ -1,0 +1,85 @@
+# rend-rewrite soldiers (M3.12): Dalian Plant single player, spawned as in spawn.txt, then two full turns
+# of eight captures each, right after the spawn and 15 s later, to catch the teammate bots spawning
+# and moving off around Construction Site in third person. Run with --skip-intros and
+# --singleplayer-map Dalian_plant. Bots move at random, so the views differ from run to run.
+timeout 300
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME (Escape sometimes goes to the main menu instead).
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+capture spawn-screen
+# Kit 0 (Special Forces), Construction Site, DONE.
+hud-click 130 107
+wait-ms 1500
+hud-click 514 280
+wait-ms 1500
+hud-click 790 547
+wait-ms 10000
+phase spawned
+exec renderer.drawHud 0
+wait-ms 500
+phase turn1
+capture turn1-0
+move-rel 400 0
+wait-ms 700
+capture turn1-1
+move-rel 400 0
+wait-ms 700
+capture turn1-2
+move-rel 400 0
+wait-ms 700
+capture turn1-3
+move-rel 400 0
+wait-ms 700
+capture turn1-4
+move-rel 400 0
+wait-ms 700
+capture turn1-5
+move-rel 400 0
+wait-ms 700
+capture turn1-6
+move-rel 400 0
+wait-ms 700
+capture turn1-7
+move-rel 400 0
+wait-ms 700
+wait-ms 15000
+phase turn2
+capture turn2-0
+move-rel 400 0
+wait-ms 700
+capture turn2-1
+move-rel 400 0
+wait-ms 700
+capture turn2-2
+move-rel 400 0
+wait-ms 700
+capture turn2-3
+move-rel 400 0
+wait-ms 700
+capture turn2-4
+move-rel 400 0
+wait-ms 700
+capture turn2-5
+move-rel 400 0
+wait-ms 700
+capture turn2-6
+move-rel 400 0
+wait-ms 700
+capture turn2-7
+move-rel 400 0
+wait-ms 700
+phase quit
+exec renderer.drawHud 1
+key escape
+wait-ms 3000
+click 1083 19
+wait-ms 2000
+log soldiers: confirming the quit
+click 693 407
+wait-ms 30000
+end

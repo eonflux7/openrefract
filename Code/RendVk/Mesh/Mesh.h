@@ -3,8 +3,8 @@
 // A mesh template's vertex and index data go into pool ranges when the template loads and stay
 // there until the template is destroyed; the template then has no D3D9 buffers. Static meshes since
 // M2.6 (the Vulkan StaticMeshTemplate::buildVertexBuffers and buildIndexBuffer,
-// Mesh/StaticMeshBuffers.inc), bundled meshes since M3.11 in a layout of their own (below);
-// skinned meshes keep D3D9 buffers until M3.12. The static streams hold the bytes the D3D9 bodies
+// Mesh/StaticMeshBuffers.inc), bundled meshes since M3.11 and skinned meshes since M3.12 in layouts
+// of their own (below). The static streams hold the bytes the D3D9 bodies
 // write into their buffers, so a stream is decoded as D3D9 reads that buffer; shaders read them through the bindless table (Shaders/bindless.slang, loadElement).
 // No D3D type appears in this header. Design: docs/rend-rewrite/ (M2.6).
 #ifndef RENDVK_MESH_MESH_H
@@ -91,6 +91,10 @@ struct Geometry
 // at 28 and the vertex's part as its joint (ubyte4, x) at 36; 40 bytes. A mesh with animated
 // texture coordinates adds its second set (float2 at 40) and the texture transform index (ubyte4,
 // x, at 48); 52 bytes.
+//
+// Skinned meshes (Import/SkinnedMesh.cpp, since M3.12) likewise: position float3 at 0, normal and
+// tangent short4n at 12 and 20, texture coordinates float2 at 28, two joints (ubyte4, x and y; 255 for
+// none) at 36 and their weights (ubyte4n, x and y, summing to 1) at 40; 44 bytes.
 
 // The static mesh's stream slots (Geometry).
 enum StaticSlot

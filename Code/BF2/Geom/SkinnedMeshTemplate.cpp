@@ -41,6 +41,9 @@ unsigned int vertexBufferStride(void* wrapper);
 unsigned int vertexBufferByteSize(void* wrapper);
 IDirect3DVertexBuffer9* vertexBufferD3D(void* wrapper);
 IDirect3DIndexBuffer9* indexBufferD3D(void* wrapper);
+#if defined(BF2_REND_VK)
+IDirect3DVertexDeclaration9* vertexDeclarationD3D(void* wrapper);   // rend-rewrite M3.12
+#endif
 } // namespace dx9rend
 
 namespace geom {
@@ -110,6 +113,9 @@ SkinnedMeshTemplate::SkinnedMeshTemplate()
 // members: the instance set, the geom table, the material table, the MeshTemplate members.
 void SkinnedMeshTemplate::destroyMembers()
 {
+#if defined(BF2_REND_VK)
+    ::rendvk::retail::skinnedRelease(*this);   // rend-rewrite M3.12: instances before their textures
+#endif
     if (m_loaded)
     {
         const unsigned int geomCount = static_cast<unsigned int>(m_lodCounts.size());
@@ -577,6 +583,11 @@ void SkinnedMeshTemplate::readMaterials(::renddx9abi::HostNonlinearStream* strea
                     m_byte0FC = 1;                     // +0xFC, the template-wide tangent flag
                 if (std::strstr(shaderName, "humanskin"))
                     lodRecord->humanSkin = 1;
+#if defined(BF2_REND_VK)
+                // rend-rewrite M3.12: the import reads the technique name (alpha_test).
+                ::rendvk::retail::skinnedTechnique(*this, geom, static_cast<uint32_t>(destinationLod), material,
+                                                   shaderName);
+#endif
 
                 // Gather textures in the temporary material's vector.
                 unsigned int textureCount = 0;
@@ -1121,6 +1132,9 @@ IDirect3DIndexBuffer9* indexBufferObject(void* wrapper)
 
 } // namespace
 
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Mesh/SkinnedMeshBuffers.inc"   // rend-rewrite: into the GPU scene
+#else
 // PE 0x1010ED00
 void SkinnedMeshTemplate::finalizeMaterials()
 {
@@ -1174,6 +1188,7 @@ void SkinnedMeshTemplate::finalizeMaterials()
         }
     }
 }
+#endif
 
 // +0x10, (6 B): `mov eax, ds:1021AF00; retn`, the SkinnedMesh class id. See the
 // declaration: without it the class answered MeshTemplate's 0x870CA650.
