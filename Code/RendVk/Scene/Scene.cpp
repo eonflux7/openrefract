@@ -340,8 +340,13 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     s.frame.offset = static_cast<uint32_t>(constants.offset);
     s.view = view;
 
-    // The GPU scene's culling pass runs outside the scene pass, with this frame's camera (M3.9).
-    gpuscene::cull(*cmd);
+    // The GPU scene's culling pass runs outside the scene pass, with this frame's camera (M3.9). Its
+    // CPU side (the uploads of the frame's changes and the transparent and overlay lists) is the
+    // timing file's "cpu:gpu scene cull" item.
+    {
+        const CpuTimer cullTimer("gpu scene cull");
+        gpuscene::cull(*cmd);
+    }
 
     gfx::PassDesc pass;
     pass.name = "scene";

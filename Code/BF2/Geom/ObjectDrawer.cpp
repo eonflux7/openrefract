@@ -571,8 +571,6 @@ void ObjectDrawer::slot_0x18(float /*time*/)
     m_updateVisibleHasRun = 0;
     m_byte0E = 0;
 
-    objectDrawerCountsFrame(objectDrawerSetSize(m_visibleSet), objectDrawerSetSize(m_drawSet));   // [TEMP]
-
     for (world::IObject** cursor = objectDrawerSetBegin(m_visibleSet);
          cursor != objectDrawerSetEnd(m_visibleSet); ++cursor)
     {

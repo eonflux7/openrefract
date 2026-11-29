@@ -205,8 +205,6 @@ void RD9_THUNK dr_deferred(void* p RD9_THUNK_EDX, float)
     d->visibleRan = false;
     d->drawRan = false;
 
-    objectDrawerCountsFrame(static_cast<unsigned int>(d->visible.size()),
-                            static_cast<unsigned int>(d->drawn.size()));   // [TEMP]
     for (world::IObject* object : d->visible)
         handOverObject(d, object);
     for (world::IObject* object : d->drawn)

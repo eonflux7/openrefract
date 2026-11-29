@@ -1,0 +1,77 @@
+# rend-rewrite fly-over of Strike at Karkand (M3.13): single player from the loaded-map screen, a
+# scripted camera with the HUD off: a view down into the town, a pass over it, the four views of
+# karkand-views.txt, a long shallow view across the town out past its statics' cull distance (the
+# transparent bucket), a full turn at street level, then QUIT and YES from the in-game menu so the
+# renderer shuts down and logs its validation count. 1280x800 window. Run with --skip-intros and
+# --singleplayer-map Strike_at_Karkand. Format: docs/macos-c-input-script.md; conventions as
+# flyover.txt.
+#
+# The primary terrain is a 513 grid, 1024 m square around the origin; heights run from 84 m (the
+# river in the east) to 255 m (the hills in the west). The town's statics lie around
+# (-181, 156, 126), the median of StaticObjects.con, most within x -291..86, z -121..271.
+timeout 420
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME.
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+exec renderer.drawHud 0
+camera-fov 60
+camera -181 220 0 0 -35
+wait-frames 30
+capture overview
+
+phase pass
+fly -181 230 300 0 -20 480
+wait-frames 30
+capture past-town
+
+phase views
+fly -181 186 126 0 -10 300
+wait-frames 30
+capture north
+fly -181 186 126 90 -10 120
+wait-frames 30
+capture east
+fly -181 186 126 180 -10 120
+wait-frames 30
+capture south
+fly -181 186 126 270 -10 120
+wait-frames 30
+capture west
+
+# From the south-west corner of the town, 12 m above the ground, looking north-east across it and
+# out past its statics' cull distance.
+phase long-shallow
+fly -300 210 -130 35 -10 240
+fly -300 187 -130 35 -1 180
+wait-frames 300
+capture long-shallow
+
+# Into the town at eye height.
+phase descend
+fly -181 200 60 0 -5 240
+fly -181 159 126 -360 0 360
+phase ground-still
+wait-frames 300
+capture ground
+phase ground-turn
+fly -181 159 126 0 0 480
+wait-frames 30
+capture ground-turned
+
+phase menu
+key escape
+wait-ms 3000
+capture menu-over-scene
+phase quit
+camera-off
+click 1083 19
+wait-ms 2000
+log karkand-flyover: confirming the quit
+click 693 407
+wait-ms 30000
+end

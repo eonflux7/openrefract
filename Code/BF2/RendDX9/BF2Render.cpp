@@ -2507,9 +2507,7 @@ bool Renderer::renderFrame(double time, float deltaTime)
         }
         if (sw(1695) && geom::g_ParticleSystemManager)
         {
-            const double particleStart = geom::objectDrawerCountsClockMs();              // [TEMP] counts
             geom::asParticleSystemManager(geom::g_ParticleSystemManager)->update(timeF);
-            geom::objectDrawerCountsParticleDone(particleStart);                         // [TEMP] counts
         }
         if (geom::g_DecalManager)
             static_cast<geom::IDecalManager*>(geom::g_DecalManager)->update(timeF); // +0x30

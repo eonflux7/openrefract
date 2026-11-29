@@ -26,7 +26,11 @@
 // colours from the terrain itself (scene::Lighting, M2.9), and the hemi-mapped renderers (M3) take
 // theirs from their sources when they are ported. The fog update stays: NametagManager::calcFog
 // reads its FogRange on the CPU.
+//
+// Its whole CPU time is the timing file's "cpu:world" item (M3.13); "cpu:object drawer" and
+// "cpu:gpu scene cull" are parts of it.
 
+            const std::chrono::steady_clock::time_point rendvkWorldStart = std::chrono::steady_clock::now();
             geom::prepareLightFrame(time);
             postProductionModeSelectorFrameStart(g_renderTargetSystem);
 
@@ -177,3 +181,5 @@
                 IDirect3DDevice9* dev = static_cast<RendDX9Base*>(g_rendererBase)->device;
                 dev->Clear(0, 0, 6, 0, 1.0f, 0);
             }
+            ::rendvk::scene::addCpuTime("world", std::chrono::duration<double, std::milli>(
+                                                     std::chrono::steady_clock::now() - rendvkWorldStart).count());

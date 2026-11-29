@@ -23,15 +23,8 @@
 
 #include <math.h>
 
-#include <chrono>
 #include <cstddef>
 #include <cstdio>
-#include <cstdlib>
-
-#if !defined(_WIN32)
-// Platform/InputScript.cpp, in the same binary: the input script's phase, for the [TEMP] counts.
-extern "C" bool openbf2InputScriptPhase(char* label, unsigned long size);
-#endif
 
 namespace dice {
 namespace hfe {
@@ -65,75 +58,10 @@ struct ObjectDrawerCensus
 ObjectDrawerCensus g_objectDrawerCensus = { 0, 0, 0, 0, 0 };
 bool               g_objectDrawerCensusReported = false;
 
-// [TEMP] [CHOSEN, not recovered] [RETIRE-WHEN: RW-rendvk-drawer-counts] - see the header.
-struct ObjectDrawerFrameCounts
-{
-    std::FILE*    file;
-    bool          opened;
-    unsigned long frame;
-    unsigned int  visualUpdates;
-    unsigned int  pushes;
-    double        visualUpdateMs;
-    double        particleMs;
-};
-
-ObjectDrawerFrameCounts g_objectDrawerFrameCounts = { 0, false, 0, 0, 0, 0.0, 0.0 };
-
-bool objectDrawerCounting()
-{
-    ObjectDrawerFrameCounts& c = g_objectDrawerFrameCounts;
-    if (!c.opened)
-    {
-        c.opened = true;
-        if (const char* const path = std::getenv("BF2_REND_DRAWER_COUNTS"))
-            if (*path)
-                c.file = std::fopen(path, "w");
-    }
-    return c.file != 0;
-}
-
-double objectDrawerClockMs()
-{
-    return std::chrono::duration<double, std::milli>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-
 // byte_10239638 - the alternating gate below.  [INFERRED] name.
 unsigned char g_objectDrawerVisualTick = 0;
 
 } // anonymous namespace
-
-void objectDrawerCountsFrame(unsigned int visible, unsigned int drawn)
-{
-    if (!objectDrawerCounting())
-        return;
-    ObjectDrawerFrameCounts& c = g_objectDrawerFrameCounts;
-    char phase[64] = "-";
-#if !defined(_WIN32)
-    openbf2InputScriptPhase(phase, sizeof(phase));
-#endif
-    std::fprintf(c.file, "%lu phase=%s visible=%u drawn=%u updates=%u pushes=%u updateMs=%.4f "
-                 "particleMs=%.4f\n", c.frame, phase, visible, drawn, c.visualUpdates, c.pushes,
-                 c.visualUpdateMs, c.particleMs);
-    if (c.frame % 64 == 0)
-        std::fflush(c.file);
-    ++c.frame;
-    c.visualUpdates = 0;
-    c.pushes = 0;
-    c.visualUpdateMs = 0.0;
-    c.particleMs = 0.0;
-}
-
-double objectDrawerCountsClockMs()
-{
-    return objectDrawerCounting() ? objectDrawerClockMs() : 0.0;
-}
-
-void objectDrawerCountsParticleDone(double startMs)
-{
-    if (objectDrawerCounting())
-        g_objectDrawerFrameCounts.particleMs += objectDrawerClockMs() - startMs;
-}
 
 void objectDrawerCensusReport()
 {
@@ -176,13 +104,11 @@ void objectDrawerDrawObject(world::IObject* object)
     if (world::object_detail::LayoutAccess::geometry(object))
     {
         ++g_objectDrawerCensus.withGeometry;                      // [TEMP] census
-        ++g_objectDrawerFrameCounts.pushes;                       // [TEMP] counts
         object->updateGeometry();                                 // PE +0xB4
     }
     else if (object->getGeometryPart() > 0)                       // PE +0xC4
     {
         ++g_objectDrawerCensus.withGeometryPart;                  // [TEMP] census
-        ++g_objectDrawerFrameCounts.pushes;                       // [TEMP] counts
         // THE result IS discarded.  0x100F7C1E calls it and drops the matrix; the only
         // effect that can matter is whatever recomputing it does.  Shipped, reproduced.
         object->getAbsoluteTransformation();                      // PE +0x80
@@ -203,9 +129,6 @@ void objectDrawerVisualDistanceUpdate(unsigned char alternateFrames, dx9rend::IR
 {
     if (alternateFrames && g_objectDrawerVisualTick != 1)
         return;
-
-    const bool counting = objectDrawerCounting();                 // [TEMP] counts
-    const double start = counting ? objectDrawerClockMs() : 0.0;
 
     for (ObjectDrawerSet::iterator cursor = set.begin(); cursor != set.end(); ++cursor)
     {
@@ -233,12 +156,8 @@ void objectDrawerVisualDistanceUpdate(unsigned char alternateFrames, dx9rend::IR
         const float distance = static_cast<float>(::sqrt(static_cast<double>(dz * dz + dy * dy + dx * dx)));
 #endif
 
-        ++g_objectDrawerFrameCounts.visualUpdates;                         // [TEMP] counts
         object->handleVisualUpdate(time, distance);                        // PE +0xA4
     }
-
-    if (counting)                                                          // [TEMP] counts
-        g_objectDrawerFrameCounts.visualUpdateMs += objectDrawerClockMs() - start;
 
     g_objectDrawerVisualTick = alternateFrames ? 0u : 1u;
 }

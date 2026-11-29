@@ -174,8 +174,12 @@ BF2_REND_VK_CENSUS=$PWD/census.txt BF2_INPUT_SCRIPT=$PWD/tools/rendvk/menu-walk.
 
 `tools/rendvk/flyover.txt` flies a scripted camera over Dalian Plant: from the spawn screen with
 the HUD off, over the plant, out to sea, an overview, the four map edges looking out at the
-surrounding terrain, and a still view and a full turn at ground level, with a capture at each
-held view. The camera is the input script's (`camera`, `fly`, `camera-fov`;
+surrounding terrain, a still view and a full turn at ground level, and (since M3.13) a long
+shallow view across the plant, with a capture at each held view; it ends with QUIT and YES from the
+in-game menu, so the device is destroyed and logs its validation count. `fushe-flyover.txt` (FuShe
+Pass: clouds and hills) and `karkand-flyover.txt` (Strike at Karkand: a town on a 513 grid with a
+140 m view distance) fly the same kind of path on the other two maps M3.13 checks, each with a long
+shallow view that reaches statics fading at their cull distance (the transparent bucket). The camera is the input script's (`camera`, `fly`, `camera-fov`;
 [docs/macos-c-input-script.md](../macos-c-input-script.md)). It lives in the engine, not the
 renderer: `BF2Render::render` (`Game/Main/BF2Render.cpp`) sets the script's pose through
 `IRenderView::setViewMatrix`, so both flavours fly the same path, and every `fly` step moves once
@@ -187,8 +191,10 @@ from that matrix. The script's `phase` lines name the frames.
 (`Gfx/Timing.h`): the interval from the last present, the CPU time (the interval less the time
 blocked in the device: the frame slot's wait, image acquisition and the present), the GPU time of
 the frame's commands and of each pass by name, from timestamp queries, the script's phase, and
-the CPU time of parts the renderer times itself (`Device::addCpuTime`, written as `cpu:<name>`;
-the queue fill since M2.7). `tools/rendvk/frametimes.py <file>` prints the median, 95th and 99th
+the CPU time of parts the renderer times itself (`Device::addCpuTime`, written as `cpu:<name>`:
+`world`, the whole Vulkan world half, and within it `object drawer` (the engine adapter's
+deferred pass, with the `static mesh touch` inside it), `terrain walk` and `gpu scene cull` (the
+culling pass's CPU side with the scene's uploads)). `tools/rendvk/frametimes.py <file>` prints the median, 95th and 99th
 percentiles and maximum per phase and for the run, the frames over 16.7 ms, the worst frames with
 their passes, and the CPU parts per phase; `--skip`
 leaves phases such as `loading` out of the run totals. The present mode follows `renderer.vsync`
@@ -432,12 +438,9 @@ creates the adapter in its place, and `Geom/ObjectDrawer.cpp` is the first file 
   `Geom/ObjectGeometryConsole.cpp`) read the values that describe the adapter (no occlusion, no
   overlay) and log and change nothing when set, and the culling overlay is not drawn.
 
-`BF2_REND_DRAWER_COUNTS=<file>` (`Geom/ObjectDrawerEngine.h`, both flavours) writes one line per
-deferred pass: the input script's phase, the two sets' sizes, the visual updates, the transform
-pushes and the CPU time in the visual updates and in the frame's particle update
-(`Renderer::renderFrame`). It is a temporary instrument of M3.7 that M3.13 removes. On the
-fly-over, the D3D9 flavour with `ObjectDrawer.useOcclusion 0` and the adapter give the same counts
-in every frame past loading (M3.7's notes).
+On the fly-over, the D3D9 flavour with `ObjectDrawer.useOcclusion 0` and the adapter give the same
+set sizes, visual updates and transform pushes in every frame past loading (M3.7's notes, measured
+with a temporary per-frame counts file that M3.13 removed).
 
 ### Retail import
 

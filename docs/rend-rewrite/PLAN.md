@@ -35,7 +35,7 @@ draw placeholders.
 
 Tasks: [progress/m2-map.md](progress/m2-map.md)
 
-## M3: Native base (active)
+## M3: Native base (done)
 
 Goal: the renderer's own material system and GPU scene, with retail content imported into them.
 

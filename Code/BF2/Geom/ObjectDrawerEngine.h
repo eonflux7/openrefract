@@ -68,18 +68,6 @@ char objectDrawerAlternateFramesEvent(int id, void* data, unsigned char& alterna
 // first draw. Remove with the census once the first-frame result is established.
 void objectDrawerCensusReport();
 
-// [TEMP] [CHOSEN, not recovered] [RETIRE-WHEN: RW-rendvk-drawer-counts]
-// Per-frame counts of the engine-facing half, written while BF2_REND_DRAWER_COUNTS names a file: one
-// line per deferred pass with the frame's set sizes, visual updates, transform pushes and the time in
-// the visual updates and the particle update. Both flavours call objectDrawerCountsFrame at their deferred pass so their
-// runs can be compared (rend-rewrite M3.7). Remove when M3.13 closes the milestone.
-void objectDrawerCountsFrame(unsigned int visible, unsigned int drawn);
-
-// The clock for the counts (milliseconds; 0 while not counting), and the time since `startMs` added
-// to the frame's particle-update time. Renderer::renderFrame times its ParticleSystemManager update.
-double objectDrawerCountsClockMs();
-void objectDrawerCountsParticleDone(double startMs);
-
 } // namespace geom
 } // namespace hfe
 } // namespace dice

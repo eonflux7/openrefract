@@ -23,7 +23,7 @@ task can move as long as those come first.
 | M3.10 | [Terrain material](m3/10-terrain-material.md)                | done   | M3.3       |
 | M3.11 | [Bundled meshes](m3/11-bundled-meshes.md)                    | done   | M3.4, M3.7 |
 | M3.12 | [Skinned meshes](m3/12-skinned-meshes.md)                    | done   | M3.7       |
-| M3.13 | [Close](m3/13-close.md)                                      | todo   | all        |
+| M3.13 | [Close](m3/13-close.md)                                      | done   | all        |
 
 ## Decisions
 
@@ -68,7 +68,40 @@ Owner decisions of 2026-11-27 and 2026-11-28. The full entries, dated, are in th
 
 ## Summary
 
-Written when the milestone closes.
+M3 is done. Static, bundled and skinned meshes draw from a persistent GPU scene with native PBR
+materials (metal/roughness, linear), which the retail import layer builds when the content loads.
+They are culled and LOD-selected on the GPU and drawn with indirect draws. An engine adapter
+replaces the `ObjectDrawer`, so no retail draw half, sort or occluder runs for meshes. Levels of
+detail are generated at import. Soldiers are skinned in the scene's vertex shader from the engine's
+bones. The terrain draws with its own material on the retail patches. Dalian Plant, FuShe Pass and
+Strike at Karkand fly over validation-clean with synchronization validation, a map reload leaves
+the scene empty and draws again, and in Release no frame on the paths reaches 16.7 ms: the
+worst is 12.8, and the 99th percentile at most 1.5 (M3.13).
+
+What was learned and what it changes:
+
+- **Retail behind one layer.** The layering rule held. Retail structure lives in the import layer
+  and the adapter. The scene, the materials, the levels of detail and the culling take general
+  inputs. Retail data that did not fit was converted where it is read, for example object-space
+  normal maps to tangent space and authored LODs to variants, rather than carried into the native
+  systems.
+- **Frame cost.** The GPU scene moved the per-frame cost off the CPU, as planned: the median CPU time
+  is where M2.11's was, with three mesh types more. The GPU time is about 2.5 times M2.11's, and
+  still about 1 ms at most at 1280x800 on an RTX 2060. Neither forces work ahead of M4.
+- **One-off frames.** The CPU's worst frames are now single frames of 10 to 12 ms: the first sight of
+  soldiers in the adapter, and one frame in the scene's culling pass early in a fly-over. They are
+  recorded with their timing items (`cpu:world`, `cpu:gpu scene cull`, new in M3.13) but not
+  explained; M6's frame budget is where they matter.
+- **Load cost.** Generated levels of detail cost about 0.9 ms a mesh at load, 3 to 7 % of a warm
+  load, so they stay uncached.
+- **Compact terrain.** No vanilla level that loads in single player uses it (19 of 22 checked), so
+  the compact arm stays unported. M4 replaces the patch geometry anyway.
+- **Fly-over limits.** The engine's far plane limits what a fly-over can show. Karkand's view
+  distance is 140 m, and high overviews draw nothing. M6's longer static draw distance (PLAN.md)
+  changes that, and the fly-overs will need new views then.
+- **Still missing**, all planned: trees, undergrowth, roads, decals, particles and water (M5); fog,
+  shadows, the physical sky and the rest of the new look (M6); the HUD and the D3D9 layer's removal
+  (M7).
 
 ## Notes
 

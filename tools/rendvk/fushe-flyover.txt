@@ -1,0 +1,73 @@
+# rend-rewrite fly-over of FuShe Pass (M3.13): single player from the loaded-map screen, a scripted
+# camera with the HUD off over the valley, a look up at the two cloud layers, the western hills,
+# a long shallow view along the valley at its statics' cull distance (the transparent bucket), a
+# full turn at ground level, then QUIT and YES from the in-game menu so the renderer shuts down and
+# logs its validation count. 1280x800 window. Run with --skip-intros and
+# --singleplayer-map FuShe_Pass. Format: docs/macos-c-input-script.md; conventions as flyover.txt.
+#
+# The primary terrain is 2048 m square around the origin; heights run from 52 m (the valley floor
+# near the middle) to 398 m (the ridges at the north and south edges). The statics' median position
+# is (14, 101, 118), and most lie within x -577..620, z -230..494.
+timeout 420
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME.
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+exec renderer.drawHud 0
+camera-fov 60
+camera 14 380 -300 0 -25
+wait-frames 30
+capture overview
+
+phase pass
+fly 14 180 0 0 -15 600
+wait-frames 30
+capture valley
+
+# The cloud layers, looking up from above the valley.
+phase clouds
+fly 14 300 118 45 35 300
+wait-frames 30
+capture clouds
+
+phase hills
+fly 200 220 118 270 -5 300
+wait-frames 30
+capture hills-west
+
+# From the statics south-west of the middle, 15 m above the ground, looking north-east across
+# the valley's statics and out past their cull distance.
+phase long-shallow
+fly -250 220 -150 53 -10 300
+fly -250 97 -150 53 -2 240
+wait-frames 300
+capture long-shallow
+
+# Into the statics east of the middle at eye height.
+phase descend
+fly -50 160 0 0 -5 240
+fly 150 92 150 -360 0 360
+phase ground-still
+wait-frames 300
+capture ground
+phase ground-turn
+fly 150 92 150 0 0 480
+wait-frames 30
+capture ground-turned
+
+phase menu
+key escape
+wait-ms 3000
+capture menu-over-scene
+phase quit
+camera-off
+click 1083 19
+wait-ms 2000
+log fushe-flyover: confirming the quit
+click 693 407
+wait-ms 30000
+end

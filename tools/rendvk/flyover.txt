@@ -15,7 +15,7 @@
 # y up; the plant stands at about y 153, mountains reach 416 m in the west, the sea is east), and
 # the surrounding terrain goes on to 3072 m. Yaw 0 looks along +z, 90 along +x; positive pitch
 # looks up. The far plane is the level's view distance.
-timeout 300
+timeout 420
 phase loading
 wait-log ingameMap.tga
 phase loaded
@@ -75,7 +75,25 @@ fly -100 158 -270 0 0 480
 wait-frames 30
 capture ground-turned
 
-phase done
-wait-ms 1000
-quit
+# Added by M3.13: from the high ground west of the plant, 14 m above it, looking east across the
+# plant out past its statics' cull distance (the transparent bucket). The phases above are M2.11's.
+phase long-shallow
+fly -400 230 -280 90 -10 300
+fly -700 190 -300 90 -1 240
+wait-frames 300
+capture long-shallow
+
+# Added by M3.13: QUIT and YES from the in-game menu, so the renderer shuts down and logs its
+# validation count (M2.11 ended with the close button's quit).
+phase menu
+key escape
+wait-ms 3000
+capture menu-over-scene
+phase quit
+camera-off
+click 1083 19
+wait-ms 2000
+log flyover: confirming the quit
+click 693 407
+wait-ms 30000
 end
