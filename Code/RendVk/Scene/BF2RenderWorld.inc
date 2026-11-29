@@ -9,7 +9,8 @@
 // (M2.8), the ported passes draw into it in their retail places, and the tonemap writes it into
 // the swapchain. A pass that is not ported is logged once (scene::skip) and not called; the Ra
 // queues the frame filled are emptied without drawing (renderQueuesDiscard). Static meshes are
-// touched in the GPU scene by the ObjectDrawer's walk (GpuScene/GpuScene.h, M3.6): its opaque
+// touched in the GPU scene by the ObjectDrawer's walk (GpuScene/GpuScene.h, M3.6), before the scene
+// opens, since scene::begin runs the scene's culling pass (M3.9): its opaque
 // bucket is drawn where retail flushes the world queues, its transparent bucket where retail
 // flushes the transparency queue. The terrain draws through its
 // own world pass (Terrain/TerrainWorldPass.inc, M2.9) in retail's two places: the patches in one
@@ -30,27 +31,6 @@
             postProductionModeSelectorFrameStart(g_renderTargetSystem);
 
             ::rendvk::scene::skip("LightManager::renderShadowMaps", "M4");
-
-            // The camera: IRenderView's world-to-view matrix and projection, converted to reverse-Z;
-            // the light: the light manager's sky light and colours (M2.8).
-            ::rendvk::gfx::CommandList* sceneCommands = 0;
-            {
-                IRenderView* const view = rendererGetRenderView();
-                const float* const cameraMatrix = view->getViewMatrixPtr()->m;
-                const float nearPlane = view->getNearPlane();
-                const ::rendvk::scene::View sceneView = ::rendvk::scene::makeView(
-                    view->getInverseViewMatrixPtr()->m, view->getProjectionMatrixPtr()->m,
-                    &cameraMatrix[12], nearPlane, nearPlane + view->getFarPlane(),
-                    view->getProjectionMode() == 1);
-                sceneCommands = ::rendvk::scene::begin(sceneView, ::rendvk::scene::readLighting());
-            }
-            if (!sceneCommands)
-            {
-                // No scene this frame (the window has no area, or no device): the D3D9 frame clear.
-                flushRenderTargetsSeam();
-                IDirect3DDevice9* dev = static_cast<RendDX9Base*>(g_rendererBase)->device;
-                dev->Clear(0, 0, 7, 0, 1.0f, 0);
-            }
 
             if (sw(1695) && geom::g_ParticleSystemManager)
             {
@@ -75,6 +55,28 @@
                 typedef void (__thiscall* TimeFn)(void*, float);
                 reinterpret_cast<TimeFn>((*reinterpret_cast<void***>(m_objectDrawer))[6])(
                     m_objectDrawer, timeF);
+            }
+
+            // The scene opens after the walk, so its culling pass sees the frame's touches (M3.9). The
+            // camera: IRenderView's world-to-view matrix and projection, converted to reverse-Z; the
+            // light: the light manager's sky light and colours (M2.8).
+            ::rendvk::gfx::CommandList* sceneCommands = 0;
+            {
+                IRenderView* const view = rendererGetRenderView();
+                const float* const cameraMatrix = view->getViewMatrixPtr()->m;
+                const float nearPlane = view->getNearPlane();
+                const ::rendvk::scene::View sceneView = ::rendvk::scene::makeView(
+                    view->getInverseViewMatrixPtr()->m, view->getProjectionMatrixPtr()->m,
+                    &cameraMatrix[12], nearPlane, nearPlane + view->getFarPlane(),
+                    view->getProjectionMode() == 1);
+                sceneCommands = ::rendvk::scene::begin(sceneView, ::rendvk::scene::readLighting());
+            }
+            if (!sceneCommands)
+            {
+                // No scene this frame (the window has no area, or no device): the D3D9 frame clear.
+                flushRenderTargetsSeam();
+                IDirect3DDevice9* dev = static_cast<RendDX9Base*>(g_rendererBase)->device;
+                dev->Clear(0, 0, 7, 0, 1.0f, 0);
             }
 
             ::rendvk::scene::skip("queue RSMTZOnly (bundled-mesh depth)", "M3");

@@ -346,6 +346,9 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     s.frame.offset = static_cast<uint32_t>(constants.offset);
     s.view = view;
 
+    // The GPU scene's culling pass runs outside the scene pass, with this frame's camera (M3.9).
+    gpuscene::cull(*cmd);
+
     gfx::PassDesc pass;
     pass.name = "scene";
     pass.colourCount = 1;

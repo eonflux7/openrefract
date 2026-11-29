@@ -1,4 +1,4 @@
-// rend-rewrite M3.6: the GPU scene.
+// rend-rewrite M3.6, M3.9: the GPU scene.
 //
 // The world's meshes and their instances, kept in GPU buffers for as long as the content lives:
 // - a mesh is a geometry in the geometry pool (Mesh/Mesh.h), its parts (a triangle-list range and a
@@ -9,9 +9,11 @@
 //   one before it, its opacity and its baked inputs.
 // Both are registered once and changed only when something about them changes; setters compare
 // with what the scene holds, so a caller can hand over its current values every frame and only real
-// changes travel to the GPU. Each frame the instances to draw are touched (the frame's live list)
-// and the world half draws the opaque and the transparent bucket in their places in the scene pass
-// (Scene/Scene.h). Every shading model's scene entry reads the records through
+// changes travel to the GPU. Each frame the instances to draw are touched (the frame's live list);
+// before the scene pass opens, a compute pass (Shaders/cull.slang) culls the live list against the
+// view, picks each instance's level and writes the opaque draws, and the world half draws the
+// opaque bucket with indirect draws and the transparent one from the CPU in their places in the
+// scene pass (Scene/Scene.h). Every shading model's scene entry reads the records through
 // Shaders/meshscene.slang, the draw's index arriving as its first instance.
 //
 // No D3D or engine type appears here, and nothing here knows retail content (README, Rules): the
@@ -153,10 +155,11 @@ void setBaked(InstanceId instance, const Baked& baked);
 // touching twice in a frame draws it once.
 void touch(InstanceId instance);
 
-// Opaque parts are sorted to change state least and drawn with their material's pipeline;
-// transparent ones (an instance whose opacity is below 1, or a blended material) back to front by
-// their instance's position, with the blended form of their pipeline, so they blend over what is
-// drawn and test depth without writing it.
+// Opaque parts are culled and drawn on the GPU: one indirect draw for each pipeline and index buffer
+// in use, its draws in the order the culling pass wrote them. Transparent ones (an instance whose
+// opacity is below 1, or a blended material) are culled on the CPU and drawn back to front by their
+// instance's position, with the blended form of their pipeline, so they blend over what is drawn and
+// test depth without writing it.
 enum class Bucket : uint8_t
 {
     opaque,
@@ -166,10 +169,14 @@ enum class Bucket : uint8_t
 // Starts the frame's live list empty.
 void beginFrame();
 
-// Draws the bucket's parts of the instances touched so far into the scene pass open on `cmd`
-// (scene::begin), with its frame constants and camera. The first draw of a frame uploads the
-// changes, builds both buckets from the live list and draws the opaque one; touches after it are
-// drawn the next frame.
+// Prepares the frame's draws from the instances touched so far, outside a pass on `cmd`, with the
+// camera scene::begin set (it calls this before it opens the scene pass): uploads the changes,
+// builds the transparent bucket and runs the culling pass over the opaque instances. Touches after
+// it are drawn the next frame; later calls in the frame do nothing.
+void cull(gfx::CommandList& cmd);
+
+// Draws the bucket into the scene pass open on `cmd`, with its frame constants. Draws nothing in a
+// frame that cull() has not prepared.
 void draw(gfx::CommandList& cmd, Bucket bucket);
 
 // Ends the frame: hands its counters to the device's timing (Device::addCount: "gpuscene <name>").
@@ -179,24 +186,31 @@ void endFrame();
 // instance is removed.
 void logCounts(const char* when);
 
-// Gives the standard surface (Material/Standard.h) its scene-pass entry, Shaders/standardscene.slang.
-// Called with the scene's (scene::prepare), after the material system is prepared.
+// Makes the culling pass's pipeline and gives the standard surface (Material/Standard.h) its
+// scene-pass entry, Shaders/standardscene.slang. Called with the scene's (scene::prepare), after the
+// material system is prepared.
 void prepare();
 
 // Drops the GPU buffers; the scene's CPU copies stay, and the next draw uploads them again. Called
 // when the device goes (scene::release).
 void release();
 
-// The counts of the last frame drawn.
+// The counts of the last frame drawn. The culling pass's counts (visible to droppedDraws) cover
+// the opaque draws and are read back from the GPU without waiting, so they are those of a frame up
+// to three frames earlier.
 struct Stats
 {
     uint32_t meshes = 0;
     uint32_t instances = 0;
     uint32_t live = 0;               // instances touched
     uint32_t changedTransforms = 0;  // transforms set to a different value
-    uint32_t draws = 0;
-    uint32_t levelDraws = 0;         // draws of a coarser level's parts
-    uint64_t triangles = 0;          // drawn
+    uint32_t visible = 0;            // opaque instances in the view
+    uint32_t draws = 0;              // opaque draws
+    uint32_t levelDraws = 0;         // of them, draws of a coarser level's parts
+    uint64_t triangles = 0;          // in the opaque draws
+    uint32_t droppedDraws = 0;       // past their bin's capacity; 0 unless the capacities are wrong
+    uint32_t transparentDraws = 0;
+    uint32_t bins = 0;               // indirect draws
     uint64_t uploadedBytes = 0;      // records uploaded
 };
 Stats stats();

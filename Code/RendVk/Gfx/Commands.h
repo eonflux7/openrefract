@@ -290,11 +290,32 @@ struct PipelineDesc
     const char* name = nullptr;  // shown in logs; not part of the pipeline's identity
 };
 
+// A compute pipeline (Device::createComputePipeline), made from one entry point of a shader pack
+// module. It shares the graphics pipelines' handles, layout and push constants.
+struct ComputePipelineDesc
+{
+    const char* module = nullptr;
+    const char* entry = "csMain";
+    const char* name = nullptr;  // shown in logs; not part of the pipeline's identity
+};
+
 enum class IndexType : uint8_t
 {
     uint16,
     uint32,
 };
+
+// One indexed draw read by CommandList::drawIndexedIndirect, as a shader writes it: 20 bytes, the
+// fields of drawIndexed in Vulkan's order.
+struct DrawIndexedArgs
+{
+    uint32_t indexCount;
+    uint32_t instanceCount;
+    uint32_t firstIndex;
+    int32_t vertexOffset;
+    uint32_t firstInstance;
+};
+static_assert(sizeof(DrawIndexedArgs) == 20, "DrawIndexedArgs is VkDrawIndexedIndirectCommand");
 
 } // namespace gfx
 } // namespace rendvk

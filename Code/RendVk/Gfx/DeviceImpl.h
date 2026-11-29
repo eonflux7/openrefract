@@ -271,6 +271,7 @@ struct Device::Impl
     ShaderPack* pack = nullptr;
     std::map<std::string, VkShaderModule> modules;
     std::vector<VkPipeline> pipelines;
+    std::vector<uint8_t> pipelineIsCompute;  // by handle index - 1 (M3.9)
     std::unordered_map<std::string, uint32_t> pipelineKeys;
 
     Frame frames[kFramesInFlight];

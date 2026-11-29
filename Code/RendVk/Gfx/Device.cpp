@@ -144,6 +144,7 @@ struct Features
     void require()
     {
         core.features.samplerAnisotropy = VK_TRUE;
+        core.features.drawIndirectFirstInstance = VK_TRUE;  // the GPU scene's draw index (M3.9)
         v11.shaderDrawParameters = VK_TRUE;  // Slang reads SV_VertexID as VertexIndex - BaseVertex
         v12.timelineSemaphore = VK_TRUE;
         v12.descriptorIndexing = VK_TRUE;
@@ -154,6 +155,7 @@ struct Features
         v12.descriptorBindingStorageBufferUpdateAfterBind = VK_TRUE;
         v12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
         v12.bufferDeviceAddress = VK_TRUE;
+        v12.drawIndirectCount = VK_TRUE;
         v13.dynamicRendering = VK_TRUE;
         v13.synchronization2 = VK_TRUE;
         v13.shaderDemoteToHelperInvocation = VK_TRUE;  // Slang lowers discard to demote
@@ -163,6 +165,7 @@ struct Features
     const char* missing() const
     {
         if (!core.features.samplerAnisotropy) return "samplerAnisotropy";
+        if (!core.features.drawIndirectFirstInstance) return "drawIndirectFirstInstance";
         if (!v11.shaderDrawParameters) return "shaderDrawParameters";
         if (!v12.timelineSemaphore) return "timelineSemaphore";
         if (!v12.descriptorIndexing) return "descriptorIndexing";
@@ -173,6 +176,7 @@ struct Features
         if (!v12.descriptorBindingStorageBufferUpdateAfterBind) return "descriptorBindingStorageBufferUpdateAfterBind";
         if (!v12.shaderSampledImageArrayNonUniformIndexing) return "shaderSampledImageArrayNonUniformIndexing";
         if (!v12.bufferDeviceAddress) return "bufferDeviceAddress";
+        if (!v12.drawIndirectCount) return "drawIndirectCount";
         if (!v13.dynamicRendering) return "dynamicRendering";
         if (!v13.synchronization2) return "synchronization2";
         if (!v13.shaderDemoteToHelperInvocation) return "shaderDemoteToHelperInvocation";

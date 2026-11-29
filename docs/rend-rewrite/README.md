@@ -63,6 +63,10 @@ them, the D3D9 stand-in and the texture bridge from the build (PLAN.md).
 - Inside the layer, plain Vulkan: no abstract backend interface and no code written for a second
   backend until one exists.
 - Memory through VMA, vendored and pinned in `Code/RendVk/External/vma/`.
+- Compute and indirect draws (M3.9): compute pipelines share the graphics pipelines' layout and push
+  constants; `dispatch`, `fill` and `copy` run outside a pass behind conservative memory barriers on
+  both sides, so what one writes is visible to every later command; `drawIndexedIndirect` draws a
+  count the GPU wrote. The device needs `drawIndirectCount` and `drawIndirectFirstInstance`.
 - Debug builds run with the validation layers on; the frame should stay validation-clean.
 
 ## Shaders
@@ -271,25 +275,38 @@ before the frame's first draw (a table that outgrows its buffer moves into one t
 Setters compare with what the scene holds, so the retail layer hands over its current values every
 frame and only real changes travel. A transform set in a frame makes the one held before it the
 previous transform; an instance that did not move has its previous transform caught up the frame
-after. Each frame the instances to draw are touched; the first draw of the frame builds both buckets
-from that live list (every part of each instance's variant, with the pipeline its material calls
-for), sorts the opaque bucket by pipeline, material and mesh and the transparent one (opacity below
-1, or a blended material) back to front, and writes one 8-byte draw record (instance, part) per
-draw into transient memory. Each draw is an indexed draw whose first instance is its record's
-index. Every model's scene entry reads the records through `Shaders/meshscene.slang` (the draw,
+after. Each frame the instances to draw are touched (the live list), and the culling pass runs
+before the scene pass opens (since M3.9; `scene::begin` calls `gpuscene::cull`, so the world half
+runs the engine adapter's walk before it opens the scene):
+
+- **Opaque draws are culled and written on the GPU.** Each part's material and the mesh's index
+  buffer put the part in a *bin*: the draws that share a pipeline and an index buffer. The CPU sums,
+  for each bin, the most parts each live instance's variant can draw there (its own parts or any
+  level's) and lays the bins' runs out one after another. `Shaders/cull.slang` then runs one thread
+  per live instance: it tests the variant's box, placed in the world, against the view's six
+  planes, picks the level (below), and appends one indexed indirect draw and one 8-byte draw record
+  (instance, part) per part to the part's bin, whose word in the count buffer counts them. The
+  world half draws each bin with one indirect count draw (`CommandList::drawIndexedIndirect`),
+  bins ordered by pipeline; the draws inside a bin are in the order the threads wrote them. A
+  draw's first instance is its record's index.
+- **Transparent draws stay on the CPU** (an instance whose opacity is below 1, and a blended
+  material's parts): the same box test, the same level choice, sorted back to front, written as draw
+  records into transient memory and drawn one by one.
+ Every model's scene entry reads the records through `Shaders/meshscene.slang` (the draw,
 part, instance and mesh records, the vertex pulled through the bindless table and placed in the
 world, the baked inputs, and the lit, premultiplied result `meshShade` with `shade()` from Lighting
 below); the standard surface's entry is `Shaders/standardscene.slang`, registered by
 `gpuscene::prepare`. The world half draws the opaque bucket where retail flushes its world queues
-and the transparent bucket where it flushes its transparency queue. No culling yet: an instance is
-drawn when the engine's walk reaches it (M3.9 culls on the GPU).
+and the transparent bucket where it flushes its transparency queue. The engine's walk still decides
+which instances are live (its distance cull and fade, and the object flags only it sees); the
+culling pass only removes those outside the view. Occlusion culling is M6 (decisions).
 
 **Levels of detail (M3.8).** A variant may carry a chain of coarser levels, each a set of parts and
-its error: the largest distance of its surface from the variant's, in the mesh's units. When the
-buckets are built, each instance draws the coarsest level whose error, scaled by the instance's
-largest axis and projected at the distance of the variant's bounding sphere (the near plane at
-least), stays below one pixel of the swapchain's height; a variant without levels draws as it is.
-This choice is made on the CPU until M3.9 moves it into the culling pass. The chains are made at
+its error: the largest distance of its surface from the variant's, in the mesh's units. Each frame
+an instance draws the coarsest level whose error, scaled by the instance's largest axis and
+projected at the distance of the variant's bounding sphere (the near plane at least), stays below
+one pixel of the swapchain's height; a variant without levels draws as it is. The culling pass
+makes this choice for opaque instances, the CPU the same one for transparent ones. The chains are made at
 import by `Code/RendVk/Lod/` with meshoptimizer's simplifier (vendored, `External/meshoptimizer/`):
 each part is simplified on its own with the vertices it shares with another part locked, so parts
 and materials that meet keep meeting, and small disconnected pieces are pruned once the error
@@ -297,8 +314,7 @@ allows; levels aim at half the triangles of the one before, and the chain ends a
 levels, when a level keeps more than 85% of the one before, or below eight triangles. Each level
 starts from the one before and adds its error, and its indices are ordered for the vertex cache.
 Simplification only removes vertices, so every level draws LOD 0's vertices with all their
-attributes and reads its lightmap. The counts `gpuscene level draws` and `gpuscene triangles` reach
-the timing file.
+attributes and reads its lightmap.
 
 The retail side (`Mesh/StaticMeshDraw.inc`, `Mesh/StaticMeshScene.cpp`): the Vulkan
 `StaticMesh::draw` is a touch. It keeps retail's early outs (the fade, the renderer's switches for
@@ -321,7 +337,10 @@ The scene logs `[rend-vk] gpuscene: empty` when its last instance goes and its c
 renderer's level-unload event; `tools/rendvk/reload.txt` waits for the first after the disconnect.
 With timing on, each frame's line carries counts (`Device::addCount`, `n:<name>=<value>`;
 `frametimes.py` prints them per label): the scene's instances, live instances, changed transforms,
-draws and uploaded bytes, and the census of the engine adapter's walk (`Adapter/Census.cpp`):
+uploaded bytes, transparent draws and indirect draws (bins drawn); the culling pass's visible
+instances, draws, level draws (draws of a coarser level), triangles and dropped draws (past a bin's
+capacity, so 0 unless the capacities are wrong), copied into a readback buffer and read when it comes
+round again, so up to three frames old; and the census of the engine adapter's walk (`Adapter/Census.cpp`):
 objects, geometries by type, bundled part matrices and skinned bones and how many of each changed
 since the geometry was last walked. The timing file's `cpu:` items time `object drawer` (the
 adapter's deferred pass), `static mesh touch` (each touch) and `terrain walk`.

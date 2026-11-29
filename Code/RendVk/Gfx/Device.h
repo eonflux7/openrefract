@@ -121,6 +121,10 @@ public:
     // for a pipeline made after the first present, since those can stall a frame.
     Pipeline createPipeline(const PipelineDesc& desc);
 
+    // Makes a compute pipeline, or returns the one made earlier from the same module and entry
+    // point, as createPipeline does (M3.9).
+    Pipeline createComputePipeline(const ComputePipelineDesc& desc);
+
     // Reserves `size` bytes that the CPU writes and the GPU reads in the frame being built only:
     // per-draw constants, dynamic vertices and indices. Valid until that frame's present; the GPU
     // reads them during that frame, and the memory is reused two frames later. `alignment` is a
@@ -235,7 +239,7 @@ public:
 
     void setViewport(const Viewport& viewport);
     void setScissor(const Rect& rect);  // clipped to the render area
-    void setPipeline(Pipeline pipeline);
+    void setPipeline(Pipeline pipeline);  // a graphics pipeline
     void setStencil(uint8_t reference, uint8_t compareMask = 0xFF, uint8_t writeMask = 0xFF);
     void setBlendConstants(const Colour& colour);
     // Up to 128 bytes, visible to every stage; `offset` and `size` are multiples of 4.
@@ -245,6 +249,29 @@ public:
     void draw(uint32_t vertexCount, uint32_t instanceCount = 1, uint32_t firstVertex = 0, uint32_t firstInstance = 0);
     void drawIndexed(uint32_t indexCount, uint32_t instanceCount = 1, uint32_t firstIndex = 0,
                      int32_t vertexOffset = 0, uint32_t firstInstance = 0);
+
+    // Draws up to `maxDraws` indexed draws whose arguments (DrawIndexedArgs) lie one after another
+    // in `args` from `argsOffset`; the number drawn is the 32-bit count at `countOffset` in `count`,
+    // capped at `maxDraws`. Both buffers are made with BufferUsage::indirect; the index buffer and
+    // pipeline are the ones set. Inside a pass (M3.9).
+    void drawIndexedIndirect(Buffer args, uint64_t argsOffset, Buffer count, uint64_t countOffset, uint32_t maxDraws);
+
+    // Runs a compute pipeline over `x` by `y` by `z` workgroups with `pushSize` bytes of push
+    // constants (up to 128), outside a pass. Barriers make everything written before it visible
+    // to it, and what it writes visible to every later command (draws, indirect arguments, copies,
+    // dispatches). With timing on it is timed under `name` like a pass (M3.9).
+    void dispatch(Pipeline pipeline, const void* push, uint32_t pushSize, uint32_t x, uint32_t y = 1, uint32_t z = 1,
+                  const char* name = nullptr);
+
+    // Sets `size` bytes of a buffer from `offset` (both multiples of 4) to the 32-bit `value`,
+    // outside a pass, ordered after every earlier command and before every later one. Returns
+    // false, after logging why, for a stale handle or a range outside the buffer (M3.9).
+    bool fill(Buffer buffer, uint64_t offset, uint64_t size, uint32_t value);
+
+    // Copies `size` bytes between buffers, outside a pass, ordered like fill; a readback
+    // destination is visible to the host once the frame is done. Returns false, after logging why,
+    // for a stale handle or a range outside either buffer (M3.9).
+    bool copy(Buffer src, uint64_t srcOffset, Buffer dst, uint64_t dstOffset, uint64_t size);
 
     // Copies one mip level of one layer of a texture made with TextureUsage::copySource into a
     // buffer at `offset`, rows tightly packed. Outside a pass only. Returns false, after logging

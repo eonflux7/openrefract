@@ -169,6 +169,7 @@ CommandList* Device::beginFrame()
     if (!check(vkBeginCommandBuffer(f.cmd, &begin), "vkBeginCommandBuffer"))
         return nullptr;
     d.bindTable(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS);
+    d.bindTable(f.cmd, VK_PIPELINE_BIND_POINT_COMPUTE);
     if (d.timer)
         d.timer->beginCommands(f.cmd, d.frameIndex, true);
     d.recording = true;
@@ -353,6 +354,7 @@ bool Device::finish()
         return false;
     }
     d.bindTable(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS);
+    d.bindTable(f.cmd, VK_PIPELINE_BIND_POINT_COMPUTE);
     if (d.timer)
         d.timer->beginCommands(f.cmd, d.frameIndex, false);
     return true;
@@ -611,9 +613,9 @@ void CommandList::setScissor(const Rect& rect)
 void CommandList::setPipeline(Pipeline pipeline)
 {
     Device::Impl& d = d_;
-    if (!pipeline || pipeline.index > d.pipelines.size())
+    if (!pipeline || pipeline.index > d.pipelines.size() || d.pipelineIsCompute[pipeline.index - 1])
     {
-        d.warnOnce("setPipeline: not a pipeline handle; skipped");
+        d.warnOnce("setPipeline: not a graphics pipeline handle; skipped");
         return;
     }
     vkCmdBindPipeline(d.frames[d.frameIndex].cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d.pipelines[pipeline.index - 1]);
@@ -682,6 +684,126 @@ void CommandList::drawIndexed(uint32_t indexCount, uint32_t instanceCount, uint3
     if (drawable(d_, "drawIndexed") && indexCount && instanceCount)
         vkCmdDrawIndexed(d_.frames[d_.frameIndex].cmd, indexCount, instanceCount, firstIndex, vertexOffset,
                          firstInstance);
+}
+
+void CommandList::drawIndexedIndirect(Buffer args, uint64_t argsOffset, Buffer count, uint64_t countOffset,
+                                      uint32_t maxDraws)
+{
+    Device::Impl& d = d_;
+    if (!drawable(d, "drawIndexedIndirect") || !maxDraws)
+        return;
+    const BufferRecord* a = d.buffers.get(args);
+    const BufferRecord* c = d.buffers.get(count);
+    if (!a || !c || argsOffset % 4 || countOffset % 4 || countOffset + 4 > c->size ||
+        argsOffset + uint64_t(maxDraws) * sizeof(DrawIndexedArgs) > a->size)
+    {
+        d.warnOnce("drawIndexedIndirect: a stale buffer or a range outside it; skipped");
+        return;
+    }
+    vkCmdDrawIndexedIndirectCount(d.frames[d.frameIndex].cmd, a->buffer, argsOffset, c->buffer, countOffset, maxDraws,
+                                  sizeof(DrawIndexedArgs));
+}
+
+namespace {
+
+// Everything earlier, of any stage, before everything later: the layer's conservative barrier for
+// buffers that compute, fills and copies write (M3.9).
+void memoryBarrier(VkCommandBuffer cmd)
+{
+    VkMemoryBarrier2 b{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+    b.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    b.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
+    b.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_2_HOST_BIT;
+    b.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT | VK_ACCESS_2_HOST_READ_BIT;
+    VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    dep.memoryBarrierCount = 1;
+    dep.pMemoryBarriers = &b;
+    vkCmdPipelineBarrier2(cmd, &dep);
+}
+
+} // namespace
+
+void CommandList::dispatch(Pipeline pipeline, const void* push, uint32_t pushSize, uint32_t x, uint32_t y, uint32_t z,
+                           const char* name)
+{
+    Device::Impl& d = d_;
+    if (d.pass.open)
+    {
+        d.warnOnce("dispatch inside a pass; skipped");
+        return;
+    }
+    if (!pipeline || pipeline.index > d.pipelines.size() || !d.pipelineIsCompute[pipeline.index - 1])
+    {
+        d.warnOnce("dispatch: not a compute pipeline handle; skipped");
+        return;
+    }
+    if (pushSize > kPushConstantBytes || pushSize % 4 || (pushSize && !push))
+    {
+        d.warnOnce("dispatch: push constants past the 128 bytes or not in whole words; skipped");
+        return;
+    }
+    if (!x || !y || !z)
+        return;
+    VkCommandBuffer cmd = d.frames[d.frameIndex].cmd;
+    memoryBarrier(cmd);
+    if (d.timer)
+        d.timer->beginPass(cmd, d.frameIndex, name ? name : "dispatch");
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, d.pipelines[pipeline.index - 1]);
+    if (pushSize)
+        vkCmdPushConstants(cmd, d.pipelineLayout, kPushStages, 0, pushSize, push);
+    vkCmdDispatch(cmd, x, y, z);
+    if (d.timer)
+        d.timer->endPass(cmd, d.frameIndex);
+    memoryBarrier(cmd);
+}
+
+bool CommandList::fill(Buffer buffer, uint64_t offset, uint64_t size, uint32_t value)
+{
+    Device::Impl& d = d_;
+    if (d.pass.open)
+    {
+        d.warnOnce("fill inside a pass; skipped");
+        return false;
+    }
+    const BufferRecord* b = d.buffers.get(buffer);
+    if (!b || offset % 4 || size % 4 || offset > b->size || size > b->size - offset)
+    {
+        logf("fill: a stale buffer or a range outside it or not in whole words");
+        return false;
+    }
+    if (!size)
+        return true;
+    VkCommandBuffer cmd = d.frames[d.frameIndex].cmd;
+    memoryBarrier(cmd);
+    vkCmdFillBuffer(cmd, b->buffer, offset, size, value);
+    memoryBarrier(cmd);
+    return true;
+}
+
+bool CommandList::copy(Buffer src, uint64_t srcOffset, Buffer dst, uint64_t dstOffset, uint64_t size)
+{
+    Device::Impl& d = d_;
+    if (d.pass.open)
+    {
+        d.warnOnce("copy inside a pass; skipped");
+        return false;
+    }
+    const BufferRecord* s = d.buffers.get(src);
+    const BufferRecord* t = d.buffers.get(dst);
+    if (!s || !t || srcOffset > s->size || size > s->size - srcOffset || dstOffset > t->size ||
+        size > t->size - dstOffset)
+    {
+        logf("copy: a stale buffer or a range outside one");
+        return false;
+    }
+    if (!size)
+        return true;
+    VkCommandBuffer cmd = d.frames[d.frameIndex].cmd;
+    memoryBarrier(cmd);
+    const VkBufferCopy region{srcOffset, dstOffset, size};
+    vkCmdCopyBuffer(cmd, s->buffer, t->buffer, 1, &region);
+    memoryBarrier(cmd);
+    return true;
 }
 
 bool CommandList::copyToBuffer(Texture texture, uint32_t mip, uint32_t layer, Buffer buffer, uint64_t offset)

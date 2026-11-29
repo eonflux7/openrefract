@@ -195,6 +195,7 @@ void Device::Impl::destroyPipelines()
     for (VkPipeline p : pipelines)
         vkDestroyPipeline(device, p, nullptr);
     pipelines.clear();
+    pipelineIsCompute.clear();
     pipelineKeys.clear();
     for (auto& m : modules)
         vkDestroyShaderModule(device, m.second, nullptr);
@@ -341,6 +342,56 @@ Pipeline Device::createPipeline(const PipelineDesc& desc)
         return refuse("Vulkan refused it");
     d.nameObject(VK_OBJECT_TYPE_PIPELINE, reinterpret_cast<uint64_t>(pipeline), desc.name);
     d.pipelines.push_back(pipeline);
+    d.pipelineIsCompute.push_back(0);
+    const uint32_t index = static_cast<uint32_t>(d.pipelines.size());
+    d.pipelineKeys.emplace(key, index);
+    if (d.presented)
+        logf("pipeline %s made after the first present (%zu pipelines)", name, d.pipelines.size());
+    return Pipeline{index};
+}
+
+Pipeline Device::createComputePipeline(const ComputePipelineDesc& desc)
+{
+    Impl& d = *impl_;
+    const char* name = desc.name ? desc.name : "(unnamed)";
+    if (!desc.module || !desc.entry)
+    {
+        logf("createComputePipeline %s: no module or entry point", name);
+        return Pipeline();
+    }
+    // Graphics keys start with the module and two entry names; a leading 'c' and a NUL keep the
+    // two kinds apart.
+    std::string key = "c";
+    key.push_back('\0');
+    key.append(desc.module);
+    key.push_back('\0');
+    key.append(desc.entry);
+    auto cached = d.pipelineKeys.find(key);
+    if (cached != d.pipelineKeys.end())
+        return Pipeline{cached->second};
+
+    const VkShaderModule module = d.module(desc.module);
+    if (!module)
+    {
+        logf("createComputePipeline %s: no shader module", name);
+        return Pipeline();
+    }
+    VkComputePipelineCreateInfo info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+    info.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    info.stage.module = module;
+    info.stage.pName = desc.entry;
+    info.layout = d.pipelineLayout;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    if (!check(vkCreateComputePipelines(d.device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline),
+               "vkCreateComputePipelines"))
+    {
+        logf("createComputePipeline %s: Vulkan refused it", name);
+        return Pipeline();
+    }
+    d.nameObject(VK_OBJECT_TYPE_PIPELINE, reinterpret_cast<uint64_t>(pipeline), desc.name);
+    d.pipelines.push_back(pipeline);
+    d.pipelineIsCompute.push_back(1);
     const uint32_t index = static_cast<uint32_t>(d.pipelines.size());
     d.pipelineKeys.emplace(key, index);
     if (d.presented)

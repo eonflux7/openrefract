@@ -88,8 +88,9 @@ struct FrameRef
 };
 
 // Starts the frame's scene: ends a pass the D3D9 stand-in left open, makes or resizes the targets,
-// writes the frame constants (the camera of `view`, the light of `lighting`) and opens the scene
-// pass, clearing colour and depth. Returns the frame's command list with the pass open, its
+// writes the frame constants (the camera of `view`, the light of `lighting`), runs the GPU scene's
+// culling pass over the instances touched so far (gpuscene::cull) and opens the scene pass,
+// clearing colour and depth. Returns the frame's command list with the pass open, its
 // viewport the whole target with D3D9's depth range, or null if the scene cannot draw this frame
 // (no device, the window has no area, a target could not be made; logged once per reason). A null
 // return leaves the frame as it was: end() then does nothing.
