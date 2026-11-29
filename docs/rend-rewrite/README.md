@@ -1129,3 +1129,12 @@ Newest last. A decision that replaces an earlier one says so.
   states its grid squares' triangle split, which the retail import takes from the cluster. The
   stitched lightmap's shadow channel is temporary, as M3 decision 13 says for meshes (owner
   decision, M4 plan review).
+- 2026-11-29: Where height regions meet, the edge takes the coarser side's spacing and the finer
+  side's heights: the coarser side's edge vertices take the finer side's heights at their shared
+  vertices, and the finer side's edge vertices between them lie on the line between those. This
+  replaces "the finer side's edge vertices take the coarser side's spacing and heights": M4.1 found
+  the ring's inner edge up to 147 m from the primary's (Midnight Sun), so the old rule would have
+  moved the primary's edge that far from the physics ground, where the new one moves it at most
+  4.7 m and lets the ring's first cell take the step. The terrain's whole-terrain textures have a
+  budget of 64 MB per level, and the layer weights are a texture array of slices of up to four
+  layers (the retail import: two BC1 slices of three) (owner decision, M4.1).

@@ -11,7 +11,7 @@ task can move as long as those come first.
 
 | ID   | Task                                             | Status | After      |
 | ---- | ------------------------------------------------ | ------ | ---------- |
-| M4.1 | [Terrain census](m4/01-terrain-census.md)        | todo   |            |
+| M4.1 | [Terrain census](m4/01-terrain-census.md)        | done   |            |
 | M4.2 | [Height import](m4/02-height-import.md)          | todo   | M4.1       |
 | M4.3 | [World-space layers](m4/03-world-layers.md)      | todo   | M4.1       |
 | M4.4 | [CDLOD traversal](m4/04-cdlod-traversal.md)      | todo   | M4.2       |
@@ -40,8 +40,10 @@ Owner decisions of 2026-11-29. The full entries, dated, are in the
 4. **Height regions at mixed resolution.** The native terrain takes a list of height regions, each
    a world rectangle with its own sample spacing and a priority, its edges on node boundaries. Each
    node reads the finest region that covers it whole; one traversal and one draw cover them all.
-   Where regions meet, the finer side's edge vertices take the coarser side's spacing and heights, so
-   there are no cracks. The retail import gives two: the primary, and the ring merged into one coarse
+   Where regions meet, the edge takes the coarser side's spacing and the finer side's heights: the
+   coarser side's edge vertices take the finer side's heights there, and the finer side's edge
+   vertices between them lie on the line between those, so there are no cracks (amended after
+   M4.1). The retail import gives two: the primary, and the ring merged into one coarse
    region over the whole terrain. A region also states how its grid squares split into triangles,
    so the drawn ground can match the ground its source uses; the retail import gives the cluster's
    split (M4.1).

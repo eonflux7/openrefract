@@ -11,7 +11,7 @@ The terrain drawn from the node lists.
   each square as the node's region states (decision 4), so where nodes reach the region's spacing
   unmorphed, the drawn ground is the region's source ground (for the retail import, physics).
 - Regions at mixed resolution (decision 4): each node reads its region, and where regions meet, the
-  finer side's edge vertices take the coarser side's spacing and heights, so there are no cracks.
+  edge takes the coarser side's spacing and the finer side's heights, so there are no cracks.
 - The terrain surface evaluated with world-space inputs (M4.3).
 - The layer fade takes the surface's own distances, set by content or the quality settings
   (decision 10), where M3.10 took retail's culler's LOD 0 morph distances; the import's tracking of

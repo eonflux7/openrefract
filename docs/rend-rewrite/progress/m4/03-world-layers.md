@@ -16,7 +16,7 @@ The terrain surface's inputs become world-space (decisions 3 and 5).
   weights); vanilla's six are what the import fills. Macro colour and variation strength are
   optional, and content without them takes no special case (decision 3).
 - The retail import (`Import/Terrain.{h,cpp}`) stitches each patch's maps into those textures,
-  removing border texels, turning the per-patch layer masks into weights and building mips across
+  copying their blocks (the maps carry no duplicated border, M4.1), turning the per-patch layer masks into weights and building mips across
   patch edges, within M4.1's budget. The ring's maps go in the coarse textures over the ring.
 - The check (`Material/TerrainCheck.cpp`) covers the world-space inputs, and a terrain with no macro
   colour fading to its layers' far colours.
