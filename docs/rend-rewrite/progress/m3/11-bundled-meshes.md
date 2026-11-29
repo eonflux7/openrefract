@@ -18,7 +18,12 @@ Status: see the [index](../m3-native-base.md).
   - animated UVs (6 materials) → a per-instance UV transform;
   - the SpecularLUT is dropped, and the env-mapped techniques need no translation (M3.4's specular
     ambient).
-- **Instances** come through the adapter with a transform per part (M3.7).
+- **Instances** come through the adapter with a transform per part (M3.7). The bundled mesh's own
+  touch, called by the adapter's deferred pass in place of the D3D9 draw half, makes the
+  translations M3.7's scope lists: geom and LOD to variant, first person (the FOV override, and the
+  local player's vehicle in first-person view without the top-down camera), the flags, the excluded
+  part as a hidden part, and part 0's matrix in every part when part 1 holds the zero-matrix marker
+  (M3.7 notes).
 - **Passes.** The depth-only queue (`RSMTZOnly`), transparency and the first-person draws go with
   them. First person uses the renderer's second view (`+0xD4`) and draws after the world. Before the
   depth-only queue is mapped, find what content reaches it; if it masks surfaces (water inside

@@ -1,15 +1,14 @@
-// rend-rewrite M3.6: the per-type counts of the ObjectDrawer's walk; see ObjectCensus.h. Built into
-// the renderer image, where the drawer and the geometry types live.
+// rend-rewrite M3.6, M3.7: the per-type counts of the engine adapter's walk; see Census.h. Built into
+// the renderer image, where the geometry types live.
 #include "../../RendDX9Abi/ThunkAbi.h"
 #include "../../BF2/Geom/BundledMesh.h"
 #include "../../BF2/Geom/BundledMeshTemplate.h"
 #include "../../BF2/Geom/IGeometryTemplate.h"
-#include "../../BF2/Geom/ObjectDrawer.h"
 #include "../../BF2/Geom/SkinnedMesh.h"
 #include "../../BF2/Game/Objects/IObject.h"
 #include "../../BF2/Game/Objects/ObjectLayoutAccess.h"
 
-#include "ObjectCensus.h"
+#include "Census.h"
 
 #include "../D3D9Off/Bridge.h"
 
@@ -122,18 +121,17 @@ void countObject(State& s, Counts& c, world::IObject* object)
 
 } // namespace
 
-void objectDrawerCount(void* drawerPointer)
+void objectDrawerCount(const ObjectDrawerSet& visible, const ObjectDrawerSet& drawn)
 {
     ::rendvk::gfx::Device* const device = ::rendvk::bridge::device();
-    if (!device || !device->timing() || !drawerPointer)
+    if (!device || !device->timing())
         return;
     State& s = state();
     ++s.frame;
-    const ObjectDrawer* const drawer = static_cast<const ObjectDrawer*>(drawerPointer);
     Counts c;
-    for (world::IObject* object : drawer->m_visibleSet)
+    for (world::IObject* object : visible)
         countObject(s, c, object);
-    for (world::IObject* object : drawer->m_drawSet)
+    for (world::IObject* object : drawn)
         countObject(s, c, object);
     // Geometries not walked for a while are forgotten (they may be gone, and their addresses reused).
     if (s.frame % 256 == 0)

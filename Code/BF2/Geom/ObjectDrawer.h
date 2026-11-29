@@ -9,6 +9,7 @@
 
 #include "../Core/IBase.h"
 #include "../Math/Plane3.h"
+#include "ObjectDrawerEngine.h"
 
 #include <map>
 #include <vector>
@@ -40,7 +41,7 @@ typedef std::map<unsigned int, ObjectDrawerTreeValue> ObjectDrawerTree;
 // ObjectManager fills these vectors by reference; their layout must match the host STL.
 // Compatibility builds use the VC7.1 allocator-prefixed layout.
 
-typedef std::vector< ::dice::hfe::world::IObject*> ObjectDrawerSet;
+// ObjectDrawerSet: ObjectDrawerEngine.h.
 
 class ObjectDrawer
 {

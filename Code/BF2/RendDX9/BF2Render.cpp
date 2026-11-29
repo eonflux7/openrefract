@@ -95,7 +95,6 @@
 #if defined(BF2_REND_VK)
 #include "../../RendVk/Scene/Scene.h"     // rend-rewrite: the scene frame (RendVk/Scene/BF2RenderWorld.inc)
 #include "../../RendVk/GpuScene/GpuScene.h"   // rend-rewrite: the GPU scene (M3.6)
-#include "../../RendVk/Mesh/ObjectCensus.h"   // rend-rewrite: the walk's per-type counts (M3.6)
 #endif
 
 #include <cstdlib>
@@ -2508,7 +2507,9 @@ bool Renderer::renderFrame(double time, float deltaTime)
         }
         if (sw(1695) && geom::g_ParticleSystemManager)
         {
+            const double particleStart = geom::objectDrawerCountsClockMs();              // [TEMP] counts
             geom::asParticleSystemManager(geom::g_ParticleSystemManager)->update(timeF);
+            geom::objectDrawerCountsParticleDone(particleStart);                         // [TEMP] counts
         }
         if (geom::g_DecalManager)
             static_cast<geom::IDecalManager*>(geom::g_DecalManager)->update(timeF); // +0x30
@@ -2681,9 +2682,11 @@ bool Renderer::renderFrame(double time, float deltaTime)
                 if (m_frameTimeOverlay)                                   // +0x6AC
                     rendererDrawFrameTimeOverlay(this);                   // sub_10029C50
                 // Native object vectors shift the fields following them; use the flag member.
+#if !defined(BF2_REND_VK)   // rend-rewrite M3.7: the adapter has no culling counts; showCullStats refuses
                 if (g_ObjectDrawer
                     && reinterpret_cast<const geom::ObjectDrawer*>(g_ObjectDrawer)->isCullingDebugEnabled())
                     rendererDrawCullingOverlay(this);                     // sub_10029BB0
+#endif
 
                 if (gRender)
                     reinterpret_cast<FlagFn>((*static_cast<void***>(gRender))[10])(
@@ -4555,11 +4558,37 @@ void publishBaseHemiMap()
     raShaderConstantsSetHemiMapInfo(&info.positionX);               // block +0x140
 }
 
-// The ObjectDrawer's primary slots +0x10 / +0x14 are its draw / updateVisible members
-// (Geom/ObjectDrawer.cpp's table forwards to them).
-geom::ObjectDrawer* objectDrawer(void* drawer)
+// The ObjectDrawer's primary slots, through its hand-built table as the fog block dispatches them
+// (Geom/ObjectDrawer.cpp's table forwards to its members). Through the table, the calls reach the
+// Vulkan build's engine adapter in the drawer's place (RendVk/Adapter/Drawer.cpp). Unguarded.
+void objectDrawerDraw(void* drawer, float time)                                   // +0x10
 {
-    return static_cast<geom::ObjectDrawer*>(drawer);
+    typedef void (__thiscall* TimeFn)(void*, float);
+    reinterpret_cast<TimeFn>((*static_cast<void***>(drawer))[0x10 / 4])(drawer, time);
+}
+
+void objectDrawerUpdateVisible(void* drawer, float time)                          // +0x14
+{
+    typedef void (__thiscall* TimeFn)(void*, float);
+    reinterpret_cast<TimeFn>((*static_cast<void***>(drawer))[0x14 / 4])(drawer, time);
+}
+
+void objectDrawerDeferred(void* drawer, float time)                               // +0x18
+{
+    typedef void (__thiscall* TimeFn)(void*, float);
+    reinterpret_cast<TimeFn>((*static_cast<void***>(drawer))[0x18 / 4])(drawer, time);
+}
+
+void objectDrawerRenderAll(void* drawer)                                          // +0x1C
+{
+    typedef void (__thiscall* Fn)(void*);
+    reinterpret_cast<Fn>((*static_cast<void***>(drawer))[0x1C / 4])(drawer);
+}
+
+void objectDrawerRenderObject(void* drawer, void* object)                         // +0x20
+{
+    typedef void (__thiscall* ObjectFn)(void*, void*);
+    reinterpret_cast<ObjectFn>((*static_cast<void***>(drawer))[0x20 / 4])(drawer, object);
 }
 
 // StaticMeshRenderer primary +0x18 stores its enable byte (+0x04).
@@ -5024,8 +5053,8 @@ bool Renderer::renderScene(double time, const RenderFlags* flags, void* drawObje
     {
         publishBaseHemiMap();
         objectDrawerSetRenderView(m_objectDrawer, getRenderView());               // +0x28
-        objectDrawer(m_objectDrawer)->updateVisible(timeF);                       // +0x14
-        objectDrawer(m_objectDrawer)->draw(timeF);                                // +0x10
+        objectDrawerUpdateVisible(m_objectDrawer, timeF);                       // +0x14
+        objectDrawerDraw(m_objectDrawer, timeF);                                // +0x10
     }
 
     if (flags->undergrowth && geom::g_UndergrowthSystem)
@@ -5104,15 +5133,15 @@ bool Renderer::renderScene(double time, const RenderFlags* flags, void* drawObje
         objectDrawerSetRenderView(m_objectDrawer, getRenderView());               // +0x28
         if (flags->worldAlt)
         {
-            objectDrawer(m_objectDrawer)->slot_0x1C();
+            objectDrawerRenderAll(m_objectDrawer);
         }
         else
         {
             if (drawObject)
             {
-                objectDrawer(m_objectDrawer)->slot_0x20(drawObject);
+                objectDrawerRenderObject(m_objectDrawer, drawObject);
             }
-            objectDrawer(m_objectDrawer)->slot_0x18(timeF);
+            objectDrawerDeferred(m_objectDrawer, timeF);
         }
     }
 
@@ -5300,7 +5329,7 @@ bool Renderer::slot_0x34(void* drawObject, const RenderFlags* flags)
     objectDrawerSetRenderView(m_objectDrawer, getRenderView());                   // +0x28
     if (drawObject)
     {
-        objectDrawer(m_objectDrawer)->slot_0x20(drawObject);
+        objectDrawerRenderObject(m_objectDrawer, drawObject);
     }
     if (geom::g_SkinnedMeshRenderer)
         skinnedMeshRendererPathNotification();                                    // listener +0x0C

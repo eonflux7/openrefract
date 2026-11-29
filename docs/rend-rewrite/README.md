@@ -302,10 +302,57 @@ The scene logs `[rend-vk] gpuscene: empty` when its last instance goes and its c
 renderer's level-unload event; `tools/rendvk/reload.txt` waits for the first after the disconnect.
 With timing on, each frame's line carries counts (`Device::addCount`, `n:<name>=<value>`;
 `frametimes.py` prints them per label): the scene's instances, live instances, changed transforms,
-draws and uploaded bytes, and the census of the `ObjectDrawer`'s walk (`Mesh/ObjectCensus.cpp`):
+draws and uploaded bytes, and the census of the engine adapter's walk (`Adapter/Census.cpp`):
 objects, geometries by type, bundled part matrices and skinned bones and how many of each changed
-since the geometry was last walked. The timing file's `cpu:` items time `object drawer` (the whole
-`ObjectDrawer` call), `static mesh touch` (each touch) and `terrain walk`.
+since the geometry was last walked. The timing file's `cpu:` items time `object drawer` (the
+adapter's deferred pass), `static mesh touch` (each touch) and `terrain walk`.
+
+### Engine adapter
+
+Since M3.7 the Vulkan build has no `ObjectDrawer`. `Code/RendVk/Adapter/Drawer.cpp` defines the
+factory that ModuleGeom registers as `dice.hfe.geom.ObjectDrawer`, so `Renderer::initialize`
+creates the adapter in its place, and `Geom/ObjectDrawer.cpp` is the first file in
+`BF2_REND_VK_REPLACED`. The adapter is the retail layer's side of the frame (Rules):
+
+- **Its shape is the drawer's.** Every caller reaches the drawer through its hand-built 16-slot
+  table (the world half and `renderScene` through `+0x10` to `+0x28`, the overgrowth through
+  `+0x38`, the overgrowth and undergrowth through `+0x3C`) and its one-slot ECCore handler at
+  `+0x04`, so the adapter keeps both tables with every slot at its offset. `BF2Render.cpp` calls
+  the slots through the table in both flavours (`objectDrawerDraw` and the rest); the typed calls
+  it made before would not reach the adapter.
+- **The engine-facing half is shared, recovered code.** The two grid queries, the visual update
+  (its x87 distance arm and the alternate-frame tick shared by every drawer), the per-object call
+  (the decal call, the transform push, a part child's absolute transform) and the ECCore event that
+  switches the visual updates to alternate frames moved out of `Geom/ObjectDrawer.cpp` unchanged,
+  into `Geom/ObjectDrawerEngine.{h,cpp}`, which both flavours build. The adapter calls them in
+  retail's order: `updateVisible` (`+0x14`) queries the collision grid and runs the visual updates
+  on its set; `draw` (`+0x10`) runs the per-object call on that set, queries the non-collision grid,
+  runs its visual updates and its per-object calls.
+- **No sort and no occluders.** Retail's sort by geometry key, its occluder volumes and its culling
+  against them are not run. No visual update depends on the order of the set: the weapon LOD the
+  soldier reads (`SoldierAnimation.cpp`) is set outside the visual pass, by the fire and zoom
+  components and by the soldier itself, and retail's comparator is not a strict weak ordering, so
+  its order was arbitrary anyway. The overgrowth's and undergrowth's occlusion queries (`+0x38`,
+  `+0x3C`) answer "not occluded", retail's answer with no occluders.
+- **The deferred pass** (`+0x18`) walks each object of both sets that is enabled and visible,
+  follows its geometry chain (`+0xCC`) and hands each geometry to its type's part of the retail
+  layer, by its template's class id: a static mesh's `+0x18` is its scene touch
+  (`Mesh/StaticMeshDraw.inc`); bundled and skinned meshes still run their D3D9 draw halves into the
+  Ra queues the world half empties, until M3.11 and M3.12 give them scene touches; any other class
+  (the compiled roads, `CID_RoadCompiledTemplate`) is logged once and skipped until M5. Then it
+  writes the census (`Adapter/Census.cpp`).
+- **What it does not support.** The editor's entry points (`+0x1C`, `+0x20`, reached through
+  `IRenderer::renderScene` and `slot_0x34`) log `[FRONTIER]` and abort; the editor stays on
+  `RendDX9`. The `ObjectDrawer.*` console rows (`Adapter/DrawerConsole.inc`, included by
+  `Geom/ObjectGeometryConsole.cpp`) read the values that describe the adapter (no occlusion, no
+  overlay) and log and change nothing when set, and the culling overlay is not drawn.
+
+`BF2_REND_DRAWER_COUNTS=<file>` (`Geom/ObjectDrawerEngine.h`, both flavours) writes one line per
+deferred pass: the input script's phase, the two sets' sizes, the visual updates, the transform
+pushes and the CPU time in the visual updates and in the frame's particle update
+(`Renderer::renderFrame`). It is a temporary instrument of M3.7 that M3.13 removes. On the
+fly-over, the D3D9 flavour with `ObjectDrawer.useOcclusion 0` and the adapter give the same counts
+in every frame past loading (M3.7's notes).
 
 ### Retail import
 
@@ -568,8 +615,11 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   `buildIndexBuffer`, included by `Geom/StaticMeshMaterial.cpp`) and `Mesh.{h,cpp}` (the template's
   `Geometry`, uploading into and releasing from the pool, the load totals); the static meshes'
   touch (M3.6): `StaticMeshDraw.inc` (the Vulkan `StaticMesh::draw`, included by
-  `Geom/StaticMesh.cpp`) and `StaticMeshScene.cpp` (the instance's state in the scene's terms); and
-  `ObjectCensus.{h,cpp}` (the counts of the `ObjectDrawer`'s walk).
+  `Geom/StaticMesh.cpp`) and `StaticMeshScene.cpp` (the instance's state in the scene's terms).
+- `Code/RendVk/Adapter/` is the engine adapter (M3.7, Engine adapter above): `Drawer.cpp` (the
+  `ObjectDrawer`'s replacement and its factory), `DrawerConsole.inc` (its console rows, included by
+  `Geom/ObjectGeometryConsole.cpp`) and `Census.{h,cpp}` (the counts of its walk, moved from
+  `Mesh/ObjectCensus` in M3.7).
 - `Code/RendVk/Import/` is the retail import layer (M3.5, Retail import above): `StaticMesh.{h,cpp}`
   (parts, material translation, the surface-class table, refresh) and the retail static layers'
   block (`StaticLayersBlock.h`, shared with Slang); its shaders are `Shaders/staticlayers.slang`
@@ -649,7 +699,10 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   `Geom/StaticMeshMaterial.cpp` (`staticMaterials` at the end of `finalizeMaterials`'s first pass).
   Since M3.6: `Geom/StaticMesh.h` (`m_scene`), `Geom/StaticMesh.cpp` (`~StaticMesh` removes the
   scene instance) and `RendDX9/BF2Render.cpp` (the GPU scene and census headers, the counts at the
-  level-unload event, and no preload scan).
+  level-unload event, and no preload scan). Since M3.7: `Geom/ObjectGeometryConsole.cpp` (the adapter's console
+  rows' include) and `RendDX9/BF2Render.cpp` (no culling overlay). The adapter needed two changes in
+  both flavours: the drawer's engine-facing half moved into `Geom/ObjectDrawerEngine.{h,cpp}`, and
+  `BF2Render.cpp` calls the drawer's slots through its table.
 
 ## How this is tracked
 

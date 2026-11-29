@@ -8,6 +8,7 @@
 
 #include "../../RendDX9Abi/ThunkAbi.h"
 #include "ObjectDrawer.h"
+#include "ObjectDrawerEngine.h"                 // the engine-facing half both flavours share
 #include "GeometryInstanceData.h"             // the opacity pair and slot of a geometry instance
 #include "MeshTemplate.h"                     // meshBoundsFinalize (sub_101C5EB0) - slot +0x3C
 #include "StaticMesh.h"                       // StaticMeshOccluderRecord - slot +0xEC's records
@@ -79,32 +80,18 @@ bool RD9_THUNK od_slot38(void* self RD9_THUNK_EDX, void* geometry);
 static_assert(offsetof(ObjectDrawer, m_eventVptr) == 0x04, "the ECCore handler subobject at +0x04");
 #endif
 
-// Handles the drawer's event subobject at +0x04 and updates the outer frame gate.
-// [UNRESOLVED] Event data at +0x2C must point to a word compared with 4; neither pointer is guarded.
-
+// The drawer's ECCore handler subobject at +0x04; the body is objectDrawerAlternateFramesEvent
+// (ObjectDrawerEngine.cpp), which stores the drawer's alternate-frame byte (+0x0C).
 // PE 0x100F7C70
 char RD9_THUNK od_event00(void* self RD9_THUNK_EDX, int category, int id, void* data, void* arg4)
 {
     (void)category;
     (void)arg4;
 
-    if (id != 1)
-        return static_cast<char>(id - 1);
-
     // &m_eventVptr sits at +0x04, so the object starts that far back.
     ObjectDrawer* const drawer = reinterpret_cast<ObjectDrawer*>(
         static_cast<unsigned char*>(self) - offsetof(ObjectDrawer, m_eventVptr));
-
-    // `data` is the notification node; PE +0x2C is its payload pointer, m_data (asserted below).
-#if defined(_M_IX86)
-    static_assert(offsetof(NotificationEventNode, m_data) == 0x2C, "retail PE notification payload");
-#endif
-    const unsigned int* const probe = static_cast<const unsigned int*>(
-        static_cast<NotificationEventNode*>(static_cast<EventNode*>(data))->m_data);
-
-    const char result = (*probe == 4u) ? 1 : 0;
-    drawer->m_byte0C = static_cast<unsigned char>(result);
-    return result;
+    return objectDrawerAlternateFramesEvent(id, data, drawer->m_byte0C);
 }
 
 // The two that take an argument, so they cannot use the macro above.
@@ -176,159 +163,6 @@ IBase* RD9_THUNK od_getOccluder(void* self RD9_THUNK_EDX)
 }
 
 
-// Flag-based object-grid predicate with a compatibility-safe standalone virtual interface.
-// mask also supplies query flags. Keep predicate/getFlags/performCulling/predicateSurface order,
-// getFlags constness, and the absence of a virtual destructor.
-class ObjectDrawerFlagPredicator
-{
-public:
-    // PE 0x101C7E90
-    explicit ObjectDrawerFlagPredicator(unsigned int mask) : m_mask(mask) {}
-
-    // every bit of the mask must be present, not merely one of them.
-    // PE 0x101C7EB0
-    virtual bool predicate(world::IObject* object)
-    {
-        return (m_mask & object->getFlags()) == m_mask;
-    }
-    virtual unsigned int getFlags() const       { return m_mask; }
-    virtual bool performCulling(world::IObject*) { return true; }
-    virtual bool predicateSurface(int)           { return true; }
-
-private:
-    unsigned int m_mask;
-};
-
-
-// [TEMP] [CHOSEN, not recovered] [RETIRE-WHEN: RW-objectdrawer-census]
-// Counts rejection and missing geometry on the first drawn frame. updateGeometry only
-// updates transforms; submission also requires a geometry instance.
-// Remove this census and its two call sites once the first-frame result is established.
-
-struct ObjectDrawerCensus
-{
-    unsigned int seen;
-    unsigned int rejectedFlags;
-    unsigned int withGeometry;
-    unsigned int withGeometryPart;
-    unsigned int nothingToDraw;
-};
-
-ObjectDrawerCensus g_objectDrawerCensus = { 0, 0, 0, 0, 0 };
-bool               g_objectDrawerCensusReported = false;
-
-void objectDrawerCensusReport()
-{
-    if (g_objectDrawerCensusReported)
-        return;
-    g_objectDrawerCensusReported = true;
-
-    const ObjectDrawerCensus& c = g_objectDrawerCensus;
-    std::fprintf(stderr,
-                 "[CENSUS] ObjectDrawer first frame: %u seen, %u rejected by flags, "
-                 "%u WITH geometry, %u with getGeometryPart>0, %u with NOTHING to draw\n",
-                 c.seen, c.rejectedFlags, c.withGeometry, c.withGeometryPart, c.nothingToDraw);
-    std::fflush(stderr);
-}
-
-// Updates visual transforms and decals for an object; geometry submission runs in the deferred pass.
-// Null objects are ignored. Typed calls preserve platform-specific virtual ordering.
-// PE 0x100F7BE0
-void objectDrawerDrawObject(world::IObject* object)
-{
-    if (!object)
-        return;
-
-    ++g_objectDrawerCensus.seen;                               // [TEMP] census
-
-    const unsigned int flags = object->getFlags();
-    if ((flags & world::IObject::OFIsDisabled) != 0 || (flags & world::IObject::OFIsVisible) == 0)
-    {
-        ++g_objectDrawerCensus.rejectedFlags;                  // [TEMP] census
-        return;
-    }
-
-    if (void* const decal = object->getDecalObject())            // PE +0xD8
-    {
-        typedef void (__thiscall* DecalFn)(void*, int);
-        void** const vtbl = *reinterpret_cast<void***>(decal);
-        reinterpret_cast<DecalFn>(vtbl[0x0C / 4])(decal, 1);
-    }
-
-    if (world::object_detail::LayoutAccess::geometry(object))
-    {
-        ++g_objectDrawerCensus.withGeometry;                      // [TEMP] census
-        object->updateGeometry();                                 // PE +0xB4
-    }
-    else if (object->getGeometryPart() > 0)                       // PE +0xC4
-    {
-        ++g_objectDrawerCensus.withGeometryPart;                  // [TEMP] census
-        // THE result IS discarded.  0x100F7C1E calls it and drops the matrix; the only
-        // effect that can matter is whatever recomputing it does.  Shipped, reproduced.
-        object->getAbsoluteTransformation();                      // PE +0x80
-        object->updateGeometry();
-    }
-    else
-    {
-        ++g_objectDrawerCensus.nothingToDraw;                     // [TEMP] census
-    }
-}
-
-// byte_10239638 - the alternating gate below.  [INFERRED] name.
-unsigned char g_objectDrawerVisualTick = 0;
-
-// sub_100F7E80 - the per-object visual update: hand each object the frame time and its distance
-// from the camera.
-
-// The +0x0C flag limits visual updates to alternating frames using the shared toggle.
-class ObjectDrawerFlagPredicator;
-
-// Defined below beside the other set accessors; declared here because the visual update is
-// the first body that walks a set.
-world::IObject** objectDrawerSetBegin(ObjectDrawerSet& set);
-world::IObject** objectDrawerSetEnd(ObjectDrawerSet& set);
-
-// PE 0x100F7E80
-void objectDrawerVisualDistanceUpdate(ObjectDrawer* self, ObjectDrawerSet& set, float time)
-{
-    if (self->m_byte0C && g_objectDrawerVisualTick != 1)
-        return;
-
-    dx9rend::IRenderView* const view = static_cast<dx9rend::IRenderView*>(self->m_renderView);
-
-    for (world::IObject** cursor = objectDrawerSetBegin(set);
-         cursor != objectDrawerSetEnd(set); ++cursor)
-    {
-        world::IObject* const object = *cursor;
-
-        // *(object + 5) & 0x10 - bit 12 of m_flags, read as a byte.  The enum does not name it.
-        if ((object->getFlags() & 0x00001000u) == 0)
-            continue;
-
-        // The camera is the view matrix translation row; the object's is its visual transform.
-        const Mat4* const viewMatrix = view->getViewMatrixPtr();          // +0x64
-        const Mat4& objectMatrix = object->getVisualAbsoluteTransformation();  // PE +0x8C
-
-        const float dx = viewMatrix->m[12] - objectMatrix.m[12];
-#if (defined(__APPLE__) || defined(BF2_NATIVE_X87))
-        // [CHOSEN, not recovered] Only x is spilled before the x87 sum z*z + y*y + x*x.
-        using namespace bf2x87;
-        const Real dy = sub(wide(viewMatrix->m[13]), wide(objectMatrix.m[13]));
-        const Real dz = sub(wide(viewMatrix->m[14]), wide(objectMatrix.m[14]));
-        const float distance = store(squareRoot(add(add(mul(dz, dz), mul(dy, dy)),
-            mul(wide(dx), wide(dx)))));
-#else
-        const float dy = viewMatrix->m[13] - objectMatrix.m[13];
-        const float dz = viewMatrix->m[14] - objectMatrix.m[14];
-        const float distance = static_cast<float>(::sqrt(static_cast<double>(dz * dz + dy * dy + dx * dx)));
-#endif
-
-        object->handleVisualUpdate(time, distance);                        // PE +0xA4
-    }
-
-    g_objectDrawerVisualTick = self->m_byte0C ? 0u : 1u;
-}
-
 // Compares geometry sort keys; missing geometry compares false against every object.
 // [PLATFORM] This breaks strict weak ordering. Iterator debug checks must remain disabled.
 struct ObjectDrawerGeometrySortKey
@@ -384,39 +218,6 @@ unsigned int objectDrawerSetSize(const ObjectDrawerSet& set)
 {
     return static_cast<unsigned int>(set.size());
 }
-
-// [CHOSEN, not recovered] Restrict the native bridge to its two attested caller slots:
-// PE 0x100F97D6 (collision) and 0x100F9045 (noncollision).
-template<unsigned int Slot>
-void objectDrawerQueryGrid(const void* frustum, ObjectDrawerSet& out,
-                           ObjectDrawerFlagPredicator* predicator, float time)
-{
-    static_assert(Slot == 0x40 || Slot == 0x4C, "ObjectDrawer only queries the two frustum grids");
-#if defined(_WIN32)
-    // In the native build, out is the host's std::vector; the plugin ABI uses its own layout.
-    typedef void (__thiscall* QueryFn)(void*, const void*, void*,
-                                       void*, int, float, float);
-    void* const manager = ::dice::hfe::objectManager;
-    void** const vtbl = *reinterpret_cast<void***>(manager);
-    reinterpret_cast<QueryFn>(vtbl[Slot / 4])(
-        manager, frustum, &out, predicator, 1, 0.0f, time);
-#else
-    // [CHOSEN, not recovered] Non-PE builds link the native world::ObjectManager, whose grid-query
-    // overloads follow the ELF table order (ObjectManager.h): the PE offsets +0x40/+0x4C name
-    // other overloads there (+0x40 is the sphere query), so the frustum queries returned nothing
-    // and no static, bundled or skinned mesh was ever submitted.
-    // Called by name instead; ObjectDrawerFlagPredicator keeps ObjectPredicator's table.
-    world::ObjectManager* const manager =
-        reinterpret_cast<world::ObjectManager*>(::dice::hfe::objectManager);
-    const Frustum& f = *static_cast<const Frustum*>(frustum);
-    world::ObjectPredicator* const pred = reinterpret_cast<world::ObjectPredicator*>(predicator);
-    if (Slot == 0x40)
-        manager->getObjectsFromGrid(f, out, pred, true, 0.0f, time);
-    else
-        manager->getNoCollisionObjectsFromGrid(f, out, pred, true, 0.0f, time);
-#endif
-}
-
 
 void objectDrawerBuildOccluders(ObjectDrawer* self, ObjectDrawerSet& set);
 void objectDrawerDebugOccluders(ObjectDrawer* self, ObjectDrawerSet& set);
@@ -672,7 +473,7 @@ void ObjectDrawer::updateVisible(float time)
     ObjectDrawerFlagPredicator predicator(world::IObject::OFIsVisible);   // sub_101C7E90(2)
 
     dx9rend::IRenderView* const view = static_cast<dx9rend::IRenderView*>(m_renderView);
-    objectDrawerQueryGrid<0x40>(view->getFrustumPtr(), m_visibleSet, &predicator, time);
+    objectDrawerQueryGrid(true, view->getFrustumPtr(), m_visibleSet, &predicator, time);   // +0x40
 
     objectDrawerSort(m_visibleSet);
 
@@ -695,7 +496,7 @@ void ObjectDrawer::updateVisible(float time)
 
     m_culledCount -= static_cast<int>(objectDrawerSetSize(m_visibleSet));
 
-    objectDrawerVisualDistanceUpdate(this, m_visibleSet, time);
+    objectDrawerVisualDistanceUpdate(m_byte0C, view, m_visibleSet, time);
 
     m_updateVisibleHasRun = 1;                             // +0x0D
 }
@@ -722,7 +523,7 @@ void ObjectDrawer::draw(float time)
     objectDrawerClear(m_drawSet);                          // sub_10032330(this+0x40, 0, 0)
 
     dx9rend::IRenderView* const view = static_cast<dx9rend::IRenderView*>(m_renderView);
-    objectDrawerQueryGrid<0x4C>(view->getFrustumPtr(), m_drawSet, &predicator, time);
+    objectDrawerQueryGrid(false, view->getFrustumPtr(), m_drawSet, &predicator, time);   // +0x4C
 
     objectDrawerSort(m_drawSet);
 
@@ -735,7 +536,7 @@ void ObjectDrawer::draw(float time)
 
     m_dword78 -= objectDrawerSetSize(m_drawSet);
 
-    objectDrawerVisualDistanceUpdate(this, m_drawSet, time);
+    objectDrawerVisualDistanceUpdate(m_byte0C, view, m_drawSet, time);
 
     // The same per-object draw again, inlined in the shipped body.
     for (world::IObject** cursor = objectDrawerSetBegin(m_drawSet);
@@ -769,6 +570,8 @@ void ObjectDrawer::slot_0x18(float /*time*/)
 
     m_updateVisibleHasRun = 0;
     m_byte0E = 0;
+
+    objectDrawerCountsFrame(objectDrawerSetSize(m_visibleSet), objectDrawerSetSize(m_drawSet));   // [TEMP]
 
     for (world::IObject** cursor = objectDrawerSetBegin(m_visibleSet);
          cursor != objectDrawerSetEnd(m_visibleSet); ++cursor)

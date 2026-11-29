@@ -290,6 +290,9 @@ BF2_OBJECT_GEOMETRY_LOADMESH_ROW("geometry.loadMesh", kObjectGeometryConsoleTag)
 
 namespace {
 
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Adapter/DrawerConsole.inc"   // rend-rewrite M3.7: the adapter's rows
+#else
 // The ObjectDrawer console object (ctors 0x100B4911 .. 0x100B4E0A), in the shipped order after
 // the Object rows. Every row is active while the renderer's drawer exists (0x100B4982,
 // dword_1025A39C) and its executor reads or stores one drawer field directly.
@@ -319,6 +322,7 @@ bool  getShowCullStats() { return consoleObjectDrawer()->m_byte70 != 0; }
 void  setShowCullStats(bool v) { consoleObjectDrawer()->m_byte70 = v; }
 bool  getDrawDebugPlanes() { return consoleObjectDrawer()->m_byte88 != 0; }
 void  setDrawDebugPlanes(bool v) { consoleObjectDrawer()->m_byte88 = v; }
+#endif
 
 BF2_CONSOLE_OBJECT("ObjectDrawer", 2, 0)
 // PE 0x100B498E

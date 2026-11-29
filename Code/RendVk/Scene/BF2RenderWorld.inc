@@ -64,9 +64,10 @@
             if (g_raShaderConstants && g_PostProductionFrameWorkOwner)
                 postProductionUpdateFog(underwaterDepth());
 
-            // The ObjectDrawer's walk: static meshes are touched in the GPU scene (M3.6), bundled and
-            // skinned meshes fill the Ra queues. Its CPU time is the timing file's "cpu:object
-            // drawer" item; the per-type counts of what it walked go to the timing file too.
+            // The deferred pass of the engine adapter, the ObjectDrawer's replacement (Adapter/Drawer.cpp,
+            // M3.7): static meshes are touched in the GPU scene (M3.6), bundled and skinned meshes fill
+            // the Ra queues. Its CPU time is the timing file's "cpu:object drawer" item; the adapter
+            // writes the per-type counts of what it walked to the timing file too.
             ::rendvk::gpuscene::beginFrame();
             if (sw(1693) && m_objectDrawer)
             {
@@ -74,7 +75,6 @@
                 typedef void (__thiscall* TimeFn)(void*, float);
                 reinterpret_cast<TimeFn>((*reinterpret_cast<void***>(m_objectDrawer))[6])(
                     m_objectDrawer, timeF);
-                geom::objectDrawerCount(m_objectDrawer);
             }
 
             ::rendvk::scene::skip("queue RSMTZOnly (bundled-mesh depth)", "M3");

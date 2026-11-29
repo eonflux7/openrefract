@@ -236,6 +236,7 @@ set SOURCES2=^
  "%BF2%\Geom\LightmapGeneration\LightmapGeneration.cpp" ^
  "%BF2%\Geom\LightmapGeneration\MeshLightSampling.cpp" ^
  "%BF2%\Geom\ObjectDrawer.cpp" ^
+ "%BF2%\Geom\ObjectDrawerEngine.cpp" ^
  "%BF2%\Geom\XpLightManager.cpp" ^
  "%BF2%\Geom\LightMerger.cpp" ^
  "%BF2%\Geom\LightGeometry.cpp" ^

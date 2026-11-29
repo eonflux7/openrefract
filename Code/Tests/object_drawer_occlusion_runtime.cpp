@@ -8,6 +8,7 @@
 #include <cstdarg>
 #include <initializer_list>
 #include "../BF2/Geom/ObjectDrawer.cpp"
+#include "../BF2/Geom/ObjectDrawerEngine.cpp"
 
 namespace {
 using namespace dice::hfe;

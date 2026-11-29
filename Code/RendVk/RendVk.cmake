@@ -11,7 +11,9 @@ set(BF2_REND_VK_DIR "${CMAKE_CURRENT_LIST_DIR}")
 if(BF2_REND_VK_STAGE STREQUAL "sources")
     # Draw files of the D3D9 renderer that this flavour replaces, relative to Code/BF2. A geometry
     # renderer joins this list when its draw half is ported; its replacement goes below.
-    set(BF2_REND_VK_REPLACED)
+    set(BF2_REND_VK_REPLACED
+        # M3.7: the engine adapter (Adapter/Drawer.cpp) is created in the ObjectDrawer's place.
+        Geom/ObjectDrawer.cpp)
 
     set(BF2_REND_VK_SOURCES
         "${BF2_REND_VK_DIR}/RendVk.cpp"
@@ -21,7 +23,8 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Texture/Texture.cpp"
         "${BF2_REND_VK_DIR}/Mesh/Mesh.cpp"
         "${BF2_REND_VK_DIR}/Mesh/StaticMeshScene.cpp"
-        "${BF2_REND_VK_DIR}/Mesh/ObjectCensus.cpp"
+        "${BF2_REND_VK_DIR}/Adapter/Drawer.cpp"
+        "${BF2_REND_VK_DIR}/Adapter/Census.cpp"
         "${BF2_REND_VK_DIR}/Import/StaticMesh.cpp"
         "${BF2_REND_VK_DIR}/GpuScene/GpuScene.cpp"
         "${BF2_REND_VK_DIR}/Material/Material.cpp"

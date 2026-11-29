@@ -32,10 +32,10 @@ Code/BF2/Geom/GeometryTemplateManager.cpp	void* target = (*reinterpret_cast<void
 Code/BF2/Geom/GeometryTemplateManager.cpp	return (*reinterpret_cast<void***>(value))[byteOffset / 4];	renderer image: inventoried, not individually reviewed (docs/macos-c-raw-slots.md)
 Code/BF2/Geom/LightmapGeneration/LightmapGeneration.cpp	return (*reinterpret_cast<void***>(geometry))[offset / 4];	renderer image: inventoried, not individually reviewed (docs/macos-c-raw-slots.md)
 Code/BF2/Geom/NametagManager.cpp	return reinterpret_cast<RadiusFn>((*reinterpret_cast<void***>(geometry))[0x44 / 4])(geometry);	renderer image: inventoried, not individually reviewed (docs/macos-c-raw-slots.md)
-Code/BF2/Geom/ObjectDrawer.cpp	void** const vtbl = *reinterpret_cast<void***>(decal);	renderer image: inventoried, not individually reviewed (docs/macos-c-raw-slots.md)
+Code/BF2/Geom/ObjectDrawerEngine.cpp	void** const vtbl = *reinterpret_cast<void***>(decal);	renderer image: inventoried, not individually reviewed (docs/macos-c-raw-slots.md)
 Code/BF2/Geom/ObjectDrawer.cpp	void** const lv = *reinterpret_cast<void***>(lg);	renderer image: inventoried, not individually reviewed (docs/macos-c-raw-slots.md)
 Code/BF2/Geom/ObjectDrawer.cpp	void** const rv = *reinterpret_cast<void***>(rg);	renderer image: inventoried, not individually reviewed (docs/macos-c-raw-slots.md)
-Code/BF2/Geom/ObjectDrawer.cpp	void** const vtbl = *reinterpret_cast<void***>(manager);	renderer image: inventoried, not individually reviewed (docs/macos-c-raw-slots.md)
+Code/BF2/Geom/ObjectDrawerEngine.cpp	void** const vtbl = *reinterpret_cast<void***>(manager);	renderer image: inventoried, not individually reviewed (docs/macos-c-raw-slots.md)
 Code/BF2/Geom/ObjectDrawer.cpp	void** const vtbl = *reinterpret_cast<void***>(geometry);	renderer image: inventoried, not individually reviewed (docs/macos-c-raw-slots.md)
 Code/BF2/Geom/ObjectDrawer.cpp	return (*reinterpret_cast<void***>(geometry))[offset / 4];	renderer image: inventoried, not individually reviewed (docs/macos-c-raw-slots.md)
 Code/BF2/Geom/ObjectGeometryConsole.cpp	(*reinterpret_cast<void***>(geometry))[0x38 / 4])(geometry);	renderer image: inventoried, not individually reviewed (docs/macos-c-raw-slots.md)
@@ -127,6 +127,11 @@ Code/BF2/RendDX9/BF2Render.cpp	reinterpret_cast<FlagFn>((*static_cast<void***>(g
 Code/BF2/RendDX9/BF2Render.cpp	reinterpret_cast<SetViewFn>((*static_cast<void***>(drawer))[0x28 / 4])(	renderer image: inventoried, not individually reviewed (docs/macos-c-raw-slots.md)
 Code/BF2/RendDX9/BF2Render.cpp	return (*static_cast<void***>(geometry))[offset / 4];	renderer image: inventoried, not individually reviewed (docs/macos-c-raw-slots.md)
 Code/BF2/RendDX9/BF2Render.cpp	(*reinterpret_cast<void***>(gtm))[0x48 / 4])(gtm);	renderer image: inventoried, not individually reviewed (docs/macos-c-raw-slots.md)
+Code/BF2/RendDX9/BF2Render.cpp	reinterpret_cast<TimeFn>((*static_cast<void***>(drawer))[0x10 / 4])(drawer, time);	rend-rewrite M3.7: the ObjectDrawer's hand-built 16-slot table (Geom/ObjectDrawer.h), shared with the engine adapter
+Code/BF2/RendDX9/BF2Render.cpp	reinterpret_cast<TimeFn>((*static_cast<void***>(drawer))[0x14 / 4])(drawer, time);	rend-rewrite M3.7: the ObjectDrawer's hand-built 16-slot table (Geom/ObjectDrawer.h), shared with the engine adapter
+Code/BF2/RendDX9/BF2Render.cpp	reinterpret_cast<TimeFn>((*static_cast<void***>(drawer))[0x18 / 4])(drawer, time);	rend-rewrite M3.7: the ObjectDrawer's hand-built 16-slot table (Geom/ObjectDrawer.h), shared with the engine adapter
+Code/BF2/RendDX9/BF2Render.cpp	reinterpret_cast<Fn>((*static_cast<void***>(drawer))[0x1C / 4])(drawer);	rend-rewrite M3.7: the ObjectDrawer's hand-built 16-slot table (Geom/ObjectDrawer.h), shared with the engine adapter
+Code/BF2/RendDX9/BF2Render.cpp	reinterpret_cast<ObjectFn>((*static_cast<void***>(drawer))[0x20 / 4])(drawer, object);	rend-rewrite M3.7: the ObjectDrawer's hand-built 16-slot table (Geom/ObjectDrawer.h), shared with the engine adapter
 Code/BF2/RendDX9/BufferManager.cpp	(*reinterpret_cast<void***>(buffer))[0])(buffer);	renderer image: inventoried, not individually reviewed (docs/macos-c-raw-slots.md)
 Code/BF2/RendDX9/PostProductionFrameWork.cpp	void** vt = *reinterpret_cast<void***>(sub);	renderer image: inventoried, not individually reviewed (docs/macos-c-raw-slots.md)
 Code/BF2/RendDX9/Ra/RaShader.cpp	void** const vtbl = *reinterpret_cast<void***>(held);	renderer image: inventoried, not individually reviewed (docs/macos-c-raw-slots.md)
