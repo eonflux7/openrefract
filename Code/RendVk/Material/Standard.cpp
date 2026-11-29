@@ -37,24 +37,6 @@ uint32_t alphaMode(AlphaMode a)
     return gpu::kAlphaOpaque;
 }
 
-// A colour texture's sRGB view; 0 (absent), logged, if it has none.
-uint32_t colourTexture(gfx::Device& device, gfx::Texture texture, const char* name, const char* what)
-{
-    if (!texture)
-        return 0;
-    const uint32_t index = device.descriptor(texture, gfx::TextureView::srgb);
-    if (index)
-        return index;
-    static unsigned refused = 0;
-    if (++refused <= 8)
-        std::fprintf(stderr,
-                     "[rend-vk] material: %s's %s texture has no sRGB view (its format has no sRGB form); drawn "
-                     "without it%s\n",
-                     name ? name : "(unnamed)", what, refused == 8 ? " (further ones are not logged)" : "");
-    std::fflush(stderr);
-    return 0;
-}
-
 } // namespace
 
 ModelId model()
@@ -85,10 +67,10 @@ gpu::StandardSurface block(const Desc& desc)
     gfx::Device* const device = bridge::device();
     if (!device)
         return b;
-    b.textures.x = colourTexture(*device, desc.baseColour, desc.name, "base colour");
+    b.textures.x = colourDescriptor(desc.baseColour, desc.name, "base colour");
     b.textures.y = device->descriptor(desc.normal);
     b.textures.z = device->descriptor(desc.orm);
-    b.textures.w = colourTexture(*device, desc.detailColour, desc.name, "detail colour");
+    b.textures.w = colourDescriptor(desc.detailColour, desc.name, "detail colour");
     b.params.x = device->descriptor(desc.detailNormal);
     b.params.y = device->sampler(desc.sampler);
     return b;

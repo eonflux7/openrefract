@@ -1,0 +1,234 @@
+// rend-rewrite M3.10: the terrain surface (Material/TerrainSurface.h), evaluated into the lighting's
+// inputs. Imported by the passes that draw it; no entry points of its own. Material/TerrainSurface.h
+// gives the formulas. Native (README, Rules).
+module terrainsurface;
+
+import bindless;
+import material;
+
+// A point on the terrain, in world space.
+public struct TerrainPoint
+{
+    public float3 position;
+    public float3 normal;        // the geometry's normal, unit length
+    public float2 tileUv;        // 0 to 1 across the tile
+    public float viewDistance;   // from the camera
+};
+
+// The surface block at row `address` of the material buffer `buffer` (bindless buffer index).
+public TerrainSurface loadTerrainSurface(uint buffer, uint address)
+{
+    return g_buffers[buffer].Load<TerrainSurface>(address * kRowBytes);
+}
+
+TerrainLayer loadLayer(uint buffer, uint address, uint layer)
+{
+    return g_buffers[buffer].Load<TerrainLayer>((address + kTerrainSurfaceRows + layer * kTerrainLayerRows) * kRowBytes);
+}
+
+// A texture coordinate and its screen gradients.
+struct Coord
+{
+    float2 uv;
+    float2 dx;
+    float2 dy;
+};
+
+// The three planes' coordinates of a mapping (scale: top, side u, side v, side v offset), from the
+// position and its screen derivatives: the planes facing x, y and z.
+struct Planes
+{
+    Coord x;
+    Coord y;
+    Coord z;
+};
+
+Planes planes(float4 s, float3 p, float3 dpx, float3 dpy)
+{
+    Planes o;
+    o.y.uv = p.xz * s.x;
+    o.y.dx = dpx.xz * s.x;
+    o.y.dy = dpy.xz * s.x;
+    o.x.uv = float2(p.z * s.y, p.y * s.z + s.w);
+    o.x.dx = float2(dpx.z * s.y, dpx.y * s.z);
+    o.x.dy = float2(dpy.z * s.y, dpy.y * s.z);
+    o.z.uv = float2(p.x * s.y, p.y * s.z + s.w);
+    o.z.dx = float2(dpx.x * s.y, dpx.y * s.z);
+    o.z.dy = float2(dpy.x * s.y, dpy.y * s.z);
+    return o;
+}
+
+float4 sampleAt(uint texture, uint sampler, Coord c)
+{
+    return g_textures2D[texture].SampleGrad(g_samplers[sampler], c.uv, c.dx, c.dy);
+}
+
+float channel(float4 t, uint c)
+{
+    return c == 0 ? t.r : c == 1 ? t.g : c == 2 ? t.b : t.a;
+}
+
+// The plane weights of a normal: facing x, y, z.
+public float3 terrainPlaneWeights(float3 n, float3 thresholds)
+{
+    const float3 b = max(abs(n) - thresholds, 0.0);
+    const float total = b.x + b.y + b.z;
+    return total > 0.0 ? b / total : float3(0.0, 1.0, 0.0);
+}
+
+// A tile map's coordinate: the tile's edges on the map's outer texel centres.
+Coord tileCoord(uint texture, float2 uv, float2 dx, float2 dy)
+{
+    uint w, h;
+    g_textures2D[texture].GetDimensions(w, h);
+    const float2 size = max(float2(w, h), 1.0);
+    const float2 k = (size - 1.0) / size;
+    Coord c;
+    c.uv = uv * k + 0.5 / size;
+    c.dx = dx * k;
+    c.dy = dy * k;
+    return c;
+}
+
+float4 tileMap(uint texture, uint sampler, float2 uv, float2 dx, float2 dy, float4 absent)
+{
+    if (texture == 0)
+        return absent;
+    return sampleAt(texture, sampler, tileCoord(texture, uv, dx, dy));
+}
+
+// The unit vector of `v` made perpendicular to `n` (and to `t` if given); `fallback` if nothing is
+// left.
+float3 perpendicular(float3 v, float3 n, float3 fallback)
+{
+    const float3 p = v - n * dot(n, v);
+    const float l = dot(p, p);
+    return l > 1e-8 ? p * rsqrt(l) : fallback;
+}
+
+// The world normal of a normal map texel read on a plane whose u grows along `u` and v along `v`.
+float3 planeNormal(float4 texel, float scale, float3 n, float3 u, float3 v)
+{
+    const float3 t = perpendicular(u, n, perpendicular(cross(v, n), n, float3(1.0, 0.0, 0.0)));
+    const float3 b = perpendicular(v - t * dot(t, v), n, cross(n, t));
+    const float3x3 frame = float3x3(t, b, n);
+    return toWorld(frame, decodeNormal(texel, scale));
+}
+
+// A projected colour: the top texture on the top plane, the side texture on the others.
+float4 projected(uint top, uint side, uint sampler, uint projection, Planes c, float3 w)
+{
+    const float4 y = sampleAt(top, sampler, c.y);
+    if (projection != kProjectionTriplanar)
+        return y;
+    return sampleAt(side, sampler, c.x) * w.x + y * w.y + sampleAt(side, sampler, c.z) * w.z;
+}
+
+// A projected normal map in world space.
+float3 projectedNormal(uint top, uint side, uint sampler, uint projection, Planes c, float3 w, float4 s,
+                       float normalScale, float3 n)
+{
+    const float su = s.y < 0.0 ? -1.0 : 1.0;
+    const float sv = s.z < 0.0 ? -1.0 : 1.0;
+    const float st = s.x < 0.0 ? -1.0 : 1.0;
+    const float3 y = planeNormal(sampleAt(top, sampler, c.y), normalScale, n, float3(st, 0.0, 0.0), float3(0.0, 0.0, st));
+    if (projection != kProjectionTriplanar)
+        return y;
+    const float3 x = planeNormal(sampleAt(side, sampler, c.x), normalScale, n, float3(0.0, 0.0, su), float3(0.0, sv, 0.0));
+    const float3 z = planeNormal(sampleAt(side, sampler, c.z), normalScale, n, float3(su, 0.0, 0.0), float3(0.0, sv, 0.0));
+    return normalize(x * w.x + y * w.y + z * w.z);
+}
+
+// The surface's inputs at `p` for a tile's maps `tile`; the block is the instance at `address` of
+// `buffer`. Textures are sampled with gradients from the position's screen derivatives, so a call
+// in divergent control flow is defined.
+public SurfaceInputs evaluateTerrain(uint buffer, uint address, TerrainTile tile, TerrainPoint p)
+{
+    const TerrainSurface m = loadTerrainSurface(buffer, address);
+    const uint layerSampler = m.header.y;
+    const uint tileSampler = m.header.z;
+    const float3 dpx = ddx(p.position);
+    const float3 dpy = ddy(p.position);
+    const float2 dtx = ddx(p.tileUv);
+    const float2 dty = ddy(p.tileUv);
+    const float3 n = p.normal;
+    const float3 w = terrainPlaneWeights(n, m.triplanar.xyz);
+
+    const float span = m.fade.y - m.fade.x;
+    const float fade = span > 0.0 ? saturate((p.viewDistance - m.fade.x) / span) : (p.viewDistance < m.fade.x ? 0.0 : 1.0);
+    const float farRoughness = m.fade.z;
+
+    float3 detail = float3(1.0, 1.0, 1.0);
+    float roughness = farRoughness;
+    float3 normal = n;
+    const uint layers = min(m.header.x, kTerrainLayers);
+    if (fade < 1.0 && layers != 0)
+    {
+        const float4 zero = float4(0.0, 0.0, 0.0, 0.0);
+        const float4 weights0 = tileMap(tile.maps.y, tileSampler, p.tileUv, dtx, dty, zero);
+        const float4 weights1 = tileMap(tile.maps.z, tileSampler, p.tileUv, dtx, dty, zero);
+        float3 colourSum = float3(0.0, 0.0, 0.0);
+        float roughnessSum = 0.0;
+        float3 normalSum = float3(0.0, 0.0, 0.0);
+        float total = 0.0;
+        for (uint i = 0; i < layers; ++i)
+        {
+            if ((tile.params.x & (1u << i)) == 0)
+                continue;
+            const TerrainLayer l = loadLayer(buffer, address, i);
+            const float weight = channel(l.params.y != 0 ? weights1 : weights0, l.params.z);
+            if (weight <= 0.0)
+                continue;
+            const Planes c = planes(l.scale, p.position, dpx, dpy);
+            float3 colour = l.colour.rgb;
+            if (l.textures.x != 0)
+                colour *= projected(l.textures.x, l.textures.z != 0 ? l.textures.z : l.textures.x, layerSampler,
+                                    l.params.x, c, w).rgb;
+            float3 layerNormal = n;
+            if (l.textures.y != 0)
+                layerNormal = projectedNormal(l.textures.y, l.textures.w != 0 ? l.textures.w : l.textures.y, layerSampler,
+                                              l.params.x, c, w, l.scale, l.shape.x, n);
+            colourSum += weight * colour;
+            roughnessSum += weight * l.colour.w;
+            normalSum += weight * layerNormal;
+            total += weight;
+        }
+        const float rest = saturate(1.0 - total);
+        detail = lerp(colourSum + rest, float3(1.0, 1.0, 1.0), fade);
+        roughness = lerp(roughnessSum + rest * farRoughness, farRoughness, fade);
+        const float3 blended = normalSum + rest * n;
+        const float3 faded = lerp(dot(blended, blended) > 0.0 ? normalize(blended) : n, n, fade);
+        normal = dot(faded, faded) > 0.0 ? normalize(faded) : n;
+    }
+
+    const float4 one = float4(1.0, 1.0, 1.0, 1.0);
+    float3 colour = tileMap(tile.maps.x, tileSampler, p.tileUv, dtx, dty, one).rgb * detail;
+    const float4 strength = tileMap(tile.maps.w, tileSampler, p.tileUv, dtx, dty, one);
+    for (uint v = 0; v < kTerrainVariations; ++v)
+    {
+        const uint texture = m.variation[v].x;
+        if (texture == 0)
+            continue;
+        const uint channels = m.variation[v].y;
+        const Planes c = planes(m.variationScale[v], p.position, dpx, dpy);
+        float value = channel(sampleAt(texture, layerSampler, c.y), channels & 0xFF);
+        if (m.variation[v].z == kProjectionTriplanar)
+        {
+            const uint side = (channels >> 8) & 0xFF;
+            value = channel(sampleAt(texture, layerSampler, c.x), side) * w.x + value * w.y +
+                    channel(sampleAt(texture, layerSampler, c.z), side) * w.z;
+        }
+        const float s = channel(strength, (channels >> 16) & 0xFF) * lerp(m.variationShape[v].x, 1.0, fade);
+        colour *= pow(max(lerp(1.0, 2.0 * value, s), 0.0), m.variationShape[v].y);
+    }
+
+    SurfaceInputs o;
+    o.baseColour = colour;
+    o.alpha = 1.0;
+    o.normal = normal;
+    o.roughness = roughness;
+    o.metalness = 0.0;
+    o.occlusion = 1.0;
+    o.clipped = false;
+    return o;
+}

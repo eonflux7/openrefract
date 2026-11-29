@@ -1,0 +1,119 @@
+// rend-rewrite M3.10: the terrain surface; see TerrainSurface.h.
+#include "TerrainSurface.h"
+
+#include "../D3D9Off/Bridge.h"
+
+#include <algorithm>
+
+namespace rendvk {
+namespace material {
+namespace terrain {
+
+namespace {
+
+gpu::float4 f4(float x, float y, float z, float w)
+{
+    gpu::float4 v;
+    v.x = x;
+    v.y = y;
+    v.z = z;
+    v.w = w;
+    return v;
+}
+
+gpu::float4 scale(const Mapping& m)
+{
+    return f4(m.topScale, m.sideScale[0], m.sideScale[1], m.sideOffset);
+}
+
+uint32_t projection(const Mapping& m)
+{
+    return m.projection == Projection::triplanar ? gpu::kProjectionTriplanar : gpu::kProjectionTop;
+}
+
+uint32_t descriptor(gfx::Device* device, gfx::Texture t)
+{
+    return device && t ? device->descriptor(t) : 0;
+}
+
+} // namespace
+
+ModelId model()
+{
+    static ModelId id = kNoModel;
+    if (id == kNoModel)
+    {
+        ModelDesc desc;
+        desc.name = "terrain";
+        desc.blockBytes = sizeof(Block);
+        id = registerModel(desc);
+    }
+    return id;
+}
+
+Block block(const Desc& desc)
+{
+    gfx::Device* const device = bridge::device();
+    Block b{};
+    gpu::TerrainSurface& s = b.surface;
+    const uint32_t layers = std::min<uint32_t>(desc.layerCount, gpu::kTerrainLayers);
+    s.header.x = layers;
+    s.header.y = device ? device->sampler(desc.layerSampler) : 0;
+    s.header.z = device ? device->sampler(desc.tileSampler) : 0;
+    s.fade = f4(desc.fadeStart, desc.fadeEnd, desc.farRoughness, 0.0f);
+    s.triplanar = f4(desc.triplanarThresholds[0], desc.triplanarThresholds[1], desc.triplanarThresholds[2], 0.0f);
+    for (int v = 0; v < kVariations; ++v)
+    {
+        const Variation& in = desc.variations[v];
+        s.variation[v].x = descriptor(device, in.texture);
+        s.variation[v].y = uint32_t(in.topChannel & 3u) | (uint32_t(in.sideChannel & 3u) << 8) |
+                           (uint32_t(in.strengthChannel & 3u) << 16);
+        s.variation[v].z = projection(in.mapping);
+        s.variationScale[v] = scale(in.mapping);
+        s.variationShape[v] = f4(in.nearStrength, in.contrast, 0.0f, 0.0f);
+    }
+    for (uint32_t i = 0; i < layers; ++i)
+    {
+        const Layer& in = desc.layers[i];
+        gpu::TerrainLayer& l = b.layers[i];
+        l.textures.x = colourDescriptor(in.colour, desc.name, "layer colour");
+        l.textures.y = descriptor(device, in.normal);
+        l.textures.z = colourDescriptor(in.sideColour, desc.name, "layer side colour");
+        l.textures.w = descriptor(device, in.sideNormal);
+        l.colour = f4(in.colourFactor[0], in.colourFactor[1], in.colourFactor[2], in.roughness);
+        l.scale = scale(in.mapping);
+        l.params.x = projection(in.mapping);
+        l.params.y = in.weightMap ? 1u : 0u;
+        l.params.z = in.weightChannel & 3u;
+        l.shape = f4(in.normalScale, 0.0f, 0.0f, 0.0f);
+    }
+    return b;
+}
+
+gpu::TerrainTile tile(const Tile& t, const char* name)
+{
+    gfx::Device* const device = bridge::device();
+    gpu::TerrainTile r{};
+    r.maps.x = colourDescriptor(t.colour, name, "macro colour");
+    r.maps.y = descriptor(device, t.weights[0]);
+    r.maps.z = descriptor(device, t.weights[1]);
+    r.maps.w = descriptor(device, t.strength);
+    r.params.x = t.layerMask;
+    return r;
+}
+
+Instance create(const Desc& desc)
+{
+    const Block b = block(desc);
+    return material::create(model(), State(), &b, sizeof(b), desc.name);
+}
+
+bool update(Instance instance, const Desc& desc)
+{
+    const Block b = block(desc);
+    return material::update(instance, &b, sizeof(b));
+}
+
+} // namespace terrain
+} // namespace material
+} // namespace rendvk

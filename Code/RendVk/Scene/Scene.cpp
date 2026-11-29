@@ -29,20 +29,9 @@ struct FrameConstants
     float cameraPosition[4];
     float depth[4];              // near, far
     float target[4];             // width, height, 1 / width, 1 / height
-    float terrainSunColour[4];
-    float terrainGIColour[4];
-    float retail[4];  // x: the scene value of the M2 shaders' output 1
     light::gpu::LightFrame light;
 };
-static_assert(sizeof(FrameConstants) == 304, "FrameConstants matches frame.slang");
-
-void vec4(float out[4], const float in[3])
-{
-    out[0] = in[0];
-    out[1] = in[1];
-    out[2] = in[2];
-    out[3] = 0.0f;
-}
+static_assert(sizeof(FrameConstants) == 256, "FrameConstants matches frame.slang");
 
 // Shaders/scene.slang, Push.
 struct Push
@@ -53,7 +42,7 @@ struct Push
     float height;
 };
 
-// The scene's clear colour (linear): what shows where nothing is drawn, the sky dome included
+// The scene's clear colour (a display value, scaled when the scene begins): what shows where nothing is drawn, the sky dome included
 // (a map without one, or a frame before it loads).
 const gfx::Colour kClearColour{0.10f, 0.13f, 0.18f, 1.0f};
 
@@ -322,8 +311,6 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     f.target[1] = float(height);
     f.target[2] = 1.0f / float(width);
     f.target[3] = 1.0f / float(height);
-    vec4(f.terrainSunColour, lighting.terrainSunColour);
-    vec4(f.terrainGIColour, lighting.terrainGIColour);
 
     // The native light, pre-exposed (Light/Blocks.h).
     const Light& l = lighting.light;
@@ -335,12 +322,11 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     lf.exposure = {exposure, 1.0f / exposure, l.environmentIntensity, 0.0f};
     light::describe(lf);
     s.light = lf;
-    // M2's retail-shaped terrain shader gives display values; its 1 becomes the luminance of a white
-    // diffuser facing the sun (M3.10 removes it).
+    // The clear colour is a display value: its 1 becomes the luminance of a white diffuser facing
+    // the sun.
     const float sunLuminance =
         0.2126f * l.sunIlluminance[0] + 0.7152f * l.sunIlluminance[1] + 0.0722f * l.sunIlluminance[2];
-    f.retail[0] = sunLuminance / 3.14159265f * exposure;
-    f.retail[1] = f.retail[2] = f.retail[3] = 0.0f;
+    const float displayScale = sunLuminance / 3.14159265f * exposure;
     std::memcpy(constants.data, &f, sizeof(f));
     s.frame.buffer = device->descriptor(constants.buffer);
     s.frame.offset = static_cast<uint32_t>(constants.offset);
@@ -354,8 +340,7 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     pass.colourCount = 1;
     pass.colour[0].texture = s.colour;
     pass.colour[0].load = gfx::LoadOp::clear;
-    // The clear colour is a display value, like M2's shaders' output, and is scaled as theirs is.
-    const float clearScale = f.retail[0] > 0.0f ? f.retail[0] : 1.0f;
+    const float clearScale = displayScale > 0.0f ? displayScale : 1.0f;
     pass.colour[0].clear = gfx::Colour{kClearColour.r * clearScale, kClearColour.g * clearScale,
                                        kClearColour.b * clearScale, 1.0f};
     pass.depth.texture = s.depth;

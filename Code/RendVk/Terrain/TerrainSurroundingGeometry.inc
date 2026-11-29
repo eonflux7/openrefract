@@ -43,8 +43,8 @@ void Terrain::loadSurroundingPatches(TerrainRawReader& reader)
             ++ringPatches;
             ringBytes += m_surrounding[s]->m_gpuGeometry.vertices.size;
         }
-    ::rendvk::terrain::logLoad(m_gpuGeometry, static_cast<uint32_t>(m_patchCount * m_patchCount), patchBytes,
-                               ringPatches, ringBytes);
+    ::rendvk::terrain::logLoad(m_gpuGeometry, m_compactVertices != 0, static_cast<uint32_t>(m_patchCount * m_patchCount),
+                               patchBytes, ringPatches, ringBytes);
 }
 
 

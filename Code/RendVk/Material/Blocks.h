@@ -60,8 +60,69 @@ RVK_PUBLIC struct StandardSurface
     RVK_PUBLIC uint4 params;
 };
 
+// The terrain surface (Material/TerrainSurface.h): up to kTerrainLayers layers blended by weight
+// maps over a macro colour, faded out with distance, times up to kTerrainVariations variation
+// terms. An instance's block is a TerrainSurface followed by kTerrainLayers TerrainLayer blocks
+// (kTerrainBlockRows rows in all); the tile maps come with each draw (TerrainTile). Texture indices
+// as for the standard surface: 0 is absent. Scales are per world unit: a projection's top plane
+// reads (x, z) * scale.x, its side planes (z or x) * scale.y along u and y * scale.z + scale.w
+// along v.
+RVK_PUBLIC static const uint kTerrainLayers = 8;
+RVK_PUBLIC static const uint kTerrainVariations = 2;
+RVK_PUBLIC static const uint kTerrainSurfaceRows = 9;
+RVK_PUBLIC static const uint kTerrainLayerRows = 5;
+RVK_PUBLIC static const uint kTerrainBlockRows = 49;  // kTerrainSurfaceRows + kTerrainLayers * kTerrainLayerRows
+
+// Projections of a terrain texture.
+RVK_PUBLIC static const uint kProjectionTop = 0;        // the top plane only
+RVK_PUBLIC static const uint kProjectionTriplanar = 1;  // three planes, weighted by the normal
+
+RVK_PUBLIC struct TerrainSurface
+{
+    // x: layers in use (at most kTerrainLayers); y: the layers' and variations' sampler, z: the
+    // tile maps' sampler (bindless table indices); w unused
+    RVK_PUBLIC uint4 header;
+    // x, y: the view distances where the layers start and finish fading out; z: the roughness
+    // where no layer is drawn; w unused
+    RVK_PUBLIC float4 fade;
+    // xyz: the triplanar thresholds, subtracted from the normal's absolute components before they
+    // become plane weights; w unused
+    RVK_PUBLIC float4 triplanar;
+    // Per variation term. x: texture; y: channels, the top plane's in bits 0-7, the side planes'
+    // in bits 8-15, the strength map's in bits 16-23; z: projection (kProjection*); w unused
+    RVK_PUBLIC uint4 variation[kTerrainVariations];
+    RVK_PUBLIC float4 variationScale[kTerrainVariations];  // top, side u, side v, side v offset
+    // x: the strength's factor at the view (1 where the layers have faded out); y: contrast, the
+    // exponent of the term; zw unused
+    RVK_PUBLIC float4 variationShape[kTerrainVariations];
+};
+
+RVK_PUBLIC struct TerrainLayer
+{
+    // x: colour, y: normal map, z: side colour, w: side normal map (absent side textures fall
+    // back to the top ones)
+    RVK_PUBLIC uint4 textures;
+    RVK_PUBLIC float4 colour;  // linear RGB factor, w: roughness
+    RVK_PUBLIC float4 scale;   // top, side u, side v, side v offset
+    // x: projection (kProjection*); y: weight map (0 or 1); z: weight channel (0-3); w unused
+    RVK_PUBLIC uint4 params;
+    RVK_PUBLIC float4 shape;   // x: normal scale; yzw unused
+};
+
+// One tile's maps, which cover the tile with their edge texels centred on its edges.
+RVK_PUBLIC struct TerrainTile
+{
+    // x: macro colour (sRGB view), y: weight map 0, z: weight map 1, w: strength map
+    RVK_PUBLIC uint4 maps;
+    RVK_PUBLIC uint4 params;  // x: layer mask, bit i for layer i; yzw unused
+};
+
 #ifdef __cplusplus
 static_assert(sizeof(StandardSurface) == 8 * kRowBytes, "StandardSurface is 8 rows");
+static_assert(sizeof(TerrainSurface) == kTerrainSurfaceRows * kRowBytes, "TerrainSurface rows");
+static_assert(sizeof(TerrainLayer) == kTerrainLayerRows * kRowBytes, "TerrainLayer rows");
+static_assert(kTerrainBlockRows == kTerrainSurfaceRows + kTerrainLayers * kTerrainLayerRows, "terrain block rows");
+static_assert(sizeof(TerrainTile) == 2 * kRowBytes, "TerrainTile is 2 rows");
 } // namespace gpu
 } // namespace material
 } // namespace rendvk

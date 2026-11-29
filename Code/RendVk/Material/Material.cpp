@@ -4,6 +4,7 @@
 #include "Blocks.h"
 #include "Check.h"
 #include "Standard.h"
+#include "TerrainSurface.h"
 
 #include "../D3D9Off/Bridge.h"
 
@@ -433,6 +434,7 @@ void prepare()
         return;
     d.prepared = true;
     standard::model();  // registers the native models
+    terrain::model();
     flush();
     for (size_t m = 0; m < d.models.size(); ++m)
         for (const PassEntry& e : d.models[m].entries)
@@ -442,6 +444,7 @@ void prepare()
     {
         checked = true;
         runCheck();
+        runTerrainCheck();
     }
 }
 
@@ -456,6 +459,24 @@ void release()
     d.pipelines.clear();
     d.prepared = false;
     d.dirtyBegin = d.dirtyEnd = 0;  // the next prepare uploads everything into a new buffer
+}
+
+uint32_t colourDescriptor(gfx::Texture texture, const char* name, const char* what)
+{
+    if (!texture)
+        return 0;
+    gfx::Device* const device = bridge::device();
+    const uint32_t index = device ? device->descriptor(texture, gfx::TextureView::srgb) : 0;
+    if (index)
+        return index;
+    static unsigned refused = 0;
+    if (++refused <= 8)
+        std::fprintf(stderr,
+                     "[rend-vk] material: %s's %s texture has no sRGB view (its format has no sRGB form); drawn "
+                     "without it%s\n",
+                     name ? name : "(unnamed)", what, refused == 8 ? " (further ones are not logged)" : "");
+    std::fflush(stderr);
+    return 0;
 }
 
 Stats stats()

@@ -138,6 +138,11 @@ void prepare();
 // destroyed (scene::release).
 void release();
 
+// A colour texture's table index through its sRGB view, for a model's block. 0 (absent) for the
+// null texture, and, logged with `name` (may be null) and `what`, for a texture whose format has no
+// sRGB form or without a graphics device.
+uint32_t colourDescriptor(gfx::Texture texture, const char* name, const char* what);
+
 // Counts for the load log.
 struct Stats
 {

@@ -15,6 +15,10 @@
 #include "../../RendDX9Abi/D3dx9Sdk.h"
 #include "Terrain.h"
 #include "QuadPatch.h"
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Import/Terrain.h"   // rend-rewrite M3.10: the surface's import
+#include <cstdio>
+#endif
 #include "../Math/Mat4.h"
 #include "XpLightManager.h"
 #include "../Core/EventManager.h"
@@ -980,6 +984,9 @@ void Terrain::load(const std::string& path)
     ::dice::hfe::eventManager->postEvent(ECHud, 7u, const_cast<char*>("Loading Templates.."), 0.0f);
     reader.close();
     dx9rend::resourceManagerSwapDefaultPriority(savedPriority);
+#if defined(BF2_REND_VK)
+    ::rendvk::retail::terrainLoaded(*this);   // rend-rewrite M3.10: the surface's material instances
+#endif
 }
 
 
@@ -2025,6 +2032,9 @@ void* Terrain::deletingDestructor(int flags)
 
 Terrain::~Terrain()
 {
+#if defined(BF2_REND_VK)
+    ::rendvk::retail::terrainRelease(*this);   // rend-rewrite M3.10: before the textures
+#endif
     // (1) The water resources - slot +0xDC, called directly (call 0x100DA120).
     Terrain::releaseWater();
 

@@ -1,13 +1,15 @@
-// rend-rewrite M2.9: the terrain's frame for the Vulkan draw (Terrain/Terrain.h). The Vulkan
+// rend-rewrite M2.9, M3.10: the terrain's frame for the Vulkan draw (Terrain/Terrain.h). The Vulkan
 // world pass (Terrain/TerrainWorldPass.inc, included by Geom/TerrainDraw.cpp) runs the culler and
 // the frame values as retail does and calls terrainDrawPatches and terrainDrawRing; this file reads
-// the culler's visible list, the patches and the terrain's settings into a terrain::Frame and draws
-// it into the open scene. Built into the renderer image, where the terrain types live. Design:
-// docs/rend-rewrite/ (M2.9).
+// the culler's visible list, the patches and the terrain's settings into a terrain::Frame, with the
+// surface's instances and tiles from the retail import (Import/Terrain.h), and draws it into the
+// open scene. Built into the renderer image, where the terrain types live. Design:
+// docs/rend-rewrite/ (M2.9, M3.10).
 #include "../../RendDX9Abi/ThunkAbi.h"
 #include "../../BF2/Geom/Terrain.h"
 #include "../../BF2/Geom/QuadPatch.h"
 
+#include "../Import/Terrain.h"
 #include "../Scene/Scene.h"
 #include "../Texture/Texture.h"
 #include "Terrain.h"
@@ -46,12 +48,14 @@ unsigned int lodCount(const TerrainCullerNode* node)
     return reinterpret_cast<const unsigned int*>(node->lodTable)[node->crackMask + 16 * (node->lod + 3)];
 }
 
-// What every draw of the frame shares: the geometry, scales, camera, morph constants, tiling and
-// detail textures, as applyFrameConstants and setMorphConstants set them for the effect.
+// What every draw of the frame shares: the geometry, scales, camera and morph constants, as
+// applyFrameConstants and setMorphConstants set them for the effect, and the surface's instances.
 void fillCommon(const Terrain& t, vkt::Frame& f)
 {
     f.geometry = &t.m_gpuGeometry;
-    f.compact = t.m_compactVertices != 0;
+    const ::rendvk::retail::TerrainMaterials materials = ::rendvk::retail::terrainMaterials(t);
+    f.patchMaterial = materials.patches;
+    f.ringMaterial = materials.ring;
     f.halfFloatRing = t.m_halfFloatSurrounding != 0;
     const Vec3& p = t.m_primaryWorldScale;
     const Vec3& s = t.m_secondaryWorldScale;
@@ -104,58 +108,17 @@ void fillCommon(const Terrain& t, vkt::Frame& f)
             f.morphAdder[lod][border][3] = 0.0f;
         }
     }
-
-    // fartextiling, and the ring's stfartextiling (a quarter of the secondary scale per patch).
-    const float farTop = t.m_lowQualityB == 0 ? t.m_farTopTilingHi : t.m_farTopTilingLow;
-    f.farTiling[0] = t.m_farSideTiling.x;
-    f.farTiling[1] = t.m_farSideTiling.y;
-    f.farTiling[2] = farTop;
-    f.farTiling[3] = t.m_farYOffset;
-    const double patches = static_cast<double>(t.m_patchCount);
-    const double quarter = s.x * 0.25;
-    f.ringFarTiling[0] = static_cast<float>(patches * t.m_farSideTiling.x / quarter);
-    f.ringFarTiling[1] = t.m_farSideTiling.y;
-    f.ringFarTiling[2] = static_cast<float>(patches * farTop / quarter);
-    f.ringFarTiling[3] = t.m_farYOffset;
-
-    f.lowDetailTexture = gpu(t.m_lowDetailTexture);
-    for (int i = 0; i < vkt::kDetailLayers; ++i)
-    {
-        vkt::DetailTexture& d = f.details[i];
-        d = vkt::DetailTexture();
-        const TerrainDetailTexture* const record =
-            i < static_cast<int>(t.m_detailTextures.size()) ? t.m_detailTextures[i] : 0;
-        if (!record)
-            continue;
-        d.texture = gpu(record->texture);
-        d.side = gpu(record->sideTexture);
-        d.planeMap = record->planeMap != 0;
-        d.tiling[0] = record->sideTiling.x;
-        d.tiling[1] = record->sideTiling.y;
-        d.tiling[2] = record->topTiling;
-        d.tiling[3] = record->yOffset;
-    }
 }
 
-// A visible patch: its geometry, origin and textures, and the detail layers drawFinal would draw
-// on its LOD-0 nodes (none at low terrain quality; not the debug-hidden one; layer 6, retail's
-// underwater pass, is the water's).
+// A visible patch: its geometry, origin, tile and lightmap.
 vkt::Patch makePatch(const Terrain& t, QuadPatch& patch)
 {
     vkt::Patch p;
     p.geometry = &patch.m_gpuGeometry;
     p.origin[0] = patch.worldXf;
     p.origin[1] = patch.worldZf;
-    p.colormap = gpu(patch.colormap);
+    p.tile = ::rendvk::retail::terrainTile(t, patch);
     p.lightmap = gpu(patch.lightmap);
-    p.lowDetail = gpu(patch.lowDetailmap);
-    p.detail[0] = gpu(patch.detailMap[0]);
-    p.detail[1] = gpu(patch.detailMap[1]);
-    if (!t.m_lowQualityB)
-        for (int layer = 0; layer < vkt::kDetailLayers && layer < static_cast<int>(patch.detailLayers.size()); ++layer)
-            if (patch.detailLayers[layer] && layer != t.m_hiddenDetailLayer &&
-                layer < static_cast<int>(t.m_detailTextures.size()) && t.m_detailTextures[layer])
-                p.layers |= 1u << layer;
     return p;
 }
 
@@ -265,8 +228,7 @@ void terrainDrawRing(Terrain* t)
             r.geometry = &ring->m_gpuGeometry;
             r.corner = ring->isCorner != 0;
             std::memcpy(r.placement, ring->placement, sizeof(r.placement));
-            r.colormap = gpu(ring->colormap);
-            r.lowDetail = gpu(ring->lowDetailmap);
+            r.tile = ::rendvk::retail::terrainRingTile(*ring);
             f.ring.push_back(r);
         }
     vkt::drawRing(*cmd, f);

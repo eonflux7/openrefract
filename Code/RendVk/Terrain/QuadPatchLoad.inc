@@ -416,9 +416,14 @@ void QuadPatch::load(TerrainRawReader& reader)
         }
         ::renddx9abi::engineFree(normals);
     }
-    m_gpuGeometry.vertices =
-        ::rendvk::terrain::upload(vertexBytes.data(), vertexBytes.size(), "QuadPatch_SingleCompact");
-    m_gpuGeometry.stride = stride;
+    // Compact vertices are read past and not loaded: no vanilla level is compact (decision 12;
+    // Terrain::loadLodTablesAndBaseGrid logs it), so the patch draws nothing.
+    if (!t->m_compactVertices)
+    {
+        m_gpuGeometry.vertices =
+            ::rendvk::terrain::upload(vertexBytes.data(), vertexBytes.size(), "QuadPatch_SingleCompact");
+        m_gpuGeometry.stride = stride;
+    }
     fileEndOffset = reader.tell();
     loadDetailLayers(reader);
 

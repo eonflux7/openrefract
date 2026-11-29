@@ -56,22 +56,15 @@ struct Light
     float environmentIntensity = 0.0f;             // cd/m2 per unit of the environment's radiance
 };
 
-// The light of one frame, read by the world half: the native light, and the colours M2's
-// retail-shaped terrain shader uses, removed with it (M3.10). Colours are RGB.
+// The light of one frame, read by the world half.
 struct Lighting
 {
     Light light;
-    // The terrain's own sun and GI colours (M2.9), which retail's terrain shader reads in place of
-    // the light manager's: the terrain file's, scaled as Terrain stores them (sun times 0.25, GI
-    // times 0.5), or as the console last set them.
-    float terrainSunColour[3] = {0.0f, 0.0f, 0.0f};
-    float terrainGIColour[3] = {0.0f, 0.0f, 0.0f};
 };
 
 // The frame's light from the engine's light manager: the sun from the sky light's direction and the
-// level's sun colour, and the environment's intensity, all zero without a light manager; and the
-// terrain's sun and GI colours, zero without a terrain. Defined in SceneLight.cpp, the retail layer's
-// conversion, which is built into the renderer image.
+// level's sun colour, and the environment's intensity, all zero without a light manager. Defined in
+// SceneLight.cpp, the retail layer's conversion, which is built into the renderer image.
 Lighting readLighting();
 
 // The retail layer's light scale: the illuminance in lux that a retail light colour of 1 stands

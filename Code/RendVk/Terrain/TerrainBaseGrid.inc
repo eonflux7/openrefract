@@ -1,12 +1,13 @@
-// rend-rewrite M2.9: the Vulkan Terrain::loadLodTablesAndBaseGrid. Included by
+// rend-rewrite M2.9, M3.10: the Vulkan Terrain::loadLodTablesAndBaseGrid. Included by
 // Code/BF2/Geom/Terrain.cpp in place of Geom/TerrainBaseGrid.inc; not a translation unit of its own.
 //
-// The D3D9 body with its buffers replaced: the LOD index buffer's indices and, for compact content,
-// the base grid's vertices are the bytes the D3D9 body writes, put into pool ranges
-// (m_gpuGeometry, Terrain/Terrain.h) instead of D3D9 buffers. m_lodIndexBuffer,
-// m_baseGridVertexBuffer and m_vertexDeclaration stay null: the Vulkan terrain pass pulls its
-// vertices through the bindless table (Shaders/terrain.slang) and draws no D3D9 pass that would
-// read them. The LOD tables are read as in the D3D9 body. Design: docs/rend-rewrite/ (M2.9).
+// The D3D9 body with its buffers replaced: the LOD index buffer's indices are the bytes the D3D9
+// body writes, put into a pool range (m_gpuGeometry, Terrain/Terrain.h) instead of a D3D9 buffer.
+// m_lodIndexBuffer, m_baseGridVertexBuffer and m_vertexDeclaration stay null: the Vulkan terrain
+// pass pulls its vertices through the bindless table (Shaders/terrain.slang) and draws no D3D9 pass
+// that would read them. The LOD tables are read as in the D3D9 body. Compact content (the base
+// grid) is not ported: no vanilla level is compact (decision 12), so it is logged, the base grid is
+// not made and the patches load no vertices. Design: docs/rend-rewrite/ (M2.9, M3.10).
 
 // the LOD tables, the LOD index buffer and the base grid.
 // PE 0x100DA9C0
@@ -101,36 +102,8 @@ void Terrain::loadLodTablesAndBaseGrid(TerrainRawReader& reader)
 
     if (m_compactVertices)
     {
-        // "Terrain_BaseGrid": (patchSize+1)^2 four-byte vertices - x and z as bytes, a border
-        // code in byte 0 (row or column position mod 4, 3 folded to 1; 0 inside), byte 3 clear.
-        const int n = m_patchSize;
-        std::vector<unsigned char> bytes(4u * static_cast<unsigned int>((n + 1) * (n + 1)));
-        unsigned char* const grid = bytes.data();
-        if (grid)
-        {
-            for (int row = 0; row < m_patchSize + 1; ++row)
-            {
-                for (int col = 0; col < m_patchSize + 1; ++col)
-                {
-                    unsigned char* const v = grid + 4 * (col + row * (m_patchSize + 1));
-                    v[2] = static_cast<unsigned char>(col);
-                    v[1] = static_cast<unsigned char>(row);
-                    if (col == 0 || col == m_patchSize)
-                    {
-                        v[0] = static_cast<unsigned char>(row % 4);
-                        if (v[0] == 3) v[0] = 1;
-                    }
-                    else if (row == 0 || row == m_patchSize)
-                    {
-                        v[0] = static_cast<unsigned char>(col % 4);
-                        if (v[0] == 3) v[0] = 1;
-                    }
-                    else
-                        v[0] = 0;
-                    v[3] = 0;
-                }
-            }
-        }
-        m_gpuGeometry.baseGrid = ::rendvk::terrain::upload(bytes.data(), bytes.size(), "Terrain_BaseGrid");
+        std::fprintf(stderr, "[rend-vk] terrain: compact terrain is not ported (decision 12); the patches are "
+                             "not drawn\n");
+        std::fflush(stderr);
     }
 }

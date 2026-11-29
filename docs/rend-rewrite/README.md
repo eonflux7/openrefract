@@ -450,17 +450,36 @@ Draw: the Vulkan `Terrain::update`, `renderWorldPassBegin` and `renderWorldPassE
 (`Terrain/TerrainWorldPass.inc`) keep the culler's step and the CPU half of `applyFrameConstants`
 (the camera's height above the terrain, which the next walk reads, and the morph limits), and
 `Terrain/TerrainWalk.cpp` turns the visible list into draws: per patch its nodes' LOD ranges, merged
-as `QuadPatch::draw` merges them, with the patch's textures and the terrain's scales, tiling, morph
-constants and detail textures (`terrain::Frame`). `Shaders/terrain.slang` draws them in one pass
-where retail draws the lightmap into a light target and then a colour pass per detail layer: the
-geomorph as `geoMorphPosition`, the light as the lightmap's sun and sky channels times the
-terrain's own sun and GI colours (`Terrain::getSunColorRaw`, `getGIColorRaw`, in the frame
-constants), the colour map, the low-detail texture on three planes, and at LOD 0 the detail layers
-weighted by the detail maps and faded with the geomorph, in gamma space and converted to linear.
-The surrounding patches draw at `renderWorldPassEnd`, after the world queues, as retail draws them.
-Not drawn: the water and its constants, and the underwater tint and layer (M5); point lights,
-dynamic shadows, fog and the environment-mapped layers' reflection (M6). The timing file's
-`cpu:terrain walk` item times the draw lists' fill.
+as `QuadPatch::draw` merges them, with the terrain's scales and morph constants (`terrain::Frame`).
+`Shaders/terrain.slang` draws them in one pass where retail draws the lightmap into a light target
+and then a colour pass per detail layer: the geomorph as `geoMorphPosition`, and since M3.10 the
+native terrain surface (Material system below) evaluated for the patch's tile and lit by the frame's
+light, with the patch's lightmap as its baked inputs (green the sun's visibility as the shadow input,
+blue the sky's as occlusion). The surrounding patches draw at `renderWorldPassEnd`, after the world
+queues, as retail draws them, with the same surface and no baked inputs. This geometry, its LOD
+tables and its CPU culler are the retail layer's until M4 replaces them. Compact terrain is not
+ported (decision 12): every vanilla `terraindata.raw` is version 26 with the compact flag 0 (all 22
+levels, M3.10); the load logs the flag (`terrain: compact 0; ...`) and a compact terrain logs, makes
+no base grid and draws no patches. Not drawn: the water and its constants, and the underwater tint
+and layer (M5); point lights, dynamic shadows and fog (M6). The timing file's `cpu:terrain walk`
+item times the draw lists' fill.
+
+**The terrain's import** (`Import/Terrain.h`, M3.10) is the only code that knows retail's terrain
+textures and tiling. Each detail texture becomes a layer of the surface: its colour (and its
+`_normal`, `_side` and `_sideNormal` companions, none of which vanilla ships), weighted by its
+channel of the patch's detail maps (layer i: map i / 3, channels blue, green, red), top-mapped or,
+plane-mapped, triplanar, with retail's tiling turned into scales per metre; retail's detail factor
+of 2 in gamma space is a linear colour factor of 2^2.2. Roughness comes from a class table on the
+texture names (decision 11), and the environment-mapped layers, whose reflection is dropped, are
+classed wet. A patch is a tile: its colour map is the macro colour, its detail maps the weight maps,
+its low-detail map the strength map, and its layer mask the layers retail draws there. Retail's
+low-detail term becomes two variation terms of the terrain's low-detail texture (blue on the top
+plane, and red on the top plane with green on the sides), contrast 2.2, since retail multiplies in
+gamma space; the ring has an instance of its own because its terms tile by their own constants. The
+layers fade out between the culler's LOD 0 morph distances, where retail's geomorph fades them;
+they are read after the culler's first update and followed when its LOD distance changes (zoom).
+The instances are made when the terrain loads, rebuilt when a texture gets an image, and destroyed
+with the terrain.
 
 ### Sky
 
@@ -490,7 +509,16 @@ materials, Retail import above), as do the material spheres (M3.4).
   ORM texture (occlusion, roughness and metalness in red, green and blue) with a roughness range,
   a metalness factor and an occlusion strength, an optional detail map (colour and normal) on a
   texture coordinate set and transform of its own, and an alpha mode. An absent texture takes its
-  neutral value. The terrain's layered model comes with M3.10.
+  neutral value. Since M3.10 the **terrain surface** (`Material/TerrainSurface.h`) is the second
+  native model: up to eight layers, each a surface of its own (colour, normal map, roughness),
+  top-mapped or triplanar in world units, blended by a tile's weight maps over the tile's macro
+  colour; the weights' remainder is neutral; the layers fade to neutral between two view
+  distances; and up to two variation terms (a tiling texture's channel, scaled by a tile's strength
+  map) modulate the colour. It takes a world position, a normal and the tile's texture coordinates,
+  so M4's geometry draws it unchanged; occlusion and shadow are the drawing pass's inputs, as baked
+  light is for meshes. Its block is a surface block followed by the eight layer blocks; the tile's
+  maps come with each draw (`gpu::TerrainTile`). Its pipelines belong to the geometry that draws
+  it, so it registers no pass entries.
 - **Blocks are written once.** `Material/Blocks.h` declares each model's block in the subset C++
   and Slang read alike: structs of 16-byte rows (`float4`, `uint4`, `int4`) and integer constants.
   C++ includes it directly; `Shaders/material.slang` includes it into its module (slangc runs with
@@ -563,9 +591,10 @@ material spheres show it, and static meshes draw through it since M3.5.
 - **The retail layer's conversion** (`Scene/SceneLight.cpp`): the sun is the level's
   `Lightmanager.sunColor` times 80,000 lux, and the dome's display colours become luminance at 0.2
   times the sun's illuminance per unit; `BF2_REND_VK_SUN_LUX` and `BF2_REND_VK_SKY_RATIO` override
-  them for tuning (`scene::retailLux` gives the lux scale to the retail imports). M2's retail-shaped
-  terrain shader and the clear colour give display values; their 1 becomes the luminance of a white
-  diffuser in the sun until M3.10 removes them.
+  them for tuning (`scene::retailLux` gives the lux scale to the retail imports). The clear colour
+  is a display value whose 1 becomes the luminance of a white diffuser in the sun. Since M3.10 the
+  terrain is lit by this light too; the terrain's own sun and GI colours and the frame constants
+  that carried them are gone.
 - **The check.** At every start `Light/Check.cpp` shades known cases on the GPU (white furnace, a
   sky over a black ground, the sun on known materials, the DFG table) against references in C++ and
   aborts the client on a difference. It logs `[rend-vk] light: check: the white furnace, a sky over a
@@ -661,7 +690,7 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
 - `Code/RendVk/Import/` is the retail import layer (M3.5, Retail import above): `StaticMesh.{h,cpp}`
   (parts, material translation, the surface-class table, refresh) and the retail static layers'
   block (`StaticLayersBlock.h`, shared with Slang); its shaders are `Shaders/staticlayers.slang`
-  and `staticlayersscene.slang`.
+  and `staticlayersscene.slang`. Since M3.10 also `Terrain.{h,cpp}`, the terrain surface's import.
 - `Code/RendVk/Terrain/` is the terrain (M2.9, Terrain above): the Vulkan load halves
   (`TerrainBaseGrid.inc`, `TerrainSurroundingGeometry.inc`, included by `Geom/Terrain.cpp`;
   `QuadPatchLoad.inc` by `Geom/QuadPatch.cpp`; `SurroundingPatchLoad.inc` by
@@ -673,9 +702,10 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   record, pipelines and draw (`Sky.{h,cpp}`), drawn with `Shaders/sky.slang`.
 - `Code/RendVk/Material/` is the native material system (M3.3, Material system above): the
   registry, instances, material buffer and pipelines (`Material.{h,cpp}`), the parameter blocks
-  shared with Slang (`Blocks.h`), the standard surface (`Standard.{h,cpp}`) and the start-up check
-  (`Check.{h,cpp}`); its shaders are `Shaders/material.slang`, `standard.slang` and
-  `materialcheck.slang`.
+  shared with Slang (`Blocks.h`), the standard surface (`Standard.{h,cpp}`), the terrain surface
+  (`TerrainSurface.{h,cpp}`, M3.10) and the start-up checks (`Check.{h,cpp}`, `TerrainCheck.cpp`);
+  its shaders are `Shaders/material.slang`, `standard.slang`, `terrainsurface.slang`,
+  `materialcheck.slang` and `terrainsurfacecheck.slang`.
 - `Code/RendVk/Light/` is the native lighting's CPU side (M3.4, Lighting above): the light block
   shared with Slang (`Blocks.h`), exposure and the environment's capture and filtering
   (`Light.h`, `Environment.cpp`) and the start-up check (`Check.{h,cpp}`); its shaders are
@@ -742,7 +772,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   level-unload event, and no preload scan). Since M3.7: `Geom/ObjectGeometryConsole.cpp` (the adapter's console
   rows' include) and `RendDX9/BF2Render.cpp` (no culling overlay). The adapter needed two changes in
   both flavours: the drawer's engine-facing half moved into `Geom/ObjectDrawerEngine.{h,cpp}`, and
-  `BF2Render.cpp` calls the drawer's slots through its table.
+  `BF2Render.cpp` calls the drawer's slots through its table. Since M3.10: `Geom/Terrain.cpp` (the
+  surface's import at the end of `load` and its release at the start of `~Terrain`).
 
 ## How this is tracked
 
