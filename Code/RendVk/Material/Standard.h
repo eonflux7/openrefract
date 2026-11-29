@@ -11,7 +11,8 @@
 //   darken);
 // - normal = the detail normal map reoriented onto the base normal map (both tangent-space, scaled
 //   by their normal scales), in the surface's tangent frame;
-// - roughness = mix(roughness[0], roughness[1], ORM green); metalness = metalness * ORM blue;
+// - roughness = mix(roughness[0], roughness[1], ORM green, or the base colour's alpha);
+//   metalness = metalness * ORM blue;
 //   occlusion = mix(1, ORM red, occlusionStrength).
 //
 // A texture left null is absent and takes its neutral value (Blocks.h). Colour textures (base and
@@ -48,8 +49,19 @@ struct Desc
     float detailNormalScale = 1.0f;
     float alphaCutoff = 0.5f;  // AlphaMode::cutout
 
+    // Where roughness and alpha come from (Blocks.h, kStandard*): the roughness from the base
+    // colour texture's alpha rather than the ORM texture's green, and the alpha from the base
+    // colour's brightness.
+    bool roughnessFromBaseAlpha = false;
+    bool alphaFromBrightness = false;
+
     // Texture coordinates: the set the geometry provides (0 to 7) and its transform, uv * xy + zw.
+    // With an animation set (0 to 7), the main coordinates are animated: set texcoordSet plus set
+    // animationSet through the instance's texture transform the vertex names
+    // (gpuscene::setTextureTransforms), before the uv transform. kNoAnimation: not animated.
+    static const uint8_t kNoAnimation = 0xFF;
     uint8_t texcoordSet = 0;
+    uint8_t animationSet = kNoAnimation;
     float uvTransform[4] = {1.0f, 1.0f, 0.0f, 0.0f};
     uint8_t detailTexcoordSet = 0;
     float detailUvTransform[4] = {1.0f, 1.0f, 0.0f, 0.0f};

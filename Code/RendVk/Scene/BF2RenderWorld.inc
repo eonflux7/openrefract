@@ -79,7 +79,10 @@
                 dev->Clear(0, 0, 7, 0, 1.0f, 0);
             }
 
-            ::rendvk::scene::skip("queue RSMTZOnly (bundled-mesh depth)", "M3");
+            // RSMTZOnly holds only the depth of first-person bundled meshes, which retail writes into
+            // the world's depth before the terrain so that the world behind them is rejected early.
+            // The overlay clears depth and draws them after the world instead (M3.11), so nothing
+            // needs the mask; the early rejection is not done.
 
             // The terrain (M2.9): the culler, then the whole terrain in one pass into the scene.
             IBase* terrain = geom::g_Terrain;
@@ -92,7 +95,7 @@
                     ::rendvk::scene::skip("OverGrowth::render", "M3");
                 if (sceneCommands)
                     ::rendvk::gpuscene::draw(*sceneCommands, ::rendvk::gpuscene::Bucket::opaque);
-                ::rendvk::scene::skip("renderQueuesFlushWorldPass (bundled and skinned meshes)", "M3");
+                ::rendvk::scene::skip("renderQueuesFlushWorldPass (skinned meshes)", "M3.12");
                 if (sw(1702) && geom::g_UndergrowthSystem)
                     ::rendvk::scene::skip("UndergrowthSystem::render", "M3");
                 terrain = geom::g_Terrain;
@@ -127,7 +130,7 @@
             ::rendvk::scene::skip("queue RSMTWater", "M3");
             if (sceneCommands)
                 ::rendvk::gpuscene::draw(*sceneCommands, ::rendvk::gpuscene::Bucket::transparent);
-            ::rendvk::scene::skip("queues transparency (bundled and skinned meshes), additive", "M3");
+            ::rendvk::scene::skip("queues transparency (skinned meshes), additive", "M3.12");
             ::rendvk::scene::skip("queue RSMTFogTransparentPass", "M3");
             if ((m_weatherManager || m_rainManager) && sw(1695))
                 ::rendvk::scene::skip("WeatherManager and RainManager::render", "M3");
@@ -137,7 +140,33 @@
                 && (!m_postProductionNeedsActive || postProductionActive()))
                 ::rendvk::scene::skip("postProductionPass", "M4");
 
-            ::rendvk::scene::skip("first-person queues", "M3");
+            // The first-person queues (M3.11): the GPU scene's overlay bucket, over a cleared depth, as
+            // retail clears it (m_clearDepthBeforeFirstPerson, 1 unless the console row turns it off).
+            // Its own-view instances draw with the second render view's projection, as retail draws
+            // a mesh with an FOV override; the view shares the main view's matrix.
+            if (sceneCommands)
+            {
+                IRenderView* const firstPerson = getRenderView2();
+                ::rendvk::scene::FrameRef overlayFrame = ::rendvk::scene::frame();
+                bool overlayOpen = true;
+                if (firstPerson)
+                {
+                    const float* const cameraMatrix = firstPerson->getViewMatrixPtr()->m;
+                    const float nearPlane = firstPerson->getNearPlane();
+                    const ::rendvk::scene::View overlayView = ::rendvk::scene::makeView(
+                        firstPerson->getInverseViewMatrixPtr()->m, firstPerson->getProjectionMatrixPtr()->m,
+                        &cameraMatrix[12], nearPlane, nearPlane + firstPerson->getFarPlane(),
+                        firstPerson->getProjectionMode() == 1);
+                    if (m_clearDepthBeforeFirstPerson)
+                        overlayOpen = ::rendvk::scene::overlay(overlayView, overlayFrame);
+                    else
+                        ::rendvk::scene::skip("first person without the depth clear (renderer.clearDepthBeforeFirstPerson 0)",
+                                              "not planned");
+                }
+                if (overlayOpen)
+                    ::rendvk::gpuscene::draw(*sceneCommands, ::rendvk::gpuscene::Bucket::overlay, &overlayFrame);
+            }
+            ::rendvk::scene::skip("first-person queues (skinned meshes, particles)", "M3.12");
             renderQueuesDiscard();
             ::rendvk::gpuscene::endFrame();
 

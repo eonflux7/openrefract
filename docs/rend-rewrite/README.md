@@ -207,7 +207,7 @@ tools/rendvk/frametimes.py timing.txt --skip loading,loaded
 The client runs in the content directory, so the script's path must be absolute. Captures cost
 about 90 ms in their frame; a frame-time run leaves them out and turns the frame cap off:
 `sed -e 's/^exec renderer.drawHud 0$/&\nexec game.lockFps 0/' -e '/^capture /d'
-tools/rendvk/flyover.txt` (M2.11). `tools/rendvk/reload.txt` checks a map unload and reload: it
+tools/rendvk/flyover.txt` (M2.11). `tools/rendvk/spawn.txt` spawns a Special Forces soldier on Dalian Plant through the spawn screen (kit, a press on the map, DONE), with captures of the first-person rifle and pistol with the HUD off, and quits through the menu; the spawn point inside the group is random. `tools/rendvk/reload.txt` checks a map unload and reload: it
 holds a view, opens the in-game menu over the scene, disconnects, starts the selected single-player
 map again, holds the same view and quits through the menu, so the device is destroyed and logs its
 validation count.
@@ -249,12 +249,23 @@ position's w; uncompressed vertices read w as 1 there, here the file's byte for 
 tangents) lie one after another in one pool range and the 16-bit indices in another; the
 template's `m_gpuGeometry` (`Mesh/Mesh.h`) holds them with each stream's offset, stride and
 elements (usage, set and `VertexElement` type), and they go back to the pool when the template is
-destroyed. The record is the same for every mesh type, so bundled and skinned meshes fill it in M3 (M3.11, M3.12). The template has no
+destroyed. The record is the same for every mesh type; bundled meshes fill it since M3.11 (below)
+and skinned meshes in M3.12. The template has no
 D3D9 buffers: `m_vertexStream`, `m_uvStreams`, `m_tangentStream` and `m_indexBuffer` stay null, so
 the D3D9 draw paths that test them (`drawShadowMap`, the expansion pack's draw) return early; the
 Vulkan `drawVanilla` tests `m_gpuGeometry` instead (GPU scene below). Each load logs a `StaticMesh:` line in the renderer log
-with the running totals and the pool's state. Bundled and skinned meshes keep their D3D9 vertex
-and index buffers (`MeshTemplate::buildIndexBuffer` is unchanged) until M3 ports them.
+with the running totals and the pool's state. Skinned meshes keep their D3D9 vertex and index
+buffers (`MeshTemplate::buildIndexBuffer` is unchanged) until M3.12.
+
+Since M3.11 a bundled template's geometry goes into the pool in a layout of the renderer's own, not
+the D3D9 body's compressed buffer (`Mesh/BundledMeshBuffers.inc`, `Import/BundledMesh.cpp`): one
+stream of position float3, normal and tangent `short4n` (w the bitangent's sign, `2 flip - 1` from
+the third byte of the file's blend indices, as for statics), texture coordinates float2 and the
+vertex's part as its joint index (`ubyte4`), 40 bytes; the six meshes with animated texture
+coordinates add their second set and the texture transform index (the blend indices' fourth byte),
+52 bytes. 500 of vanilla's 506 bundled files share one float layout (48 bytes) and the other six
+add the second set (56). The template's compression scales stay the identity, so
+`decompressPosition` answers the file's positions. Each load logs a `BundledMesh:` line.
 
 ### GPU scene
 
@@ -316,6 +327,34 @@ starts from the one before and adds its error, and its indices are ordered for t
 Simplification only removes vertices, so every level draws LOD 0's vertices with all their
 attributes and reads its lightmap.
 
+**Joints, texture transforms, world bounds, layers and visibility (M3.11).**
+- A geometry with joint indices is *jointed*: each vertex is placed by up to four of its
+  instance's joints, weighted by its joint weights (its first joint alone without them), instead of
+  by the instance's transform. Joints are affine transforms in world space that the owner sets
+  every frame (`setJoints`); each keeps the one before it, as transforms do, and an instance that
+  moved catches its previous values up the frame after. Joints and texture transforms live in the
+  scene's instance data table, a run of 16-byte rows per instance (six per joint, two per texture
+  transform), uploaded in runs like the other tables.
+- *Texture transforms* (`setTextureTransforms`) are affine 2 by 3 transforms of texture
+  coordinates. A material that animates its coordinates reads set A plus set B through the transform
+  the vertex's texture transform index names (`meshAnimatedTexcoord`): a pivot and an offset, so a
+  wheel's face turns about its own centre and a track scrolls.
+- *World bounds* (`setWorldBounds`): an instance whose surface moves on its own hands the scene a
+  box in world space, which culling and the level of detail use in place of its variant's box placed
+  by its transform. The level's distance is now measured to the bounding sphere of the box in the
+  world for every instance, on the GPU and the CPU alike.
+- *Layers* (`Layer`): world instances are culled and drawn with the scene's camera. Overlay
+  instances (what the viewer holds or sits in) are drawn after the world, over a cleared depth
+  (`scene::overlay`), unculled and without levels: `overlay` ones with the scene's camera,
+  `overlayView` ones with the overlay's own (its field of view and near plane). They are the
+  `overlay` bucket, opaque parts first and transparent ones back to front.
+- *Visibility* (`setVisibility`): lighting inputs for the whole instance, for content without baked
+  inputs over its surface. The sun's visibility scales the sun and the sky's multiplies the ambient
+  occlusion, both on top of any baked inputs.
+
+The instance record grew to 208 bytes and the mesh record to 256; `MeshPush` carries the data
+table's buffer. The timing file's counts add `gpuscene overlay draws` and `gpuscene changed joints`.
+
 The retail side (`Mesh/StaticMeshDraw.inc`, `Mesh/StaticMeshScene.cpp`): the Vulkan
 `StaticMesh::draw` is a touch. It keeps retail's early outs (the fade, the renderer's switches for
 static meshes, roads and overgrowth, the material override flag), the lazy lightmap load and the
@@ -330,7 +369,7 @@ engine chose a lod with `setLod`, which is drawn as authored. The object paramet
 the point-light gather (M6), the per-material frustum test and the statistics are gone, and so is
 the streaming preload scan (`streamTouchGeometry`, `BF2Render.cpp`): pool geometry stays resident.
 Static-mesh templates keep their technique bits but build no `RaShader` (`StaticMeshTemplate.cpp`;
-bundled and skinned meshes keep theirs until M3.11 and M3.12). Water and road materials (M5) and
+bundled and skinned templates still build theirs, unused, until M7 removes the effects). Water and road materials (M5) and
 the expansion pack's draw are logged once and not drawn.
 
 The scene logs `[rend-vk] gpuscene: empty` when its last instance goes and its counts at the
@@ -375,8 +414,9 @@ creates the adapter in its place, and `Geom/ObjectDrawer.cpp` is the first file 
 - **The deferred pass** (`+0x18`) walks each object of both sets that is enabled and visible,
   follows its geometry chain (`+0xCC`) and hands each geometry to its type's part of the retail
   layer, by its template's class id: a static mesh's `+0x18` is its scene touch
-  (`Mesh/StaticMeshDraw.inc`); bundled and skinned meshes still run their D3D9 draw halves into the
-  Ra queues the world half empties, until M3.11 and M3.12 give them scene touches; any other class
+  (`Mesh/StaticMeshDraw.inc`), a bundled mesh's its scene touch since M3.11
+  (`Mesh/BundledMeshDraw.inc`, Bundled meshes below); skinned meshes still run their D3D9 draw half
+  into the Ra queues the world half empties, until M3.12; any other class
   (the compiled roads, `CID_RoadCompiledTemplate`) is logged once and skipped until M5. Then it
   writes the census (`Adapter/Census.cpp`).
 - **What it does not support.** The editor's entry points (`+0x1C`, `+0x20`, reached through
@@ -431,6 +471,61 @@ the only code that knows the static-mesh technique bits; nothing native names it
   part (`gpuscene::setMaterial`).
 - The scene mesh (and every instance of it) is removed, then the parts' instances are destroyed,
   when the template releases its shaders, before its textures. Each import logs a `StaticMesh import:` line with the counts per model.
+
+### Bundled meshes
+
+Since M3.11 bundled meshes (vehicles, weapons, props with moving parts) draw from the GPU scene as
+jointed meshes. Their import is the retail layer's (`Import/BundledMesh.{h,cpp}`); it is the only
+code that knows the bundled technique names and texture slots.
+
+- **Geometry** (Mesh geometry above): the file's float vertices in the renderer's layout, the part
+  of each vertex its joint, and each part's bounds in its own space, from the vertices that name it.
+  Part vertices are in their part's own space, which is why an instance hands the scene its world
+  bounds.
+- **Parts and levels.** Every retail material (every geom, lod and material) is a part, its range
+  of the file's triangle lists. A blended material holds `m_u2` index orders sorted for views from
+  around the mesh; the first is drawn (the transparent bucket sorts instances, not triangles). Each
+  geom's lod 0 gets generated levels (decision 10), simplified per part as for static meshes; parts
+  share no vertices and every vertex names one part, so no level joins two parts.
+- **Materials** become standard surfaces (`translate`): the colour map as the base colour, the
+  `_b` normal map (texture 1, which the state manager loads only at the highest shader quality),
+  roughness from a class table on the colour map's and template's paths (decision 11). A
+  `colormapgloss` technique keeps its gloss in the colour map's alpha, which varies the roughness
+  between the class's rough and smooth values (`roughnessFromBaseAlpha`); other materials take the
+  class's flat value; metalness is 0. The GI map (vanilla's are grey burn and grime maps over the
+  base colour's coordinates, mostly the wrecks') multiplies the base colour as a detail colour on
+  the same set, since retail multiplies diffuse and specular by it: as ambient occlusion alone it
+  would vanish in the sun. Where retail binds the SpecularLUT as the GI map (a non-`_b` map in slot
+  1), there is none. Alpha kinds: opaque; blended (two-sided, as retail draws it); alpha-tested at
+  127/255, or, for the `alpha_test` with `colormapgloss` techniques, cut by the colour's brightness
+  at 15/255, retail's colour-keyed test (`alphaFromBrightness`). `animated` techniques animate
+  their texture coordinates (set 0 plus set 1 through the instance's texture transforms). The
+  `alpha_one` additive glows (light coronas retail fades by a visibility ray, `BMadditive`) are not
+  drawn until the flares are (M6). Environment maps are dropped (decision 8), and so are the
+  SpecularLUT, the static gloss and the cockpit's static sun.
+- **The touch** (`Mesh/BundledMeshDraw.inc`, the Vulkan `BundledMesh::draw`, and
+  `Mesh/BundledMeshScene.cpp`) keeps retail's early outs, the height probe every other frame, the
+  zero-matrix marker (part 1 holding it points every part at part 0) and the first-person decision,
+  and hands the scene the variant of the geom and lod (lod 0 with its levels unless the engine set
+  one), the part matrices as joints with part 0's as the transform, their world bounds (each part's
+  box placed by its matrix; hidden parts, with a zero matrix, left out), the fade as the opacity,
+  the UV matrices as texture transforms, first person as an overlay layer (`overlayView` for the FOV
+  override, which retail draws with the second render view; `overlay` for the local player's vehicle
+  in first-person view, which retail draws with the main view's projection), and as its visibility
+  the sun factor retail computes from the light manager's simple shadow map and, under a roof (the
+  height probe's upward ray), a sky visibility of 0.35, chosen by eye. A BundledMesh becomes an
+  instance at its first touch and is removed in its destructor; the template's mesh, materials and
+  geometry go before its states release their textures.
+- **First person** draws in retail's place, after the world's transparent passes: the world half
+  clears depth and draws the overlay bucket (`scene::overlay`) with the second render view's
+  projection for own-view instances. Retail's depth-only queue (`RSMTZOnly`, `BMZOnly`) holds only
+  the depth of first-person opaque materials, written before the terrain so that the world behind
+  them is rejected early; nothing else reaches it, so it is not mapped, and the early rejection is
+  not done.
+- **Ambient from the hemi map**: the per-instance sun and sky visibility above stand in for it. The
+  hemi map's ground colour is not read (M6 decides on ambient).
+- Point lights, dynamic shadows and the shadow fade are M6; meshes drawn as particles
+  (`MeshParticleMesh`) are M5.
 
 ### Terrain
 
@@ -557,6 +652,11 @@ materials, Retail import above), as do the material spheres (M3.4).
   texture coordinate sets. It compares them with the formulas evaluated in C++ and aborts the client
   on a difference, since C++ and the shaders would then disagree on the blocks. It logs
   `[rend-vk] material: check: 4 standard-surface cases evaluate on the GPU as expected`.
+- Since M3.11 the standard surface has three options: the roughness from the base colour's alpha
+  instead of the ORM texture's green (`roughnessFromBaseAlpha`; the alpha is then the factor's),
+  the alpha from the base colour's brightness (`alphaFromBrightness`, for content whose alpha holds
+  something else) and animated main texture coordinates (`animationSet`, GPU scene above). They
+  live in the block's `params.z`.
 - New content's material file format is not decided (M3.3 notes); `standard::Desc` is what one would
   fill.
 
@@ -682,7 +782,11 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   `buildIndexBuffer`, included by `Geom/StaticMeshMaterial.cpp`) and `Mesh.{h,cpp}` (the template's
   `Geometry`, uploading into and releasing from the pool, the load totals); the static meshes'
   touch (M3.6): `StaticMeshDraw.inc` (the Vulkan `StaticMesh::draw`, included by
-  `Geom/StaticMesh.cpp`) and `StaticMeshScene.cpp` (the instance's state in the scene's terms).
+  `Geom/StaticMesh.cpp`) and `StaticMeshScene.cpp` (the instance's state in the scene's terms);
+  the bundled meshes' (M3.11): `BundledMeshBuffers.inc` (the Vulkan `buildVertexBuffers`,
+  `buildIndexBuffer` and `finalizeMaterials`, included by `Geom/BundledMeshTemplate.cpp`),
+  `BundledMeshDraw.inc` (the Vulkan `BundledMesh::draw`, included by `Geom/BundledMeshDraw.cpp`)
+  and `BundledMeshScene.cpp`.
 - `Code/RendVk/Adapter/` is the engine adapter (M3.7, Engine adapter above): `Drawer.cpp` (the
   `ObjectDrawer`'s replacement and its factory), `DrawerConsole.inc` (its console rows, included by
   `Geom/ObjectGeometryConsole.cpp`) and `Census.{h,cpp}` (the counts of its walk, moved from
@@ -690,7 +794,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
 - `Code/RendVk/Import/` is the retail import layer (M3.5, Retail import above): `StaticMesh.{h,cpp}`
   (parts, material translation, the surface-class table, refresh) and the retail static layers'
   block (`StaticLayersBlock.h`, shared with Slang); its shaders are `Shaders/staticlayers.slang`
-  and `staticlayersscene.slang`. Since M3.10 also `Terrain.{h,cpp}`, the terrain surface's import.
+  and `staticlayersscene.slang`. Since M3.10 also `Terrain.{h,cpp}`, the terrain surface's import,
+  and since M3.11 `BundledMesh.{h,cpp}`.
 - `Code/RendVk/Terrain/` is the terrain (M2.9, Terrain above): the Vulkan load halves
   (`TerrainBaseGrid.inc`, `TerrainSurroundingGeometry.inc`, included by `Geom/Terrain.cpp`;
   `QuadPatchLoad.inc` by `Geom/QuadPatch.cpp`; `SurroundingPatchLoad.inc` by
@@ -773,7 +878,13 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   rows' include) and `RendDX9/BF2Render.cpp` (no culling overlay). The adapter needed two changes in
   both flavours: the drawer's engine-facing half moved into `Geom/ObjectDrawerEngine.{h,cpp}`, and
   `BF2Render.cpp` calls the drawer's slots through its table. Since M3.10: `Geom/Terrain.cpp` (the
-  surface's import at the end of `load` and its release at the start of `~Terrain`).
+  surface's import at the end of `load` and its release at the start of `~Terrain`). Since M3.11:
+  `Geom/BundledMeshTemplate.h` (`m_gpuGeometry`, `m_import` and a `buildIndexBuffer` override),
+  `Geom/BundledMeshTemplate.cpp` (the buffers' include, with the D3D9 `buildVertexBuffers` and
+  `finalizeMaterials` moved unchanged into `Geom/BundledMeshBuffers.inc`, and `bundledRelease` at the
+  start of `destroyMembers`), `Geom/BundledMesh.h` (`m_scene`), `Geom/BundledMesh.cpp`
+  (`~BundledMesh` removes the scene instance) and `Geom/BundledMeshDraw.cpp` (the draw's include, the
+  D3D9 draw kept in its `#else`).
 
 ## How this is tracked
 

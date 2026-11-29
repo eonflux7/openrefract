@@ -30,8 +30,9 @@ VsOut vsMain(uint vertex : SV_VulkanVertexID, uint draw : SV_VulkanInstanceID)
     const MeshGeometry g = loadMeshGeometry(push, d.mesh);
     const MeshTransform t = loadMeshTransform(push, d.instance);
     const FrameConstants f = loadFrame(push.frameBuffer, push.frameOffset);
-    const uint2 sets = standardTexcoordSets(loadStandard(push.materialBuffer, d.material));
-    const MeshVertex v = meshVertex(g, t, vertex);
+    const StandardSurface m = loadStandard(push.materialBuffer, d.material);
+    const uint2 sets = standardTexcoordSets(m);
+    const MeshVertex v = meshVertex(push, d, g, t, vertex);
 
     VsOut o;
     o.draw = draw;
@@ -39,7 +40,7 @@ VsOut vsMain(uint vertex : SV_VulkanVertexID, uint draw : SV_VulkanInstanceID)
     o.world = v.world;
     o.normal = v.normal;
     o.tangent = v.tangent;
-    o.uv = meshTexcoord(g, sets.x, vertex);
+    o.uv = meshMaterialTexcoord(push, d, g, sets.x, standardAnimationSet(m), vertex);
     o.detailUv = meshTexcoord(g, sets.y, vertex);
     o.bakedUv = meshBakedUv(d, g, vertex);
     return o;

@@ -61,7 +61,12 @@ gpu::StandardSurface block(const Desc& desc)
     b.scales = f4(desc.normalScale, desc.detailNormalScale, desc.alphaCutoff, 0.0f);
     b.uvTransform = f4(desc.uvTransform);
     b.detailUvTransform = f4(desc.detailUvTransform);
-    b.params.z = uint32_t(desc.texcoordSet) | (uint32_t(desc.detailTexcoordSet) << 8);
+    b.params.z = uint32_t(desc.texcoordSet) | (uint32_t(desc.detailTexcoordSet) << 8) |
+                 (uint32_t(desc.animationSet < 8 ? desc.animationSet : Desc::kNoAnimation) << 16);
+    if (desc.roughnessFromBaseAlpha)
+        b.params.z |= gpu::kStandardRoughnessFromBaseAlpha;
+    if (desc.alphaFromBrightness)
+        b.params.z |= gpu::kStandardAlphaFromBrightness;
     b.params.w = alphaMode(desc.state.alpha);
 
     gfx::Device* const device = bridge::device();

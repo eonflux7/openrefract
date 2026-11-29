@@ -8,6 +8,9 @@
 #include "../Math/Mat4.h"
 #include "GeometryInstanceData.h"
 #include "../RendDX9/Ra/RaShader.h"
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Import/BundledMesh.h"   // rend-rewrite: BundledMesh::m_scene
+#endif
 #include <cstddef>
 #include <vector>
 
@@ -114,6 +117,9 @@ public:
     float m_shadowFade;                                  // +2E8
     unsigned char m_pad2EC[4];
     double m_shadowFadeTime;                             // +2F0, retail allocation 0x2F8 (10104D10)
+#if defined(BF2_REND_VK)
+    ::rendvk::retail::BundledInstance m_scene;            // rend-rewrite M3.11: the GPU scene instance
+#endif
 };
 extern void* const g_bundledMeshVtable[62];
 const Mat4& bundledMeshZeroMatrix();                       // 10079290, shared zero matrix

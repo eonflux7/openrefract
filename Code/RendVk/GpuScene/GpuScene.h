@@ -6,7 +6,8 @@
 //   their bounds; an alternative form of the mesh), each with an optional chain of coarser levels
 //   of detail (Lod/Lod.h) that the scene picks from by the instance's projected size;
 // - an instance is a mesh placed in the world: the variant it draws, its world transform and the
-//   one before it, its opacity and its baked inputs.
+//   one before it, its opacity and its baked inputs; for a jointed mesh its joints (since M3.11),
+//   for an animated texture its texture transforms, and the layer it draws in.
 // Both are registered once and changed only when something about them changes; setters compare
 // with what the scene holds, so a caller can hand over its current values every frame and only real
 // changes travel to the GPU. Each frame the instances to draw are touched (the frame's live list);
@@ -24,6 +25,7 @@
 #include "../Gfx/Device.h"
 #include "../Material/Material.h"
 #include "../Mesh/Mesh.h"
+#include "../Scene/Scene.h"
 
 #include <cstdint>
 
@@ -125,6 +127,27 @@ struct Baked
     float light[3] = {0.0f, 0.0f, 0.0f};
 };
 
+// The layer an instance draws in. World instances are culled and drawn with the scene's camera.
+// Overlay instances are drawn after the world, over a cleared depth (scene::overlay): what the
+// viewer holds or sits in, drawn so the world never cuts into it. They are not culled and draw their
+// variant's own parts, without levels; `overlay` ones with the scene's camera, `overlayView` ones
+// with the overlay's own (its field of view and near plane).
+enum class Layer : uint8_t
+{
+    world,
+    overlay,
+    overlayView,
+};
+
+// Lighting inputs for the whole instance, for content without baked inputs over its surface: the
+// sun's visibility scales the sun, the sky's visibility multiplies the ambient occlusion. Both
+// multiply the baked inputs, if any. 1 is open sky.
+struct Visibility
+{
+    float sun = 1.0f;
+    float sky = 1.0f;
+};
+
 struct InstanceDesc
 {
     MeshId mesh;
@@ -132,6 +155,8 @@ struct InstanceDesc
     const float* transform = nullptr;  // 16 floats, row vectors, affine; copied
     float opacity = 1.0f;              // multiplies alpha; below 1 the instance draws blended
     Baked baked;
+    Layer layer = Layer::world;
+    Visibility visibility;
 };
 
 // Registers an instance of a live mesh. Its previous transform starts as its transform. Returns the
@@ -150,6 +175,30 @@ void setTransform(InstanceId instance, const float* transform);
 void setVariant(InstanceId instance, uint32_t variant);
 void setOpacity(InstanceId instance, float opacity);
 void setBaked(InstanceId instance, const Baked& baked);
+void setLayer(InstanceId instance, Layer layer);
+
+// World bounds (since M3.11): for an instance whose surface moves on its own (a jointed one), a box
+// in world space around everything it draws, which culling and the level of detail then use in
+// place of its variant's box placed by its transform. Null clears them.
+void setWorldBounds(InstanceId instance, const float* boundsMin, const float* boundsMax);
+void setVisibility(InstanceId instance, const Visibility& visibility);
+
+// Joints (since M3.11). A geometry with joint indices (mesh::Usage::joints) is jointed: each vertex
+// is placed by up to four of its instance's joints, weighted by its joint weights (one joint with
+// weight 1 when the geometry has none), instead of by the instance's transform. Joints are affine
+// transforms in world space, 16 floats each, row vectors, as transforms are; the instance's
+// transform still places its variant's bounds for culling and its distance for the level of detail,
+// so it should be the transform of the joint that carries the mesh's body. A joint index the
+// instance does not have reads its transform. Each joint keeps the one before it, as transforms do.
+// `count` joints are copied; a different count than before replaces them all.
+void setJoints(InstanceId instance, const float* const* joints, uint32_t count);
+
+// Texture transforms (since M3.11): affine 2 by 3 transforms of texture coordinates, six floats
+// each, row by row: u' = t[0] u + t[1] v + t[2], v' = t[3] u + t[4] v + t[5]. A material that
+// animates its texture coordinates (material::standard::Desc::animationSet) reads them, picked per
+// vertex by the geometry's texture transform index (mesh::Usage::textureTransform). An index the
+// instance does not have reads the identity.
+void setTextureTransforms(InstanceId instance, const float* transforms, uint32_t count);
 
 // Draws the instance in the frame being built. Every instance drawn needs a touch each frame;
 // touching twice in a frame draws it once.
@@ -160,10 +209,15 @@ void touch(InstanceId instance);
 // opacity is below 1, or a blended material) are culled on the CPU and drawn back to front by their
 // instance's position, with the blended form of their pipeline, so they blend over what is drawn and
 // test depth without writing it.
+//
+// Overlay instances (Layer::overlay, overlayView) are their own bucket: opaque parts first, then
+// transparent ones back to front, drawn with the scene's frame constants or, for overlayView, the
+// ones the caller passes (scene::overlay).
 enum class Bucket : uint8_t
 {
     opaque,
     transparent,
+    overlay,
 };
 
 // Starts the frame's live list empty.
@@ -175,9 +229,9 @@ void beginFrame();
 // it are drawn the next frame; later calls in the frame do nothing.
 void cull(gfx::CommandList& cmd);
 
-// Draws the bucket into the scene pass open on `cmd`, with its frame constants. Draws nothing in a
-// frame that cull() has not prepared.
-void draw(gfx::CommandList& cmd, Bucket bucket);
+// Draws the bucket into the scene pass open on `cmd`, with its frame constants (the overlay bucket
+// with `frame`, the others with the scene's). Draws nothing in a frame that cull() has not prepared.
+void draw(gfx::CommandList& cmd, Bucket bucket, const scene::FrameRef* frame = nullptr);
 
 // Ends the frame: hands its counters to the device's timing (Device::addCount: "gpuscene <name>").
 void endFrame();
@@ -210,6 +264,8 @@ struct Stats
     uint64_t triangles = 0;          // in the opaque draws
     uint32_t droppedDraws = 0;       // past their bin's capacity; 0 unless the capacities are wrong
     uint32_t transparentDraws = 0;
+    uint32_t overlayDraws = 0;
+    uint32_t joints = 0;             // joints set to a different value
     uint32_t bins = 0;               // indirect draws
     uint64_t uploadedBytes = 0;      // records uploaded
 };

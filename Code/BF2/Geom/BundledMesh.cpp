@@ -137,6 +137,9 @@ BundledMesh::BundledMesh(BundledMeshTemplate* objectTemplate)
 // PE 0x10104E90
 BundledMesh::~BundledMesh()
 {
+#if defined(BF2_REND_VK)
+    ::rendvk::retail::bundledInstanceRelease(m_scene);   // rend-rewrite M3.11
+#endif
     // No template reference/count decrement exists in this body.
     m_vptr=g_bundledMeshVtable;
     if (m_inverseTransform) ::renddx9abi::engineFree(m_inverseTransform);

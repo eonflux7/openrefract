@@ -171,6 +171,9 @@ void geometryCopyLightingParameters(RaLightingParameters& destination, const RaL
     copyLighting(destination, source);
 }
 
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Mesh/BundledMeshDraw.inc"   // rend-rewrite: into the GPU scene
+#else
 // PE 0x10104F70: the draw. Its three stack arguments are unused (`retn 0xC`).
 void BundledMesh::draw(void*,void*,void*)
 {
@@ -540,5 +543,6 @@ void BundledMesh::draw(void*,void*,void*)
     }
     m_drawFrame=frameOrdinal();
 }
+#endif
 } } }
 #endif

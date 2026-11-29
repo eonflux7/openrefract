@@ -69,6 +69,30 @@ State& state()
     return s;
 }
 
+void columns(const float* m, float out[4][4]);
+
+// The camera part of the frame constants: `view` drawn into a target of `width` by `height`.
+void writeCamera(FrameConstants& f, const View& view, uint32_t width, uint32_t height)
+{
+    float flipped[16];
+    std::memcpy(flipped, view.viewProjection, sizeof(flipped));
+    for (int row = 0; row < 4; ++row)
+        flipped[row * 4 + 1] = -flipped[row * 4 + 1];  // D3D9 clip space has y up, Vulkan's down
+    columns(flipped, f.viewProjection);
+    columns(view.worldToView, f.worldToView);
+    f.cameraPosition[0] = view.position[0];
+    f.cameraPosition[1] = view.position[1];
+    f.cameraPosition[2] = view.position[2];
+    f.cameraPosition[3] = 1.0f;
+    f.depth[0] = view.nearPlane;
+    f.depth[1] = view.farPlane;
+    f.depth[2] = f.depth[3] = 0.0f;
+    f.target[0] = float(width);
+    f.target[1] = float(height);
+    f.target[2] = 1.0f / float(width);
+    f.target[3] = 1.0f / float(height);
+}
+
 void logOnce(bool& logged, const char* what)
 {
     if (logged)
@@ -294,23 +318,7 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     if (!constants)
         return nullptr;  // logged by the graphics layer
     FrameConstants f;
-    float flipped[16];
-    std::memcpy(flipped, view.viewProjection, sizeof(flipped));
-    for (int row = 0; row < 4; ++row)
-        flipped[row * 4 + 1] = -flipped[row * 4 + 1];  // D3D9 clip space has y up, Vulkan's down
-    columns(flipped, f.viewProjection);
-    columns(view.worldToView, f.worldToView);
-    f.cameraPosition[0] = view.position[0];
-    f.cameraPosition[1] = view.position[1];
-    f.cameraPosition[2] = view.position[2];
-    f.cameraPosition[3] = 1.0f;
-    f.depth[0] = view.nearPlane;
-    f.depth[1] = view.farPlane;
-    f.depth[2] = f.depth[3] = 0.0f;
-    f.target[0] = float(width);
-    f.target[1] = float(height);
-    f.target[2] = 1.0f / float(width);
-    f.target[3] = 1.0f / float(height);
+    writeCamera(f, view, width, height);
 
     // The native light, pre-exposed (Light/Blocks.h).
     const Light& l = lighting.light;
@@ -360,6 +368,29 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
 FrameRef frame()
 {
     return state().frame;
+}
+
+bool overlay(const View& view, FrameRef& out)
+{
+    State& s = state();
+    gfx::Device* const device = bridge::device();
+    gfx::CommandList* const cmd = s.open && device ? device->beginFrame() : nullptr;
+    if (!cmd)
+        return false;
+    const gfx::TransientAllocation constants = device->transient(sizeof(FrameConstants), 256);
+    if (!constants)
+        return false;  // logged by the graphics layer
+    FrameConstants f;
+    writeCamera(f, view, s.width, s.height);
+    f.light = s.light;
+    std::memcpy(constants.data, &f, sizeof(f));
+    out.buffer = device->descriptor(constants.buffer);
+    out.offset = static_cast<uint32_t>(constants.offset);
+    gfx::ClearValues clear;
+    clear.depth = true;
+    clear.depthValue = 0.0f;  // reverse-Z: the far plane
+    cmd->clear(clear);
+    return true;
 }
 
 const light::gpu::LightFrame& light()

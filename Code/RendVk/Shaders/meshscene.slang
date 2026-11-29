@@ -1,12 +1,13 @@
-// rend-rewrite M3.5, M3.6: meshes in the scene pass (GpuScene/GpuScene.h), the part every shading
+// rend-rewrite M3.5, M3.6, M3.11: meshes in the scene pass (GpuScene/GpuScene.h), the part every shading
 // model's scene entry shares. Imported by those entries; no entry points of its own.
 //
 // It reads the GPU scene's records (their layouts must match GpuScene/GpuScene.cpp): the draw's
 // instance and part, the instance's transforms and baked inputs, the part's material and the mesh's
 // geometry. A draw's index arrives as its first instance (SV_VulkanInstanceID in the vertex stage;
 // entries hand it to the fragment stage). It pulls a vertex through the bindless table and places
-// it in the world, reads the instance's baked inputs, and lights and blends a surface the model has
-// evaluated (meshShade). A model's entry does the rest: it reads its own block, picks the texture
+// it in the world (by the instance's transform, or by its joints for a jointed geometry, M3.11),
+// reads the instance's baked inputs and texture transforms, and lights and blends a surface the
+// model has evaluated (meshShade). A model's entry does the rest: it reads its own block, picks the texture
 // coordinate sets the block names and evaluates its surface. Native (README, Rules).
 module meshscene;
 
@@ -26,6 +27,10 @@ public struct MeshPush
     public uint drawBuffer;      // the frame's draw records, from byte drawOffset
     public uint drawOffset;
     public uint materialBuffer;  // material::buffer()
+    public uint dataBuffer;      // the instances' joints and texture transforms
+    public uint pad0;
+    public uint pad1;
+    public uint pad2;
 };
 
 public static const uint kMeshTexcoordSets = 8;
@@ -46,7 +51,12 @@ public struct MeshGeometry
     public MeshAttribute normal;
     public MeshAttribute tangent;  // w: the bitangent's sign
     public MeshAttribute texcoord[kMeshTexcoordSets];
+    public MeshAttribute joints;            // up to four joint indices; stride 0: not jointed
+    public MeshAttribute jointWeights;      // stride 0: the first joint alone
+    public MeshAttribute textureTransform;  // x: the texture transform's index
 };
+
+static const uint kMeshBytes = 256;
 
 public struct MeshTransform
 {
@@ -68,6 +78,12 @@ public struct MeshDraw
     public uint bakedChannels;  // occlusion, shadow, light channel in bits 0-7, 8-15, 16-23
     public float4 bakedTransform;
     public float4 bakedLight;   // rgb: lux per unit of the light channel
+    public uint firstJoint;     // rows of the data buffer
+    public uint jointCount;
+    public uint firstTextureTransform;
+    public uint textureTransformCount;
+    public float sunVisibility;
+    public float skyVisibility;
 };
 
 struct PartRecord
@@ -89,12 +105,23 @@ struct InstanceTail
     uint bakedSet;
     uint bakedChannels;
     float opacity;
-    uint pad[2];
+    uint firstJoint;
+    uint jointCount;
     float4 bakedTransform;
     float4 bakedLight;
+    uint firstTextureTransform;
+    uint textureTransformCount;
+    float sunVisibility;
+    float skyVisibility;
+    float4 boundsMin;  // world bounds; w is 1 when set (cull.slang)
+    float4 boundsMax;
 };
 
-static const uint kInstanceBytes = 160;
+static const uint kInstanceBytes = 208;
+// Rows of the data buffer: a joint's transform and previous transform (columns), a texture
+// transform's two rows.
+static const uint kJointRows = 6;
+static const uint kTextureTransformRows = 2;
 
 public MeshDraw loadMeshDraw(MeshPush p, uint draw)
 {
@@ -111,12 +138,18 @@ public MeshDraw loadMeshDraw(MeshPush p, uint draw)
     d.bakedChannels = tail.bakedChannels;
     d.bakedTransform = tail.bakedTransform;
     d.bakedLight = tail.bakedLight;
+    d.firstJoint = tail.firstJoint;
+    d.jointCount = tail.jointCount;
+    d.firstTextureTransform = tail.firstTextureTransform;
+    d.textureTransformCount = tail.textureTransformCount;
+    d.sunVisibility = tail.sunVisibility;
+    d.skyVisibility = tail.skyVisibility;
     return d;
 }
 
 public MeshGeometry loadMeshGeometry(MeshPush p, uint mesh)
 {
-    return g_buffers[p.meshBuffer].Load<MeshGeometry>(mesh * 208);
+    return g_buffers[p.meshBuffer].Load<MeshGeometry>(mesh * kMeshBytes);
 }
 
 // The instance's world transform; its previous one is at byte 48 (motion vectors, M6).
@@ -154,8 +187,48 @@ public struct MeshVertex
     public float4 tangent;
 };
 
-public MeshVertex meshVertex(MeshGeometry g, MeshTransform t, uint vertex)
+// Joint `j` of the draw's instance; its transform when the instance has no such joint.
+MeshTransform loadJoint(MeshPush p, MeshDraw d, MeshTransform t, uint j)
 {
+    if (j >= d.jointCount)
+        return t;
+    return g_buffers[p.dataBuffer].Load<MeshTransform>((d.firstJoint + j * kJointRows) * 16);
+}
+
+// The transform that places `vertex`: the instance's, or for a jointed geometry the sum of its
+// joints' transforms by their weights (an affine blend, normalised by the weights' sum).
+MeshTransform vertexTransform(MeshPush p, MeshDraw d, MeshGeometry g, MeshTransform t, uint vertex)
+{
+    if (g.joints.stride == 0)
+        return t;
+    const uint4 joints = uint4(loadAttribute(g.header.x, g.joints, vertex));
+    if (g.jointWeights.stride == 0)
+        return loadJoint(p, d, t, joints.x);
+    const float4 w = loadAttribute(g.header.x, g.jointWeights, vertex);
+    const float total = w.x + w.y + w.z + w.w;
+    if (total <= 0.0)
+        return loadJoint(p, d, t, joints.x);
+    MeshTransform blended;
+    blended.column[0] = float4(0.0, 0.0, 0.0, 0.0);
+    blended.column[1] = float4(0.0, 0.0, 0.0, 0.0);
+    blended.column[2] = float4(0.0, 0.0, 0.0, 0.0);
+    for (uint i = 0; i < 4; ++i)
+    {
+        const float weight = w[i] / total;
+        if (weight <= 0.0)
+            continue;
+        const MeshTransform j = loadJoint(p, d, t, joints[i]);
+        blended.column[0] += j.column[0] * weight;
+        blended.column[1] += j.column[1] * weight;
+        blended.column[2] += j.column[2] * weight;
+    }
+    return blended;
+}
+
+// `vertex` placed in the world by the draw's instance (`t` its transform).
+public MeshVertex meshVertex(MeshPush push, MeshDraw d, MeshGeometry g, MeshTransform instance, uint vertex)
+{
+    const MeshTransform t = vertexTransform(push, d, g, instance, vertex);
     const float4 p = float4(loadAttribute(g.header.x, g.position, vertex).xyz * g.scale.xyz, 1.0);
     MeshVertex v;
     v.world = float3(dot(p, t.column[0]), dot(p, t.column[1]), dot(p, t.column[2]));
@@ -196,6 +269,34 @@ public float2 meshTexcoord(MeshGeometry g, uint set, uint vertex)
     if (!meshHasTexcoord(g, set))
         return float2(0.0, 0.0);
     return loadAttribute(g.header.x, g.texcoord[set], vertex).xy * g.scale.w;
+}
+
+// Animated texture coordinates (Material/Standard.h, animationSet): set `set` of `vertex` plus its set
+// `offsetSet` through the instance's texture transform the vertex names (identity for an index the
+// instance does not have).
+public float2 meshAnimatedTexcoord(MeshPush p, MeshDraw d, MeshGeometry g, uint set, uint offsetSet, uint vertex)
+{
+    const float2 base = meshTexcoord(g, set, vertex);
+    const float2 offset = meshTexcoord(g, offsetSet, vertex);
+    uint index = 0xFFFFFFFF;
+    if (g.textureTransform.stride != 0)
+        index = uint(loadAttribute(g.header.x, g.textureTransform, vertex).x);
+    if (index >= d.textureTransformCount)
+        return base + offset;
+    const uint at = (d.firstTextureTransform + index * kTextureTransformRows) * 16;
+    const float4 r0 = asfloat(g_buffers[p.dataBuffer].Load4(at));
+    const float4 r1 = asfloat(g_buffers[p.dataBuffer].Load4(at + 16));
+    return base + float2(dot(r0.xy, offset) + r0.z, dot(r1.xy, offset) + r1.z);
+}
+
+// The texture coordinates a material reads: set `set`, or animated (meshAnimatedTexcoord) when
+// `offsetSet` names a set (kMeshNoSet: none).
+public static const uint kMeshNoSet = 0xFF;
+public float2 meshMaterialTexcoord(MeshPush p, MeshDraw d, MeshGeometry g, uint set, uint offsetSet, uint vertex)
+{
+    if (offsetSet == kMeshNoSet)
+        return meshTexcoord(g, set, vertex);
+    return meshAnimatedTexcoord(p, d, g, set, offsetSet, vertex);
 }
 
 // The baked inputs' texture coordinates of `vertex`, placed by the draw's transform.
@@ -251,9 +352,9 @@ public MeshBaked meshBaked(FrameConstants f, MeshDraw d, bool present, float2 uv
 public float4 meshShade(FrameConstants f, MeshDraw d, SurfaceInputs s, float3 world, MeshBaked b)
 {
     SurfaceInputs lit = s;
-    lit.occlusion *= b.occlusion;
+    lit.occlusion *= b.occlusion * d.skyVisibility;
     LightInputs li;
-    li.shadow = b.shadow;
+    li.shadow = b.shadow * d.sunVisibility;
     li.irradiance = b.irradiance;
     const float alpha = saturate(s.alpha * d.opacity);
     return float4(shade(f.light, lit, world, f.cameraPosition.xyz, li) * alpha, alpha);

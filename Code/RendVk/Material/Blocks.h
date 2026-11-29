@@ -56,9 +56,18 @@ RVK_PUBLIC struct StandardSurface
     // x: base colour, y: normal map, z: ORM, w: detail colour
     RVK_PUBLIC uint4 textures;
     // x: detail normal map; y: sampler (bindless table index); z: texture coordinate sets, the main
-    // one in bits 0-7 and the detail one in bits 8-15; w: alpha mode (kAlpha*)
+    // one in bits 0-7, the detail one in bits 8-15 and the main one's animation set in bits 16-23
+    // (0xFF: not animated), and the kStandard* options; w: alpha mode (kAlpha*)
     RVK_PUBLIC uint4 params;
 };
+
+// Options of the standard surface, in StandardSurface.params.z.
+// The roughness is read from the base colour texture's alpha instead of the ORM texture's green;
+// the alpha is then the base colour factor's alone.
+RVK_PUBLIC static const uint kStandardRoughnessFromBaseAlpha = 0x1000000;
+// The alpha is the base colour's brightness (red + green + blue, at most 1), for content whose
+// base colour alpha holds something else.
+RVK_PUBLIC static const uint kStandardAlphaFromBrightness = 0x2000000;
 
 // The terrain surface (Material/TerrainSurface.h): up to kTerrainLayers layers blended by weight
 // maps over a macro colour, faded out with distance, times up to kTerrainVariations variation

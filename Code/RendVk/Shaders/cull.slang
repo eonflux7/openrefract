@@ -58,8 +58,10 @@ struct LevelRecord
     uint pad;
 };
 
-static const uint kInstanceBytes = 160;
-static const uint kMeshBytes = 208;
+static const uint kInstanceBytes = 208;
+// The instance's world bounds (GpuScene.cpp, InstanceRecord), w of the first 1 when they are set.
+static const uint kInstanceBoundsOffset = 176;
+static const uint kMeshBytes = 256;
 static const uint kPartBytes = 32;
 static const uint kNoBin = 0xFFFFFFFF;
 
@@ -94,14 +96,25 @@ void csMain(uint3 id: SV_DispatchThreadID)
     const uint4 meshHeader = g_rw[push.meshBuffer].Load4(meshVariant.x * kMeshBytes);  // y: first variant; z: index base
     const VariantRecord v = g_rw[push.variantBuffer].Load<VariantRecord>((meshHeader.y + meshVariant.y) * 48);
 
-    // The variant's box in the world: its centre placed, its half extents through the absolute
-    // matrix (a box around the placed box).
-    const float3 centre = 0.5 * (v.boundsMin.xyz + v.boundsMax.xyz);
-    const float3 extent = 0.5 * (v.boundsMax.xyz - v.boundsMin.xyz);
-    const float4 local = float4(centre, 1.0);
-    const float3 world = float3(dot(local, column[0]), dot(local, column[1]), dot(local, column[2]));
-    const float3 reach = float3(dot(abs(column[0].xyz), extent), dot(abs(column[1].xyz), extent),
-                                dot(abs(column[2].xyz), extent));
+    // The box in the world: the instance's world bounds when it has them, else the variant's box
+    // with its centre placed and its half extents through the absolute matrix (a box around the
+    // placed box).
+    const float4 worldMin = asfloat(g_rw[push.instanceBuffer].Load4(at + kInstanceBoundsOffset));
+    const float4 worldMax = asfloat(g_rw[push.instanceBuffer].Load4(at + kInstanceBoundsOffset + 16));
+    float3 world, reach;
+    if (worldMin.w != 0.0)
+    {
+        world = 0.5 * (worldMin.xyz + worldMax.xyz);
+        reach = 0.5 * (worldMax.xyz - worldMin.xyz);
+    }
+    else
+    {
+        const float3 centre = 0.5 * (v.boundsMin.xyz + v.boundsMax.xyz);
+        const float3 extent = 0.5 * (v.boundsMax.xyz - v.boundsMin.xyz);
+        const float4 local = float4(centre, 1.0);
+        world = float3(dot(local, column[0]), dot(local, column[1]), dot(local, column[2]));
+        reach = float3(dot(abs(column[0].xyz), extent), dot(abs(column[1].xyz), extent), dot(abs(column[2].xyz), extent));
+    }
     for (uint i = 0; i < 6; ++i)
     {
         const float4 plane = c.planes[i];
@@ -123,7 +136,7 @@ void csMain(uint3 id: SV_DispatchThreadID)
         const float scale = max(length(axis0), max(length(axis1), length(axis2)));
         float distance = 1.0;
         if (c.lod.y > 0.0)
-            distance = max(length(world - c.camera.xyz) - scale * length(extent), c.camera.w);
+            distance = max(length(world - c.camera.xyz) - length(reach), c.camera.w);
         const float pixelsPerError = c.lod.x * scale / distance;
         for (uint l = 0; l < v.levelCount; ++l)
         {

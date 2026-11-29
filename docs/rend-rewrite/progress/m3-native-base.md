@@ -21,7 +21,7 @@ task can move as long as those come first.
 | M3.8  | [Generated levels of detail](m3/08-generated-lods.md)        | done   | M3.5       |
 | M3.9  | [GPU culling and indirect draws](m3/09-gpu-culling.md)       | done   | M3.6, M3.8 |
 | M3.10 | [Terrain material](m3/10-terrain-material.md)                | done   | M3.3       |
-| M3.11 | [Bundled meshes](m3/11-bundled-meshes.md)                    | todo   | M3.4, M3.7 |
+| M3.11 | [Bundled meshes](m3/11-bundled-meshes.md)                    | done   | M3.4, M3.7 |
 | M3.12 | [Skinned meshes](m3/12-skinned-meshes.md)                    | todo   | M3.7       |
 | M3.13 | [Close](m3/13-close.md)                                      | todo   | all        |
 

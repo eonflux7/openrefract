@@ -5,6 +5,10 @@
 #ifdef BF2_IMAGE_RENDDX9
 
 #include "MeshTemplate.h"
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Mesh/Mesh.h"   // rend-rewrite: BundledMeshTemplate::m_gpuGeometry
+#include "../../RendVk/Import/BundledMesh.h"   // rend-rewrite: BundledMeshTemplate::m_import
+#endif
 #include <cstddef>
 #include <map>
 #include <set>
@@ -81,6 +85,9 @@ public:
     virtual void readVertices(renddx9abi::HostNonlinearStream* stream);
     virtual void mergeMaterials();
     virtual void buildVertexBuffers();
+#if defined(BF2_REND_VK)
+    virtual void buildIndexBuffer();   // rend-rewrite M3.11: into the geometry pool
+#endif
     virtual void finalizeMaterials();
     virtual void readLods(renddx9abi::HostNonlinearStream* stream);
     virtual void readMaterials(renddx9abi::HostNonlinearStream* stream);
@@ -117,6 +124,10 @@ public:
     float m_uvDecompress;                 // +1F0
     unsigned int m_dword1F4;              // +1F4 ctor untouched
     unsigned int m_liveInstanceCount;     // +1F8
+#if defined(BF2_REND_VK)
+    ::rendvk::mesh::Geometry m_gpuGeometry;      // rend-rewrite M3.11: in place of the buffers
+    ::rendvk::retail::BundledTemplate m_import;  // rend-rewrite M3.11: parts and material instances
+#endif
 };
 
 void bundledMeshInitTechniques();

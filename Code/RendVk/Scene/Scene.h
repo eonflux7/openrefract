@@ -92,6 +92,11 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting);
 // The constants of the scene begun last (frame.slang).
 FrameRef frame();
 
+// Starts the overlay inside the open scene pass (M3.11): clears depth and writes frame constants
+// for `view`, with the scene's light, into `frame`. What is drawn with them after this sits over
+// the world. Returns false, and clears nothing, when the scene is not open this frame.
+bool overlay(const View& view, FrameRef& frame);
+
 // The light block of the scene begun last (Light/Blocks.h), as the frame constants hold it.
 const light::gpu::LightFrame& light();
 

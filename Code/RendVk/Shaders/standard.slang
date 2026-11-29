@@ -18,6 +18,13 @@ public uint2 standardTexcoordSets(StandardSurface m)
     return uint2(m.params.z & 0xFF, (m.params.z >> 8) & 0xFF);
 }
 
+// The set the main texture coordinates are animated by (Material/Standard.h, animationSet), or
+// 0xFF for none.
+public uint standardAnimationSet(StandardSurface m)
+{
+    return (m.params.z >> 16) & 0xFF;
+}
+
 float4 sampleOr(uint texture, uint sampler, float2 uv, float2 dx, float2 dy, float4 absent)
 {
     if (texture == 0)
@@ -54,15 +61,21 @@ public SurfaceInputs evaluateStandard(StandardSurface m, SurfacePoint p)
         n = reorient(n, decodeNormal(sampleOr(m.params.x, sampler, detailUv, ddetailx, ddetaily, one), m.scales.y));
     s.normal = toWorld(frame, n);
 
-    s.roughness = lerp(m.surface.x, m.surface.y, orm.g);
+    const bool roughnessFromAlpha = (m.params.z & kStandardRoughnessFromBaseAlpha) != 0;
+    s.roughness = lerp(m.surface.x, m.surface.y, roughnessFromAlpha ? base.a : orm.g);
     s.metalness = m.surface.z * orm.b;
     s.occlusion = lerp(1.0, orm.r, m.surface.w);
 
+    // The alpha: the base colour's, or its brightness (kStandardAlphaFromBrightness), or 1 when its
+    // alpha holds the roughness instead.
+    float alpha = roughnessFromAlpha ? m.baseColour.a : base.a;
+    if ((m.params.z & kStandardAlphaFromBrightness) != 0)
+        alpha = min(base.r + base.g + base.b, 1.0);
     s.alpha = 1.0;
     s.clipped = false;
     if (m.params.w == kAlphaCutout)
-        s.clipped = base.a < m.scales.z;
+        s.clipped = alpha < m.scales.z;
     else if (m.params.w == kAlphaBlended)
-        s.alpha = base.a;
+        s.alpha = alpha;
     return s;
 }

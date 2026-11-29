@@ -33,7 +33,7 @@ VsOut vsMain(uint vertex : SV_VulkanVertexID, uint draw : SV_VulkanInstanceID)
     const MeshTransform t = loadMeshTransform(push, d.instance);
     const FrameConstants f = loadFrame(push.frameBuffer, push.frameOffset);
     const StaticLayers m = loadStaticLayers(push.materialBuffer, d.material);
-    const MeshVertex v = meshVertex(g, t, vertex);
+    const MeshVertex v = meshVertex(push, d, g, t, vertex);
 
     VsOut o;
     o.draw = draw;

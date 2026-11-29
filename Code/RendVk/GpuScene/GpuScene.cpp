@@ -45,8 +45,11 @@ struct MeshRecord
     AttributeRecord normal;
     AttributeRecord tangent;
     AttributeRecord texcoord[kTexcoordSets];
+    AttributeRecord joints;
+    AttributeRecord jointWeights;
+    AttributeRecord textureTransform;
 };
-static_assert(sizeof(MeshRecord) == 208, "MeshRecord matches meshscene.slang");
+static_assert(sizeof(MeshRecord) == 256, "MeshRecord matches meshscene.slang");
 
 struct PartRecord
 {
@@ -98,11 +101,29 @@ struct InstanceRecord
     uint32_t bakedSet;        // texture coordinate set
     uint32_t bakedChannels;   // occlusion, shadow, light channel in bits 0-7, 8-15, 16-23; 0xFF none
     float opacity;
-    uint32_t pad[2];
+    uint32_t firstJoint;      // the first of the instance's rows in the data table (JointRecord)
+    uint32_t jointCount;
     float bakedTransform[4];  // uv * xy + zw
     float bakedLight[4];      // rgb: lux per unit of the light channel
+    uint32_t firstTextureTransform;  // rows of the data table (TextureTransformRecord)
+    uint32_t textureTransformCount;
+    float sunVisibility;
+    float skyVisibility;
+    float boundsMin[4];  // world bounds (setWorldBounds); w is 1 when they are set
+    float boundsMax[4];
 };
-static_assert(sizeof(InstanceRecord) == 160, "InstanceRecord matches meshscene.slang");
+static_assert(sizeof(InstanceRecord) == 208, "InstanceRecord matches meshscene.slang and cull.slang");
+
+// The data table holds the instances' joints and texture transforms, in runs of 16-byte rows.
+struct DataRow
+{
+    float v[4];
+};
+
+// A joint: its transform and the one before it, as columns (InstanceRecord).
+constexpr uint32_t kJointRows = 6;
+// A texture transform: its two rows.
+constexpr uint32_t kTextureTransformRows = 2;
 
 // A draw: the instance and the part, read through the draw's first instance.
 struct DrawRecord
@@ -122,8 +143,10 @@ struct Push
     uint32_t drawBuffer;
     uint32_t drawOffset;
     uint32_t materialBuffer;
+    uint32_t dataBuffer;
+    uint32_t pad[3];
 };
-static_assert(sizeof(Push) == 32, "Push matches meshscene.slang");
+static_assert(sizeof(Push) == 48, "Push matches meshscene.slang");
 
 // Shaders/cull.slang, CullPush and CullConstants.
 struct CullPush
@@ -336,8 +359,9 @@ struct Instance
     uint32_t variant = 0;
     float opacity = 1.0f;
     Baked baked;
+    Layer layer = Layer::world;
     uint64_t touchedFrame = 0;
-    uint64_t movedFrame = 0;  // the frame its transform was last set to a new value
+    uint64_t movedFrame = 0;  // the frame its transform or a joint was last set to a new value
 };
 
 // The opaque draws that share a pipeline and an index buffer, drawn with one indirect draw. Bins
@@ -397,6 +421,7 @@ struct Item
     uint32_t instance;
     uint32_t part;
     float distance;
+    bool ownView = false;  // an overlayView instance's: drawn with the overlay's frame constants
 };
 
 struct State
@@ -406,6 +431,8 @@ struct State
     Table<InstanceRecord> instanceRecords{"gpuscene instances"};
     Table<VariantRecord> variantRecords{"gpuscene variants"};
     Table<LevelRecord> levelRecords{"gpuscene levels"};
+    Table<DataRow> dataRows{"gpuscene instance data"};
+    FreeRuns freeData;
     std::vector<Mesh> meshes;
     std::vector<uint32_t> freeMeshes;
     FreeRuns freeParts;
@@ -423,6 +450,7 @@ struct State
     std::vector<uint32_t> movedLast;  // and last frame
     std::vector<uint32_t> gpuLive;    // the touched instances the culling pass reads
     std::vector<Item> transparent;    // the transparent bucket, sorted back to front
+    std::vector<Item> overlay;        // the overlay bucket: opaque, then transparent back to front
 
     // The opaque bins, by the pipeline and index buffer they draw with, and those with draws this
     // frame, in pipeline order.
@@ -437,8 +465,10 @@ struct State
     uint64_t statsFrame[kStatsRing] = {};  // the frame each readback holds; 0 for none
 
     uint32_t changedTransforms = 0;
+    uint32_t changedJoints = 0;
     uint64_t uploadedBytes = 0;
     uint32_t transparentDraws = 0;
+    uint32_t overlayDraws = 0;
     uint32_t indirectDraws = 0;  // bins drawn this frame
     GpuStats gpu{};
     Stats last;
@@ -503,6 +533,9 @@ MeshRecord meshRecord(const mesh::Geometry& g)
     r.tangent = attribute(g, mesh::Usage::tangent, 0);
     for (int i = 0; i < kTexcoordSets; ++i)
         r.texcoord[i] = attribute(g, mesh::Usage::texcoord, static_cast<uint8_t>(i));
+    r.joints = attribute(g, mesh::Usage::joints, 0);
+    r.jointWeights = attribute(g, mesh::Usage::jointWeights, 0);
+    r.textureTransform = attribute(g, mesh::Usage::textureTransform, 0);
     return r;
 }
 
@@ -534,9 +567,21 @@ bool sameBaked(const Baked& a, const Baked& b)
            a.lightChannel == b.lightChannel && std::memcmp(a.light, b.light, sizeof(a.light)) == 0;
 }
 
+// Gives the instance's data runs back.
+void dropData(uint32_t index)
+{
+    State& s = state();
+    InstanceRecord& r = s.instanceRecords.rows[index];
+    giveRun(s.freeData, r.firstJoint, r.jointCount * kJointRows);
+    giveRun(s.freeData, r.firstTextureTransform, r.textureTransformCount * kTextureTransformRows);
+    r.firstJoint = r.jointCount = 0;
+    r.firstTextureTransform = r.textureTransformCount = 0;
+}
+
 void dropInstance(uint32_t index)
 {
     State& s = state();
+    dropData(index);
     Instance& inst = s.instances[index];
     Mesh& m = s.meshes[inst.mesh];
     const uint32_t last = m.instances.back();
@@ -576,6 +621,8 @@ Projection projection(const scene::View& view)
     return p;
 }
 
+void worldBox(const InstanceRecord& r, const Variant& v, float world[3], float reach[3]);
+
 // The parts an instance draws this frame: its variant's coarsest level whose error projects below
 // kLevelPixels at the distance of the variant's bounding sphere, or the variant's own parts. Returns
 // whether a level was picked.
@@ -586,30 +633,24 @@ bool pickParts(const Mesh& m, const Variant& v, const InstanceRecord& r, const s
     partCount = v.partCount;
     if (!v.levelCount || p.scale <= 0.0f)
         return false;
-    float centre[3], extent[3];
-    for (int i = 0; i < 3; ++i)
-    {
-        centre[i] = 0.5f * (v.boundsMin[i] + v.boundsMax[i]);
-        extent[i] = 0.5f * (v.boundsMax[i] - v.boundsMin[i]);
-    }
-    // The world scale is the longest of the transform's axes.
+    // The world scale is the longest of the transform's axes; the distance that of the box's
+    // bounding sphere (worldBox).
     float scale = 0.0f;
-    float world[3];
     for (int j = 0; j < 3; ++j)
     {
-        world[j] = r.transform[j][0] * centre[0] + r.transform[j][1] * centre[1] + r.transform[j][2] * centre[2] +
-                   r.transform[j][3];
         const float axis = std::sqrt(r.transform[0][j] * r.transform[0][j] + r.transform[1][j] * r.transform[1][j] +
                                      r.transform[2][j] * r.transform[2][j]);
         scale = std::max(scale, axis);
     }
+    float world[3], reach[3];
+    worldBox(r, v, world, reach);
     float distance = 1.0f;
     if (p.perspective)
     {
         const float dx = world[0] - view.position[0];
         const float dy = world[1] - view.position[1];
         const float dz = world[2] - view.position[2];
-        const float radius = scale * std::sqrt(extent[0] * extent[0] + extent[1] * extent[1] + extent[2] * extent[2]);
+        const float radius = std::sqrt(reach[0] * reach[0] + reach[1] * reach[1] + reach[2] * reach[2]);
         distance = std::max(std::sqrt(dx * dx + dy * dy + dz * dz) - radius, p.nearPlane);
     }
     const float pixelsPerError = p.scale * scale / distance;
@@ -734,10 +775,21 @@ void viewPlanes(const scene::View& view, float planes[6][4])
     }
 }
 
-// Whether the instance's variant box, placed in the world, meets the view: cull.slang's test.
-bool inView(const InstanceRecord& r, const Variant& v, const float planes[6][4])
+// The box culling and the level of detail use, in the world: its centre and half extents. The
+// instance's world bounds when they are set, else its variant's box placed by its transform (a box
+// around the placed box).
+void worldBox(const InstanceRecord& r, const Variant& v, float world[3], float reach[3])
 {
-    float centre[3], extent[3], world[3], reach[3];
+    if (r.boundsMin[3] != 0.0f)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            world[i] = 0.5f * (r.boundsMin[i] + r.boundsMax[i]);
+            reach[i] = 0.5f * (r.boundsMax[i] - r.boundsMin[i]);
+        }
+        return;
+    }
+    float centre[3], extent[3];
     for (int i = 0; i < 3; ++i)
     {
         centre[i] = 0.5f * (v.boundsMin[i] + v.boundsMax[i]);
@@ -750,6 +802,13 @@ bool inView(const InstanceRecord& r, const Variant& v, const float planes[6][4])
         reach[j] = std::fabs(r.transform[j][0]) * extent[0] + std::fabs(r.transform[j][1]) * extent[1] +
                    std::fabs(r.transform[j][2]) * extent[2];
     }
+}
+
+// Whether the instance's box (worldBox) meets the view: cull.slang's test.
+bool inView(const InstanceRecord& r, const Variant& v, const float planes[6][4])
+{
+    float world[3], reach[3];
+    worldBox(r, v, world, reach);
     for (int k = 0; k < 6; ++k)
     {
         const float* p = planes[k];
@@ -793,6 +852,38 @@ void addTransparent(const Mesh& m, const Instance& inst, uint32_t index, const I
     }
 }
 
+// Adds an overlay instance's parts to the overlay bucket: its variant's own parts, opaque ones
+// first (distance -1), transparent ones (blended materials, or every part when it fades) with their
+// distance.
+void addOverlay(const Mesh& m, const Instance& inst, uint32_t index, const InstanceRecord& r, const scene::View& view)
+{
+    State& s = state();
+    const Variant& v = m.variants[inst.variant];
+    const float dx = r.transform[0][3] - view.position[0];
+    const float dy = r.transform[1][3] - view.position[1];
+    const float dz = r.transform[2][3] - view.position[2];
+    const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+    const bool fading = inst.opacity < 1.0f;
+    for (uint32_t p = v.firstPart; p < v.firstPart + v.partCount; ++p)
+    {
+        const Part& part = m.parts[p];
+        if (!part.indexCount)
+            continue;
+        const uint32_t address = material::address(part.material);
+        if (address == ~0u)
+            continue;
+        material::State ps = material::state(part.material);
+        const bool blended = fading || ps.alpha == material::AlphaMode::blended;
+        if (blended)
+            ps.alpha = material::AlphaMode::blended;
+        const gfx::Pipeline pipeline = material::pipeline(material::model(part.material), scene::kMaterialPass, ps);
+        if (!pipeline)
+            continue;
+        s.overlay.push_back(Item{pipeline, address, inst.mesh, index, m.firstPart + p, blended ? distance : -1.0f,
+                                 inst.layer == Layer::overlayView});
+    }
+}
+
 // An instance moved last frame and not this one: its previous transform catches up.
 void settlePrevious()
 {
@@ -808,6 +899,38 @@ void settlePrevious()
             std::memcpy(r.previous, r.transform, sizeof(r.previous));
             s.instanceRecords.mark(index);
         }
+        for (uint32_t j = 0; j < r.jointCount; ++j)
+        {
+            DataRow* const rows = &s.dataRows.rows[r.firstJoint + j * kJointRows];
+            if (std::memcmp(rows + 3, rows, 3 * sizeof(DataRow)) != 0)
+            {
+                std::memcpy(rows + 3, rows, 3 * sizeof(DataRow));
+                for (uint32_t k = 3; k < kJointRows; ++k)
+                    s.dataRows.mark(r.firstJoint + j * kJointRows + k);
+            }
+        }
+    }
+}
+
+// Called before the instance's transform or a joint changes. At its first change in a frame, what
+// was drawn last becomes the previous transform and the previous joints, and the instance joins
+// the moved list, whose previous values catch up the frame after it stops moving.
+void beginMove(Instance& inst, uint32_t index)
+{
+    State& s = state();
+    if (inst.movedFrame == s.frame)
+        return;
+    inst.movedFrame = s.frame;
+    s.moved.push_back(index);
+    InstanceRecord& r = s.instanceRecords.rows[index];
+    std::memcpy(r.previous, r.transform, sizeof(r.previous));
+    s.instanceRecords.mark(index);
+    for (uint32_t j = 0; j < r.jointCount; ++j)
+    {
+        const uint32_t row = r.firstJoint + j * kJointRows;
+        std::memcpy(&s.dataRows.rows[row + 3], &s.dataRows.rows[row], 3 * sizeof(DataRow));
+        for (uint32_t k = 3; k < kJointRows; ++k)
+            s.dataRows.mark(row + k);
     }
 }
 
@@ -993,6 +1116,7 @@ InstanceId addInstance(const InstanceDesc& desc)
     inst.variant = desc.variant;
     inst.opacity = desc.opacity;
     inst.baked = desc.baked;
+    inst.layer = desc.layer;
     // touchedFrame is kept: a slot freed and reused in one frame is already in the live list once.
     inst.movedFrame = 0;
 
@@ -1003,6 +1127,8 @@ InstanceId addInstance(const InstanceDesc& desc)
     r.mesh = desc.mesh.index;
     r.variant = desc.variant;
     r.opacity = desc.opacity;
+    r.sunVisibility = desc.visibility.sun;
+    r.skyVisibility = desc.visibility.sky;
     writeBaked(r, desc.baked);
     s.instanceRecords.mark(index);
     ++s.liveInstances;
@@ -1036,13 +1162,7 @@ void setTransform(InstanceId id, const float* transform)
     InstanceRecord& r = s.instanceRecords.rows[id.index];
     if (std::memcmp(columns, r.transform, sizeof(columns)) == 0)
         return;
-    if (inst->movedFrame != s.frame)
-    {
-        // The first change this frame: what was drawn last is the previous transform.
-        std::memcpy(r.previous, r.transform, sizeof(r.previous));
-        inst->movedFrame = s.frame;
-        s.moved.push_back(id.index);
-    }
+    beginMove(*inst, id.index);
     std::memcpy(r.transform, columns, sizeof(columns));
     s.instanceRecords.mark(id.index);
     ++s.changedTransforms;
@@ -1081,6 +1201,119 @@ void setBaked(InstanceId id, const Baked& baked)
     s.instanceRecords.mark(id.index);
 }
 
+void setWorldBounds(InstanceId id, const float* boundsMin, const float* boundsMax)
+{
+    State& s = state();
+    if (!instanceOf(id))
+        return;
+    InstanceRecord& r = s.instanceRecords.rows[id.index];
+    float lo[4] = {0.0f, 0.0f, 0.0f, 0.0f}, hi[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    if (boundsMin && boundsMax)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            lo[i] = boundsMin[i];
+            hi[i] = boundsMax[i];
+        }
+        lo[3] = 1.0f;
+    }
+    if (std::memcmp(lo, r.boundsMin, sizeof(lo)) == 0 && std::memcmp(hi, r.boundsMax, sizeof(hi)) == 0)
+        return;
+    std::memcpy(r.boundsMin, lo, sizeof(lo));
+    std::memcpy(r.boundsMax, hi, sizeof(hi));
+    s.instanceRecords.mark(id.index);
+}
+
+void setLayer(InstanceId id, Layer layer)
+{
+    Instance* const inst = instanceOf(id);
+    if (inst)
+        inst->layer = layer;
+}
+
+void setVisibility(InstanceId id, const Visibility& visibility)
+{
+    State& s = state();
+    if (!instanceOf(id))
+        return;
+    InstanceRecord& r = s.instanceRecords.rows[id.index];
+    if (r.sunVisibility == visibility.sun && r.skyVisibility == visibility.sky)
+        return;
+    r.sunVisibility = visibility.sun;
+    r.skyVisibility = visibility.sky;
+    s.instanceRecords.mark(id.index);
+}
+
+void setJoints(InstanceId id, const float* const* joints, uint32_t count)
+{
+    State& s = state();
+    Instance* const inst = instanceOf(id);
+    if (!inst || (count && !joints))
+        return;
+    InstanceRecord& r = s.instanceRecords.rows[id.index];
+    if (r.jointCount != count)
+    {
+        // A new run, with every joint's previous transform its transform.
+        giveRun(s.freeData, r.firstJoint, r.jointCount * kJointRows);
+        r.firstJoint = takeRun(s.dataRows, s.freeData, count * kJointRows);
+        r.jointCount = count;
+        s.instanceRecords.mark(id.index);
+        for (uint32_t j = 0; j < count; ++j)
+        {
+            const uint32_t row = r.firstJoint + j * kJointRows;
+            float columns[3][4];
+            writeColumns(columns, joints[j]);
+            std::memcpy(&s.dataRows.rows[row], columns, sizeof(columns));
+            std::memcpy(&s.dataRows.rows[row + 3], columns, sizeof(columns));
+            for (uint32_t k = 0; k < kJointRows; ++k)
+                s.dataRows.mark(row + k);
+        }
+        s.changedJoints += count;
+        return;
+    }
+    for (uint32_t j = 0; j < count; ++j)
+    {
+        const uint32_t row = r.firstJoint + j * kJointRows;
+        float columns[3][4];
+        writeColumns(columns, joints[j]);
+        if (std::memcmp(&s.dataRows.rows[row], columns, sizeof(columns)) == 0)
+            continue;
+        beginMove(*inst, id.index);
+        std::memcpy(&s.dataRows.rows[row], columns, sizeof(columns));
+        for (uint32_t k = 0; k < 3; ++k)
+            s.dataRows.mark(row + k);
+        ++s.changedJoints;
+    }
+}
+
+void setTextureTransforms(InstanceId id, const float* transforms, uint32_t count)
+{
+    State& s = state();
+    if (!instanceOf(id) || (count && !transforms))
+        return;
+    InstanceRecord& r = s.instanceRecords.rows[id.index];
+    if (r.textureTransformCount != count)
+    {
+        giveRun(s.freeData, r.firstTextureTransform, r.textureTransformCount * kTextureTransformRows);
+        r.firstTextureTransform = takeRun(s.dataRows, s.freeData, count * kTextureTransformRows);
+        r.textureTransformCount = count;
+        s.instanceRecords.mark(id.index);
+        for (uint32_t k = 0; k < count * kTextureTransformRows; ++k)
+            s.dataRows.rows[r.firstTextureTransform + k] = DataRow{{0.0f, 0.0f, 0.0f, 0.0f}};
+    }
+    for (uint32_t t = 0; t < count; ++t)
+    {
+        const float* const m = transforms + t * 6;
+        const DataRow rows[2] = {{{m[0], m[1], m[2], 0.0f}}, {{m[3], m[4], m[5], 0.0f}}};
+        const uint32_t row = r.firstTextureTransform + t * kTextureTransformRows;
+        if (std::memcmp(&s.dataRows.rows[row], rows, sizeof(rows)) == 0)
+            continue;
+        std::memcpy(&s.dataRows.rows[row], rows, sizeof(rows));
+        s.dataRows.mark(row);
+        s.dataRows.mark(row + 1);
+    }
+}
+
 void touch(InstanceId id)
 {
     State& s = state();
@@ -1101,10 +1334,13 @@ void beginFrame()
     s.moved.clear();
     s.gpuLive.clear();
     s.transparent.clear();
+    s.overlay.clear();
     s.frameBins.clear();
     s.changedTransforms = 0;
+    s.changedJoints = 0;
     s.uploadedBytes = 0;
     s.transparentDraws = 0;
+    s.overlayDraws = 0;
     s.indirectDraws = 0;
 }
 
@@ -1133,6 +1369,11 @@ void cull(gfx::CommandList& cmd)
         Mesh& m = s.meshes[inst.mesh];
         binParts(m);
         const InstanceRecord& r = s.instanceRecords.rows[index];
+        if (inst.layer != Layer::world)
+        {
+            addOverlay(m, inst, index, r, view);
+            continue;
+        }
         const bool fading = inst.opacity < 1.0f;
         if ((fading || m.hasBlended) && inView(r, m.variants[inst.variant], constants.planes))
             addTransparent(m, inst, index, r, view, proj, fading);
@@ -1144,12 +1385,22 @@ void cull(gfx::CommandList& cmd)
     }
     std::stable_sort(s.transparent.begin(), s.transparent.end(),
                      [](const Item& a, const Item& b) { return a.distance > b.distance; });
+    // Opaque overlay parts (distance -1) first, by pipeline; then the transparent ones back to front.
+    std::stable_sort(s.overlay.begin(), s.overlay.end(), [](const Item& a, const Item& b) {
+        const bool ao = a.distance < 0.0f, bo = b.distance < 0.0f;
+        if (ao != bo)
+            return ao;
+        if (ao)
+            return a.ownView != b.ownView ? b.ownView : a.pipeline.index < b.pipeline.index;
+        return a.distance > b.distance;
+    });
 
     s.uploadedBytes += s.meshRecords.flush(*device);
     s.uploadedBytes += s.partRecords.flush(*device);
     s.uploadedBytes += s.instanceRecords.flush(*device);
     s.uploadedBytes += s.variantRecords.flush(*device);
     s.uploadedBytes += s.levelRecords.flush(*device);
+    s.uploadedBytes += s.dataRows.flush(*device);
 
     // The statistics of the frame that last used this readback buffer, which the GPU has finished.
     const uint32_t ring = static_cast<uint32_t>(s.frame % kStatsRing);
@@ -1255,11 +1506,73 @@ void cull(gfx::CommandList& cmd)
         s.statsFrame[ring] = s.frame;
 }
 
-void draw(gfx::CommandList& cmd, Bucket bucket)
+namespace {
+
+// Draws a CPU-built bucket one item at a time, with the frame constants `frame`, or `ownFrame` for an
+// overlayView instance's item. Returns the draws.
+uint32_t drawItems(gfx::CommandList& cmd, std::vector<Item>& items, const scene::FrameRef& frame,
+                   const scene::FrameRef& ownFrame)
 {
     State& s = state();
     gfx::Device* const device = bridge::device();
-    if (!device || !s.built || !s.meshRecords.buffer || !s.partRecords.buffer || !s.instanceRecords.buffer)
+    if (items.empty())
+        return 0;
+    const gfx::TransientAllocation table = device->transient(items.size() * sizeof(DrawRecord), 16);
+    if (!table)
+    {
+        items.clear();
+        return 0;  // logged by the graphics layer
+    }
+    DrawRecord* const records = static_cast<DrawRecord*>(table.data);
+    for (size_t i = 0; i < items.size(); ++i)
+        records[i] = DrawRecord{items[i].instance, items[i].part};
+    Push push{frame.buffer,
+              frame.offset,
+              device->descriptor(s.meshRecords.buffer),
+              device->descriptor(s.partRecords.buffer),
+              device->descriptor(s.instanceRecords.buffer),
+              device->descriptor(table.buffer),
+              static_cast<uint32_t>(table.offset),
+              material::buffer(),
+              device->descriptor(s.dataRows.buffer),
+              {0u, 0u, 0u}};
+    uint32_t pipeline = 0;
+    bool own = false;
+    uint32_t boundMesh = ~0u;
+    for (uint32_t i = 0; i < items.size(); ++i)
+    {
+        const Item& item = items[i];
+        if (item.pipeline.index != pipeline || item.ownView != own)
+        {
+            pipeline = item.pipeline.index;
+            own = item.ownView;
+            push.frameBuffer = own ? ownFrame.buffer : frame.buffer;
+            push.frameOffset = own ? ownFrame.offset : frame.offset;
+            cmd.setPipeline(item.pipeline);
+            cmd.pushConstants(&push, sizeof(push));
+        }
+        const Mesh& m = s.meshes[item.mesh];
+        if (item.mesh != boundMesh)
+        {
+            boundMesh = item.mesh;
+            cmd.setIndexBuffer(m.geometry->indices.buffer, m.geometry->indices.offset, gfx::IndexType::uint16);
+        }
+        const PartRecord& p = s.partRecords.rows[item.part];
+        cmd.drawIndexed(p.indexCount, 1, p.firstIndex, p.vertexOffset, i);
+    }
+    const uint32_t drawn = static_cast<uint32_t>(items.size());
+    items.clear();
+    return drawn;
+}
+
+} // namespace
+
+void draw(gfx::CommandList& cmd, Bucket bucket, const scene::FrameRef* overlayFrame)
+{
+    State& s = state();
+    gfx::Device* const device = bridge::device();
+    if (!device || !s.built || !s.meshRecords.buffer || !s.partRecords.buffer || !s.instanceRecords.buffer ||
+        !s.dataRows.buffer)
         return;
     const scene::FrameRef frame = scene::frame();
 
@@ -1274,7 +1587,9 @@ void draw(gfx::CommandList& cmd, Bucket bucket)
                         device->descriptor(s.instanceRecords.buffer),
                         device->descriptor(s.drawRecords.buffer),
                         0u,
-                        material::buffer()};
+                        material::buffer(),
+                        device->descriptor(s.dataRows.buffer),
+                        {0u, 0u, 0u}};
         uint32_t pipeline = 0;
         for (uint32_t b : s.frameBins)
         {
@@ -1292,49 +1607,12 @@ void draw(gfx::CommandList& cmd, Bucket bucket)
         s.frameBins.clear();
         return;
     }
-
-    std::vector<Item>& items = s.transparent;
-    if (items.empty())
+    if (bucket == Bucket::overlay)
+    {
+        s.overlayDraws += drawItems(cmd, s.overlay, frame, overlayFrame ? *overlayFrame : frame);
         return;
-    const gfx::TransientAllocation table = device->transient(items.size() * sizeof(DrawRecord), 16);
-    if (!table)
-    {
-        items.clear();
-        return;  // logged by the graphics layer
     }
-    DrawRecord* const records = static_cast<DrawRecord*>(table.data);
-    for (size_t i = 0; i < items.size(); ++i)
-        records[i] = DrawRecord{items[i].instance, items[i].part};
-    const Push push{frame.buffer,
-                    frame.offset,
-                    device->descriptor(s.meshRecords.buffer),
-                    device->descriptor(s.partRecords.buffer),
-                    device->descriptor(s.instanceRecords.buffer),
-                    device->descriptor(table.buffer),
-                    static_cast<uint32_t>(table.offset),
-                    material::buffer()};
-    uint32_t pipeline = 0;
-    uint32_t boundMesh = ~0u;
-    for (uint32_t i = 0; i < items.size(); ++i)
-    {
-        const Item& item = items[i];
-        if (item.pipeline.index != pipeline)
-        {
-            pipeline = item.pipeline.index;
-            cmd.setPipeline(item.pipeline);
-            cmd.pushConstants(&push, sizeof(push));
-        }
-        const Mesh& m = s.meshes[item.mesh];
-        if (item.mesh != boundMesh)
-        {
-            boundMesh = item.mesh;
-            cmd.setIndexBuffer(m.geometry->indices.buffer, m.geometry->indices.offset, gfx::IndexType::uint16);
-        }
-        const PartRecord& p = s.partRecords.rows[item.part];
-        cmd.drawIndexed(p.indexCount, 1, p.firstIndex, p.vertexOffset, i);
-    }
-    s.transparentDraws += static_cast<uint32_t>(items.size());
-    items.clear();
+    s.transparentDraws += drawItems(cmd, s.transparent, frame, frame);
 }
 
 void endFrame()
@@ -1350,9 +1628,12 @@ void endFrame()
     s.last.triangles = s.gpu.triangles;
     s.last.droppedDraws = s.gpu.dropped;
     s.last.transparentDraws = s.transparentDraws;
+    s.last.overlayDraws = s.overlayDraws;
+    s.last.joints = s.changedJoints;
     s.last.bins = s.indirectDraws;
     s.last.uploadedBytes = s.uploadedBytes;
     s.transparent.clear();
+    s.overlay.clear();
     s.frameBins.clear();
     gfx::Device* const device = bridge::device();
     if (device)
@@ -1366,6 +1647,8 @@ void endFrame()
         device->addCount("gpuscene triangles", s.last.triangles);
         device->addCount("gpuscene dropped draws", s.last.droppedDraws);
         device->addCount("gpuscene transparent draws", s.last.transparentDraws);
+        device->addCount("gpuscene overlay draws", s.last.overlayDraws);
+        device->addCount("gpuscene changed joints", s.last.joints);
         device->addCount("gpuscene indirect draws", s.last.bins);
         device->addCount("gpuscene uploaded bytes", s.last.uploadedBytes);
     }
@@ -1407,6 +1690,7 @@ void release()
     s.instanceRecords.release(device);
     s.variantRecords.release(device);
     s.levelRecords.release(device);
+    s.dataRows.release(device);
     s.commands.release(device);
     s.drawRecords.release(device);
     s.counts.release(device);
