@@ -52,17 +52,21 @@ overgrowth (M5).
 
 Tasks: [progress/m3-native-base.md](progress/m3-native-base.md)
 
-## M4: Terrain (planned)
+## M4: Terrain (active)
 
 Goal: our own GPU-driven heightfield renderer.
 
-Done when: the terrain is drawn from the level's raw heightmaps (`HeightmapPrimary.raw` and the
-`HeightmapSecondary_*.raw` ring), with its level of detail chosen and its tiles culled on the GPU
-(the scheme is chosen when M4 starts; CDLOD is the lead candidate, since a whole vanilla heightmap
-fits in GPU memory and the streaming that favours clipmaps is not needed). Near the camera it is drawn at
-the heightmap's full resolution, so roads, decals and the physics ground agree with it. The M3
-terrain material is used unchanged. Retail's patch geometry, its LOD tables and its CPU culler are
-out of the Vulkan build.
+Done when: the terrain is drawn from the level's heightmaps (the primary and the secondary ring, as
+the engine's heightmap cluster holds them for physics), as height regions at mixed resolution with
+no cracks where they meet, with CDLOD: its nodes culled and their levels chosen on the GPU by a
+quadtree walk per view, and drawn with one indirect draw of a shared grid. Near the camera it is
+drawn at the heightmap's full resolution, so roads, decals and the physics ground agree with it.
+Normals are computed from the heights on the GPU. The M3 terrain surface's shading is unchanged; its
+inputs become whole-terrain textures sampled by world position, which the retail import stitches
+from the patches' maps (lightmaps included), so the native terrain knows no patches. Retail's patch
+geometry, its LOD tables and its CPU culler are out of the Vulkan build.
+
+Tasks: [progress/m4-terrain.md](progress/m4-terrain.md)
 
 ## M5: World complete (planned)
 

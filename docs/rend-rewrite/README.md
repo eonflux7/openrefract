@@ -1094,3 +1094,31 @@ Newest last. A decision that replaces an earlier one says so.
   ray tracing, the main reason for pre-skinned vertices, is unlikely; vanilla's two-bone blend costs
   little per pass, and a compute pass would cost bandwidth in every pass. A compute pre-pass can be
   added in M6 if the shadow cascades show the cost. Amends the M3.12 scope (owner decision, M3).
+- 2026-11-29: M4's terrain takes its heights from the engine's heightmap cluster, which
+  `heightmap.con` fills for physics and AI; the retail layer copies them into native height textures,
+  so the drawn ground is the physics ground and the heights are not parsed twice. Replaces PLAN.md's
+  reading of the raw heightmap files (owner decision, M4).
+- 2026-11-29: M4's terrain is CDLOD with a GPU quadtree: a compute walk per view culls the nodes and
+  chooses their levels, and one indirect draw of a shared grid draws them. The walk takes a view, so
+  M6's shadow cascades reuse it. Normals are computed from the heights on the GPU at load. Settles the
+  M3 lead candidate (owner decision, M4).
+- 2026-11-29: The native terrain takes world-space layers: whole-terrain textures sampled by world
+  position (heights, normals, macro colour, layer weights, variation strength, baked shadow and
+  occlusion), and knows no patches or tiles. The retail import stitches the patches' maps, lightmaps
+  included, into them. The number of layers is not fixed (vanilla's six are what the import fills),
+  and macro colour and variation strength are optional, so content with full PBR layers leaves them
+  out. The terrain surface's shading is unchanged; its per-tile inputs are replaced, which amends "M4
+  uses it unchanged" in M3.10's scope. A virtual texture can later sit behind the same sampling. The
+  height and normal textures are shared resources with a documented mapping for M5's samplers. Far
+  terrain waits for M6 (owner decision, M4).
+- 2026-11-29: The native terrain's heights are a list of height regions, each a world rectangle
+  with its own sample spacing and a priority, its edges on node boundaries. Each quadtree node reads
+  the finest region that covers it whole, so one traversal and one draw cover them all. Where regions
+  meet, the finer side's edge vertices take the coarser side's spacing and heights, so the edge has
+  no cracks. The retail import gives two regions: the primary heightmap, and the secondary ring
+  merged into one coarse region over the whole terrain. New content can give one region or several
+  (owner decision, M4).
+- 2026-11-29: The terrain surface's layer fade takes distances of its own, set by content or the
+  quality settings, and no geometry's level of detail sets them: neither retail's culler (M3.10) nor
+  the CDLOD ranges. The fade is texture detail, so changing the terrain's level-of-detail ranges does
+  not change how the ground looks (owner decision, M4).
