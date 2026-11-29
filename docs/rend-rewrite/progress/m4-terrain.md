@@ -34,16 +34,20 @@ Owner decisions of 2026-11-29. The full entries, dated, are in the
    occlusion); it knows no patches or tiles. The retail import stitches the patches' maps into them.
    The number of layers is not fixed (the import fills vanilla's six), and macro colour and
    variation strength are optional, so content with full PBR layers leaves them out. The surface's
-   shading stays as M3.10 made it; only its inputs change from per-tile to world-space. A virtual
-   texture can later sit behind the same sampling if content outgrows plain textures.
+   shading stays as M3.10 made it apart from its far values (decision 11); its inputs change from
+   per-tile to world-space. A virtual texture can later sit behind the same sampling if content
+   outgrows plain textures.
 4. **Height regions at mixed resolution.** The native terrain takes a list of height regions, each
    a world rectangle with its own sample spacing and a priority, its edges on node boundaries. Each
    node reads the finest region that covers it whole; one traversal and one draw cover them all.
    Where regions meet, the finer side's edge vertices take the coarser side's spacing and heights, so
    there are no cracks. The retail import gives two: the primary, and the ring merged into one coarse
-   region over the whole terrain.
+   region over the whole terrain. A region also states how its grid squares split into triangles,
+   so the drawn ground can match the ground its source uses; the retail import gives the cluster's
+   split (M4.1).
 5. **Retail lightmaps become a world-space input.** Stitched like the other maps, as generic baked
-   shadow and occlusion inputs that M6 keeps, replaces or drops (M3 decision 13 stands).
+   shadow and occlusion inputs, as the meshes take them. The shadow channel is temporary and gives way
+   to cascaded shadows in M6 (M3 decision 13); M6 decides only on occlusion.
 6. **Normals from the heights, on the GPU.** Computed once at load into a normal texture, since CDLOD's
    vertex density changes with distance and per-vertex normals would pop.
 7. **Built for several views.** The traversal takes a view and writes a node list per view, so M6's
@@ -55,6 +59,11 @@ Owner decisions of 2026-11-29. The full entries, dated, are in the
 10. **The layer fade has its own distances.** Set by content or the quality settings, not by any
     geometry's level of detail (retail's culler in M3.10, or the CDLOD ranges): the fade is texture
     detail, so changing the level-of-detail ranges leaves the ground's look alone.
+11. **The layers fade to far values of their own.** Each layer has a far colour and a far roughness,
+    which the fade takes it towards, weighted like the layer; by default the layer's mean colour (its
+    colour texture's last mip times its factor) and its roughness. Without a macro colour the far
+    ground is then the layers' average, not white. The retail import sets far colour 1 and the
+    terrain's far roughness, so retail's layers fade into the macro colour as in M3.10.
 
 ## Summary
 
@@ -83,3 +92,11 @@ Starting points, from M3 and a first read (nothing run yet; M4.1 checks it):
 - A review of this plan against the layering rule (same day) replaced "a fine centre and a coarse
   ring" with height regions and a rule for their edges (decision 4), unfixed the layer count and made
   macro colour and variation optional (decision 3), and gave the fade its own distances (decision 10).
+- A second review (same day) found that M3.10's fade goes to neutral white (`terrainsurface.slang`),
+  so content without a macro colour would fade to white far away: decision 11 gives the layers far
+  values. It also made the regions' triangle split a region property (decision 4), set the shadow
+  channel's end (decision 5), stopped the quadtree subdividing past a region's own spacing (M4.4),
+  and moved two open questions into M4.1 (what lies under the primary, the weights' format). It
+  checked and kept the variation term (a general overlay; its retail values are set by the import)
+  and M4.3's draw on the patch geometry (only the surface's inputs change, and the stitching is
+  checked against M3.13's screenshots).

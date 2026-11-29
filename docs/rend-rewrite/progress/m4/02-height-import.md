@@ -7,7 +7,8 @@ Status: see the [index](../m4-terrain.md). After M4.1.
 The terrain's heights and normals as native resources (decisions 1, 4, 6 and 8).
 
 - The native terrain takes a list of height regions (decision 4), each a height texture with a world
-  mapping (rectangle, sample spacing, height scale and offset) and a priority. Any number works,
+  mapping (rectangle, sample spacing, height scale and offset), a priority and its grid squares'
+  triangle split (M4.1 gives the cluster's). Any number works,
   one included. It knows nothing of the cluster or of retail's files.
 - The retail layer gives two regions when the level loads: the primary from
   `world::IHeightmapCluster` (decision 1), and the ring merged into one coarse region over the whole

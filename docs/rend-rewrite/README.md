@@ -1122,3 +1122,10 @@ Newest last. A decision that replaces an earlier one says so.
   quality settings, and no geometry's level of detail sets them: neither retail's culler (M3.10) nor
   the CDLOD ranges. The fade is texture detail, so changing the terrain's level-of-detail ranges does
   not change how the ground looks (owner decision, M4).
+- 2026-11-29: The terrain surface's layers fade to far values of their own (a far colour and a far
+  roughness per layer, by default the layer's mean colour and its roughness), where M3.10 faded them
+  to neutral white, so content without a macro colour does not turn white in the distance. The retail
+  import sets far colour 1 and the terrain's far roughness, which keeps M3.10's look. A height region
+  states its grid squares' triangle split, which the retail import takes from the cluster. The
+  stitched lightmap's shadow channel is temporary, as M3 decision 13 says for meshes (owner
+  decision, M4 plan review).

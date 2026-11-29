@@ -61,10 +61,11 @@ the engine's heightmap cluster holds them for physics), as height regions at mix
 no cracks where they meet, with CDLOD: its nodes culled and their levels chosen on the GPU by a
 quadtree walk per view, and drawn with one indirect draw of a shared grid. Near the camera it is
 drawn at the heightmap's full resolution, so roads, decals and the physics ground agree with it.
-Normals are computed from the heights on the GPU. The M3 terrain surface's shading is unchanged; its
-inputs become whole-terrain textures sampled by world position, which the retail import stitches
-from the patches' maps (lightmaps included), so the native terrain knows no patches. Retail's patch
-geometry, its LOD tables and its CPU culler are out of the Vulkan build.
+Normals are computed from the heights on the GPU. The M3 terrain surface's shading is unchanged
+apart from the layers' far values; its inputs become whole-terrain textures sampled by world
+position, which the retail import stitches from the patches' maps (lightmaps included), so the
+native terrain knows no patches. Retail's patch geometry, its LOD tables and its CPU culler are out
+of the Vulkan build.
 
 Tasks: [progress/m4-terrain.md](progress/m4-terrain.md)
 
