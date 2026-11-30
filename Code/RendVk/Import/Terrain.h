@@ -21,15 +21,18 @@
 //   top plane's blue channel by the strength map's red (at half strength where the detail layers
 //   are drawn, as retail fades it), and a triplanar term (red on the top plane, green on the
 //   sides) by its blue; each contrast 2.2, since retail multiplies them in gamma space;
-// - the layers fade out between the culler's LOD 0 morph distances, where retail's geomorph fades
-//   them, to white and the far roughness, so into the macro colour; at low terrain quality there are
-//   no layers, and the debug-hidden layer reads no weight; the triplanar thresholds are retail's
-//   (0.2, 0.5, 0.2).
+// - the layers fade over the native default distances (decision 10 of M4; retail's followed its
+//   culler's level of detail), to white and the far roughness, so into the macro colour; at low
+//   terrain quality there are no layers, and the debug-hidden layer reads no weight; the triplanar
+//   thresholds are retail's (0.2, 0.5, 0.2).
+//
+// Since M4.5 the ground (Ground/Ground.h) draws the primary height region with the patches'
+// instance and the ring's region with the ring's (terrainGroundSurfaces).
 //
 // The maps and instances are made when the terrain first draws, after its maps' images have settled
 // (most get new images in place after the load). The instances are rebuilt before a frame
-// draws whenever a texture gets an image (texture::images), the culler's LOD distance, the terrain
-// quality or the hidden layer changes, and the maps are stitched again first when one of their
+// draws whenever a texture gets an image (texture::images), the terrain quality or the hidden layer
+// changes, and the maps are stitched again first when one of their
 // sources got a new image; both are destroyed with the terrain. Design: docs/rend-rewrite/ (M3.10).
 #ifndef RENDVK_IMPORT_TERRAIN_H
 #define RENDVK_IMPORT_TERRAIN_H
@@ -57,9 +60,13 @@ struct TerrainMaterials
 // Called at the end of Terrain::load.
 void terrainLoaded(const ::dice::hfe::geom::Terrain& terrain);
 
-// The terrain's instances for the frame being drawn, rebuilt first if the textures or the LOD
-// distance changed; made if the terrain has none yet.
+// The terrain's instances for the frame being drawn, rebuilt first if the textures, the terrain
+// quality or the hidden layer changed; made if the terrain has none yet.
 TerrainMaterials terrainMaterials(const ::dice::hfe::geom::Terrain& terrain);
+
+// Gives the ground the terrain's instances for the frame being drawn (terrainMaterials): the
+// patches' for the primary height region, the ring's for the ring (Import/TerrainHeights.h).
+void terrainGroundSurfaces(const ::dice::hfe::geom::Terrain& terrain);
 
 // Destroys the terrain's instances and maps. Called when the terrain is destroyed, before its
 // textures are released.

@@ -660,8 +660,13 @@ declaration stay null. The detail layers' index buffers, which only retail's per
 passes draw, are skipped in the file; the shadow ranges' dynamic index buffer (`Terrain::load`'s
 tail) is not made (M6). Each load logs a `terrain:` line with the patch and ring bytes and the pool.
 
-Draw: the Vulkan `Terrain::update`, `renderWorldPassBegin` and `renderWorldPassEnd`
-(`Terrain/TerrainWorldPass.inc`) keep the culler's step and the CPU half of `applyFrameConstants`
+Draw: since M4.5 the native ground (Ground below) draws the terrain, the ring included, at
+`renderWorldPassBegin` where the patches drew (`terrainDrawGround`, which hands the ground the
+import's instances first); the ring draws no more at `renderWorldPassEnd`, and the engine's ring
+gate (`m_flag359`) no longer hides it. `BF2_REND_VK_RETAIL_TERRAIN=1` draws the retail patches and
+ring as below instead, for comparison until they leave the build (M4.6). The culler and the frame
+values still run either way. The retail draw: the Vulkan `Terrain::update`, `renderWorldPassBegin`
+and `renderWorldPassEnd` (`Terrain/TerrainWorldPass.inc`) keep the culler's step and the CPU half of `applyFrameConstants`
 (the camera's height above the terrain, which the next walk reads, and the morph limits), and
 `Terrain/TerrainWalk.cpp` turns the visible list into draws: per patch its nodes' LOD ranges, merged
 as `QuadPatch::draw` merges them, with the terrain's scales and morph constants (`terrain::Frame`).
@@ -701,12 +706,12 @@ their sources gets a new image, and logged as a `terrain maps:` line with their 
 At low terrain quality the instance has no layers; the debug-hidden layer reads no weight. Retail's
 low-detail term becomes two variation terms of the terrain's low-detail texture (blue on the top
 plane, and red on the top plane with green on the sides), contrast 2.2, since retail multiplies in
-gamma space; the ring has an instance of its own because its terms tile by their own constants. The
-layers fade out between the culler's LOD 0 morph distances, where retail's geomorph fades them;
-they are read after the culler's first update and followed when its LOD distance changes (zoom).
-The layers fade to white and the terrain's far roughness, so into the macro colour as before. The
+gamma space; the ring has an instance of its own because its terms tile by their own constants. Since
+M4.5 the import sets no fade distances: the surface's native default applies (35 to 80 m, M3.10's
+look, whose fade followed the culler's LOD 0 morph distances, 35 to 79 m unzoomed), and the ground
+divides the distance by the view's zoom as retail's culler multiplied its distances. The layers fade to white and the terrain's far roughness, so into the macro colour as before. The
 instances are made with the maps, rebuilt when a texture gets an image or the terrain
-quality or hidden layer changes, and destroyed with the terrain.
+quality or hidden layer changes, and destroyed with the terrain (and taken from the ground first).
 
 ### Heightfield
 
@@ -724,7 +729,10 @@ region the heightfield holds two bindless textures, made with the level and dest
   scene pass after the load: each sample's normal is the sum of the face normals of the grid
   triangles that meet at it, as the region's split divides the squares (an edge sample takes the
   triangles inside the grid only). It takes a rectangle of samples, so changed heights can be
-  recomputed in part (`recomputeNormals`).
+  recomputed in part (`recomputeNormals`). Since M4.5 it has its full mip chain, made after every
+  normals run (`csNormalsMip`): each texel the unit normals of the level above averaged over its
+  footprint (a tent of bilinear reads where the texels' centres map, so odd sizes stay aligned),
+  renormalised.
 
 Shaders find them through the region table (`Heightfield/Blocks.h`, a storage buffer whose index is
 `heightfield::table()`): a header row with the count, then per region its placement (origin and
@@ -732,7 +740,8 @@ reciprocal spacing), its scale (spacing, height scale and offset), its two textu
 and its priority and split. `Shaders/heightfield.slang` reads it for any pass that needs the ground:
 `regionCovers`, `regionSampleHeight`, `regionHeight` (the plane of the grid triangle under a point,
 as the split divides the square: the ground the region describes, not a bilinear blend) and
-`regionNormal` (the normals filtered, for shading). This is the mapping M5's vegetation, decals and
+`regionNormal` (the normals filtered, for shading) and, since M4.5, `regionNormalGrad` (with the
+mip a pixel's footprint chooses). This is the mapping M5's vegetation, decals and
 roads sample (decision 8). `heightfield::query` evaluates the ground at world points on the GPU
 through the same module (`csQuery`: the covering region of highest priority), for checks.
 
@@ -791,25 +800,59 @@ its parent. Each frame the scene runs the selection for the main view before its
 thread per node. A node is drawn when its box is in the view, every ancestor splits and it does not;
 a node splits when its box comes nearer than the next level's range. A child that stays outside its
 own level's range is drawn by its parent as a *quarter*: the child's square at the parent's level,
-with the half grid. Each view has a node list: a header with two indexed indirect draws (full nodes
-and quarters, the instance count being the item count, with a draw count of 1 each), the items
-dropped past the capacity and the nodes in view, then the items, 8 bytes each (the node, and the
-level whose grid draws it with a quarter flag). The capacity is the node count, so nothing is
-dropped. `Shaders/ground.slang` reads the table and the lists for later passes; the grids' index
-ranges in the draws are M4.5's.
+with the half grid. Each view has a node list: a header with four indexed indirect draws, one per kind
+of item (full node or quarter, times the triangle split of the node's region; the instance count
+is the kind's item count and the first instance its first item), the draw count, the items dropped
+past the capacity and the nodes in view, then the items, 8 bytes each (the node, and the level
+whose grid draws it with a quarter flag), the capacity of each kind in kind order. The capacity is
+the node count, so nothing is dropped. `Shaders/ground.slang` reads the table and the lists for
+later passes.
 
 **Ranges.** The finest level's range is the larger of the distance at which its squares cover 4
 pixels (the view's pixels per unit at distance 1, so a zoom adds detail) and 4 times its node's
 side, which keeps neighbouring nodes within one level; each coarser level's range is twice the one
 below. A level's vertices morph to the coarser grid from 66 % of the way between the finer level's
-range and its own, up to its own (`GroundView.levels`, for M4.5). Where a coarse region stops
-splitting next to a finer one, neighbours can differ by more than a level; the edge rule (decision
-4, M4.5) joins them.
+range and its own, up to its own (`GroundView.levels`). Where a coarse region stops splitting next
+to a finer one, neighbours can differ by more than a level; the edge rule (decision 4, below) joins
+them.
+
+**The draw** (since M4.5, `ground::draw`, `Shaders/grounddraw.slang`): the scene draws the main
+view's list in the terrain's place (Terrain above) with one multi-draw of a shared grid mesh. The
+index buffer holds four ranges, the full grid of 32 by 32 squares and the quarters' half grid, each
+split along either diagonal, and names vertices by column and row; there is no vertex buffer, and
+each item is an instance. `placeGroundVertex` (`Shaders/ground.slang`, shared with the check):
+
+- a vertex sits on its node's grid (a quarter's on the half grid at its parent's spacing) and
+  morphs towards the coarser level's grid by its distance from the camera (taken at its unmorphed
+  point and height, as Strugar's CDLOD does). An odd column moves one square back along x, an odd
+  row one along z; where both are odd the vertex lies on the coarser square's diagonal and moves
+  along it, to (-1, +1) with the anti-diagonal split and (-1, -1) with the main one, so a fully
+  morphed grid is the coarser grid with the same split;
+- its height is the ground at its point: the covering region of highest priority, so on a region
+  edge the finer side's. At its region's own spacing, unmorphed, it is a sample, and with the
+  region's split the drawn triangles are the region's ground (for the retail import, physics);
+- the edge rule: a vertex on its node's edge looks half a square across it; where the region there
+  is coarser than the node's grid, the vertex keeps its point and takes the height of that region's
+  edge as its own nodes draw it, between the two of their vertices around it, each morphed by its
+  own distance. No table is built, so any number of regions works. A region whose spacing is no
+  level's spacing cannot be found this way; the tree's build logs it.
+
+Each pixel shades the terrain surface of its item's region (`ground::setSurface`, one instance per
+region; the retail import gives the primary the patches' instance and the ring the ring's), with
+the region's normals sampled with the mip its footprint chooses, lit by the frame's light. The
+surface's layer fade takes the view distance over the view's zoom (`scene::View::zoom`, which the
+adapter fills from `IRenderView::getZoom`), so a zoomed view keeps the layers on what it magnifies.
+Depth is tested and written, front faces counter-clockwise seen from above, as the M3 terrain's.
 
 `BF2_REND_VK_GROUND_CHECK=1` reads every frame's node list back and compares it with the same
 selection on the CPU (`cpuSelect`); items whose node or an ancestor had a test within 1e-4 of its
-threshold are counted apart, as the GPU's rounding may decide those either way. It logs a summary
-every 600 frames and when the device is destroyed. `BF2_REND_VK_GROUND_DEBUG=1` draws the selected
+threshold are counted apart, as the GPU's rounding may decide those either way. Since M4.5 it also
+places every vertex of up to 128 items of each kind with the draw's own function (`csCheckDraw`),
+reads them back and compares on the CPU: each unmorphed vertex with the ground (5 mm), each
+triangle of an unmorphed square at its region's spacing at its centre with the ground (which shows
+the split), and each edge vertex with the item across the edge, on the line between that item's
+edge vertices around it (a crack above 1 cm). It logs a summary every 600 frames and when the
+device is destroyed. `BF2_REND_VK_GROUND_DEBUG=1` draws the selected
 nodes' outlines on the ground over everything, coloured by level (quarters darker). The timing
 file's counts add `ground nodes`, `ground visible nodes`, `ground full nodes`, `ground quarters`,
 `ground dropped` and `ground triangles`, and its `cpu:ground select` item times the CPU side.
@@ -1054,9 +1097,10 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   textures and table, the normals pass, the query and the debug view (`Heightfield.{h,cpp}`) and the
   table shared with Slang (`Blocks.h`); its shaders are `Shaders/heightfield.slang` (no entry points)
   and `heightfieldpasses.slang`. The cluster's import is `Import/TerrainHeights.{h,cpp}`.
-- `Code/RendVk/Ground/` is the ground's quadtree and selection (M4.4, Ground above): `Ground.{h,cpp}`
-  and the records shared with Slang (`Blocks.h`); its shaders are `Shaders/ground.slang` (no entry
-  points) and `groundpasses.slang`.
+- `Code/RendVk/Ground/` is the ground's quadtree, selection and draw (M4.4, M4.5, Ground above):
+  `Ground.{h,cpp}` and the records shared with Slang (`Blocks.h`); its shaders are
+  `Shaders/ground.slang` (no entry points; the vertex placement), `groundpasses.slang` (the selection
+  and the debug view) and `grounddraw.slang` (the draw and its check).
 - `Code/RendVk/Sky/` is the sky dome (M2.10, Sky above): the Vulkan
   `SkyDome::onRenderPathNotification` (`SkyDomeDraw.inc`, included by `Geom/SkyDome.cpp`) and the
   record, pipelines and draw (`Sky.{h,cpp}`), drawn with `Shaders/sky.slang`.
@@ -1351,3 +1395,12 @@ Newest last. A decision that replaces an earlier one says so.
   range is drawn by its parent as a quarter with a half grid (Strugar's CDLOD), not at its own level
   fully morphed, which would cost 1.5 to 2 times the triangles in each outer ring (owner decision,
   M4.4).
+- 2026-11-30: The ground draws with one terrain surface instance per height region; one index
+  buffer holds the full and half grids in both triangle splits, drawn as four indirect draws, and
+  the morph moves an odd-odd vertex along its region's diagonal. The edge rule is applied per vertex
+  (a node's edge vertex looks across its edge and lies on a coarser region's edge as that side draws
+  it), with no table built. The import no longer ties the layer fade to retail's culler: the
+  surface's default is 35 to 80 m, divided by the view's zoom, and `BF2_REND_VK_TERRAIN_FADE`
+  replaces the default for tuning; a native quality module waits until it has more to hold. The
+  heightfield's normal textures have mips. `BF2_REND_VK_RETAIL_TERRAIN=1` keeps the retail terrain
+  drawable for comparison until M4.6 (owner decision, M4.5).

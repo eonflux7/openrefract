@@ -30,6 +30,11 @@
 // - occlusion and shadow are their channels of the baked map (1 without it or the channel);
 //   metalness 0, opaque.
 //
+// The view distance is the geometry's to give: the ground's draw gives the distance over the view's
+// magnification, so a zoomed view keeps the layers on what it magnifies. The fade's distances are
+// the content's, or by default the native quality's (kDefaultFadeStart and kDefaultFadeEnd);
+// BF2_REND_VK_TERRAIN_FADE=start,end replaces the defaults, for tuning (M4.5).
+//
 // Colour textures (layer colours and the macro colour) are sampled through their sRGB views, as the
 // standard surface's are; weight, strength, variation, baked and normal maps are linear. Layers and
 // variations share a wrapping sampler, the maps a clamping one.
@@ -109,6 +114,12 @@ struct Map
 // Which channel of the baked map holds what; kNoChannel reads 1.
 constexpr uint8_t kNoChannel = 0xFF;
 
+// The layers' fade where the content sets none: the native quality's, in metres of unmagnified view
+// distance. Chosen to keep M3.10's look, whose fade followed retail's culler (35 to 79 m on every
+// vanilla level, unzoomed).
+constexpr float kDefaultFadeStart = 35.0f;
+constexpr float kDefaultFadeEnd = 80.0f;
+
 struct Desc
 {
     const char* name = nullptr;  // for logs; may be null
@@ -117,8 +128,8 @@ struct Desc
     uint32_t layerCount = 0;
     Variation variations[kVariations];
 
-    float fadeStart = 0.0f;  // view distances
-    float fadeEnd = 0.0f;    // at or below fadeStart: the layers end at fadeStart
+    float fadeStart = kDefaultFadeStart;  // view distances
+    float fadeEnd = kDefaultFadeEnd;      // at or below fadeStart: the layers end at fadeStart
     float farRoughness = 1.0f;
     float triplanarThresholds[3] = {0.0f, 0.0f, 0.0f};
 

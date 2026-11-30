@@ -4,6 +4,8 @@
 #include "../D3D9Off/Bridge.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 
 namespace rendvk {
 namespace material {
@@ -60,6 +62,37 @@ ModelId model()
     return id;
 }
 
+// BF2_REND_VK_TERRAIN_FADE=start,end, read once: replaces the default fade distances (those of
+// instances whose content sets none).
+void fadeOverride(float fade[2])
+{
+    static int read = 0;
+    static float value[2] = {0.0f, 0.0f};
+    if (!read)
+    {
+        read = -1;
+        const char* env = std::getenv("BF2_REND_VK_TERRAIN_FADE");
+        if (env && std::sscanf(env, "%f,%f", &value[0], &value[1]) == 2)
+        {
+            read = 1;
+            std::fprintf(stderr, "[rend-vk] material: terrain surface: the default fade is %.0f to %.0f m "
+                         "(BF2_REND_VK_TERRAIN_FADE)\n", value[0], value[1]);
+            std::fflush(stderr);
+        }
+        else if (env)
+        {
+            std::fprintf(stderr, "[rend-vk] material: terrain surface: BF2_REND_VK_TERRAIN_FADE=%s is not start,end; "
+                         "ignored\n", env);
+            std::fflush(stderr);
+        }
+    }
+    if (read > 0 && fade[0] == kDefaultFadeStart && fade[1] == kDefaultFadeEnd)
+    {
+        fade[0] = value[0];
+        fade[1] = value[1];
+    }
+}
+
 Block block(const Desc& desc)
 {
     gfx::Device* const device = bridge::device();
@@ -69,7 +102,9 @@ Block block(const Desc& desc)
     s.header.x = layers;
     s.header.y = device ? device->sampler(desc.layerSampler) : 0;
     s.header.z = device ? device->sampler(desc.mapSampler) : 0;
-    s.fade = f4(desc.fadeStart, desc.fadeEnd, desc.farRoughness, 0.0f);
+    float fade[2] = {desc.fadeStart, desc.fadeEnd};
+    fadeOverride(fade);
+    s.fade = f4(fade[0], fade[1], desc.farRoughness, 0.0f);
     s.triplanar = f4(desc.triplanarThresholds[0], desc.triplanarThresholds[1], desc.triplanarThresholds[2], 0.0f);
     for (int v = 0; v < kVariations; ++v)
     {

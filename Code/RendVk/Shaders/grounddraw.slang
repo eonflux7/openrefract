@@ -1,0 +1,104 @@
+// rend-rewrite M4.5: the ground drawn from a view's node list (Ground/Ground.cpp, draw), and the
+// check that reads its vertices back (BF2_REND_VK_GROUND_CHECK).
+//
+// One shared grid mesh: the index buffer names vertices column + row * (kGridSquares + 1), and
+// there is no vertex buffer. Each item of the list is an instance; placeGroundVertex (ground.slang)
+// puts its vertices on the ground. The pixel shades the terrain surface of the item's region with
+// the region's normals, filtered with the mip the pixel's footprint chooses. Native (README, Rules).
+import bindless;
+import frame;
+import ground;
+import heightfield;
+import material;
+import terrainsurface;
+import lighting;
+
+// The bindless table's buffer binding (bindless.slang), declared writable for the check's output.
+[[vk::binding(5, 0)]] RWByteAddressBuffer g_rw[];
+
+// Ground.cpp, DrawPush.
+struct DrawPush
+{
+    uint frameBuffer;    // the frame constants (frame.slang, loadFrame)
+    uint frameOffset;
+    uint viewBuffer;     // the view's GroundView, from byte viewOffset
+    uint viewOffset;
+    uint nodes;          // the node table
+    uint list;           // the view's node list
+    uint table;          // the heightfield's region table
+    uint surfaces;       // from byte surfacesOffset: the material buffer, then per region the row
+    uint surfacesOffset; // address of its terrain surface instance
+    uint normalSampler;  // linear, clamped, with mips
+    float zoom;          // the view's magnification: the layers' fade takes the distance over it
+    uint capacity;       // items of each kind the list holds
+    uint checkOut;       // the check: its output buffer
+    uint checkItems;     // the check: items of each kind it reads back
+};
+
+[[vk::push_constant]] ConstantBuffer<DrawPush> push;
+
+struct VsOut
+{
+    float4 position : SV_Position;
+    float3 world : WORLD;
+    nointerpolation uint region : REGION;
+};
+
+[shader("vertex")]
+VsOut vsGround(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanInstanceID)
+{
+    const DrawPush p = push;
+    const GroundView v = loadGroundView(p.viewBuffer, p.viewOffset);
+    const FrameConstants f = loadFrame(p.frameBuffer, p.frameOffset);
+    const GroundVertex g = placeGroundVertex(v, p.nodes, p.table, loadGroundItem(p.list, instance), vertex);
+    VsOut o;
+    o.position = worldToClip(f, g.world);
+    o.world = g.world;
+    o.region = g.region;
+    return o;
+}
+
+[shader("fragment")]
+float4 psGround(VsOut i) : SV_Target0
+{
+    const DrawPush p = push;
+    const FrameConstants f = loadFrame(p.frameBuffer, p.frameOffset);
+    const HeightRegion r = loadHeightRegion(p.table, i.region);
+    const float2 dx = ddx(i.world.xz), dy = ddy(i.world.xz);
+
+    TerrainPoint t;
+    t.position = i.world;
+    t.normal = regionNormalGrad(r, i.world.xz, dx, dy, p.normalSampler);
+    t.viewDistance = length(i.world - f.cameraPosition.xyz) / max(p.zoom, 1e-3);
+    const ByteAddressBuffer surfaces = g_buffers[p.surfaces];
+    const uint materialBuffer = surfaces.Load(p.surfacesOffset);
+    const uint address = surfaces.Load(p.surfacesOffset + 4 + i.region * 4);
+    float shadow;
+    SurfaceInputs s = evaluateTerrain(materialBuffer, address, t, shadow);
+    LightInputs li;
+    li.shadow = shadow;
+    li.irradiance = float3(0.0, 0.0, 0.0);
+    return float4(shade(f.light, s, i.world, f.cameraPosition.xyz, li), 1.0);
+}
+
+// The check: every vertex of the first checkItems items of each kind, placed as vsGround places
+// them, written as four floats (world x, y, z, and the morph, negated less 1 where the edge rule
+// placed the vertex) at ((kind * checkItems + item) * (kGridSquares + 1)^2 + vertex) * 16. One
+// dispatch row per kind.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void csCheckDraw(uint3 id : SV_DispatchThreadID)
+{
+    const DrawPush p = push;
+    const GroundView v = loadGroundView(p.viewBuffer, p.viewOffset);
+    const uint vertices = (v.counts.w + 1) * (v.counts.w + 1);
+    const uint kind = id.y;
+    const uint item = id.x / vertices;
+    const uint vertex = id.x % vertices;
+    if (item >= min(groundListCount(p.list, kind, p.capacity), p.checkItems))
+        return;
+    const GroundVertex g = placeGroundVertex(v, p.nodes, p.table, loadGroundItem(p.list, kind * p.capacity + item), vertex);
+    const float w = g.snapped ? -1.0 - g.morph : g.morph;
+    g_rw[p.checkOut].Store4(((kind * p.checkItems + item) * vertices + vertex) * 16,
+                            asuint(float4(g.world, w)));
+}

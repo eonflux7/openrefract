@@ -69,10 +69,11 @@
                 IRenderView* const view = rendererGetRenderView();
                 const float* const cameraMatrix = view->getViewMatrixPtr()->m;
                 const float nearPlane = view->getNearPlane();
-                const ::rendvk::scene::View sceneView = ::rendvk::scene::makeView(
+                ::rendvk::scene::View sceneView = ::rendvk::scene::makeView(
                     view->getInverseViewMatrixPtr()->m, view->getProjectionMatrixPtr()->m,
                     &cameraMatrix[12], nearPlane, nearPlane + view->getFarPlane(),
                     view->getProjectionMode() == 1);
+                sceneView.zoom = view->getZoom();
                 sceneCommands = ::rendvk::scene::begin(sceneView, ::rendvk::scene::readLighting());
             }
             if (!sceneCommands)

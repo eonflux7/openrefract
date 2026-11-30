@@ -325,9 +325,9 @@ def compare(images, baseline, target, threshold):
             small_a, small_b = a.resize((160, 100), Image.BILINEAR), b.resize((160, 100), Image.BILINEAR)
             score = sum(ImageStat.Stat(ImageChops.difference(small_a, small_b)).mean) / 3
             scores[label] = score
-            if score > threshold and len(rows) < 8:
+            if score > threshold and len(rows) < 24:  # 8 captures, three images each
                 diff = ImageChops.difference(a.resize(b.size), b).point(lambda v: min(255, v * 4))
-                rows.append((f"{label} baseline", a), (f"{label} now ({score:.1f})", b), (f"{label} x4 diff", diff))
+                rows.extend([(f"{label} baseline", a), (f"{label} now ({score:.1f})", b), (f"{label} x4 diff", diff)])
     sheet = None
     if rows:
         tmp = target.parent / (target.stem + "-tmp")

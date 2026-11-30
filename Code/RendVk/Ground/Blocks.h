@@ -27,23 +27,31 @@ RVK_PUBLIC static const uint kGroundMaxLevels = 16;
 RVK_PUBLIC static const uint kGroundNoNode = 0xFFFFFFFF;
 // GroundNode.links.z of a node that no height region covers whole: it is never drawn.
 RVK_PUBLIC static const uint kGroundNoRegion = 0xFFFFFFFF;
-// GroundNode.links.w: the node has children (it may split).
+// GroundNode.links.w flags: the node has children (it may split); its region's grid squares split
+// along the main diagonal (Heightfield/Blocks.h, kSplitMainDiagonal), not the anti-diagonal.
 RVK_PUBLIC static const uint kGroundNodeSplits = 1;
+RVK_PUBLIC static const uint kGroundNodeMainSplit = 2;
 
 // A node list item's second word: the level whose grid it is drawn with in bits 0 to 7, and
 // kGroundItemQuarter for a quarter (a child drawn at its parent's level, with the half grid).
 RVK_PUBLIC static const uint kGroundItemQuarter = 0x100;
 
-// A node list's layout, in bytes: the full nodes' draw (a DrawIndexedArgs, whose instance count is
-// the number of full items), the quarters' draw, a count of 1 for each, the items dropped past the
-// list's capacity, the nodes inside the view, then the full items from kGroundListItems and the
-// quarters after `capacity` full items. An item is 8 bytes: the node and the level word.
-RVK_PUBLIC static const uint kGroundListFullArgs = 0;
-RVK_PUBLIC static const uint kGroundListQuarterArgs = 20;
-RVK_PUBLIC static const uint kGroundListDrawCount = 40;
-RVK_PUBLIC static const uint kGroundListDropped = 44;
-RVK_PUBLIC static const uint kGroundListVisible = 48;
-RVK_PUBLIC static const uint kGroundListItems = 64;
+// A node list's items come in four kinds, one indexed indirect draw each: full nodes and quarters,
+// each with the anti-diagonal and the main-diagonal split. Kind = (quarter ? 2 : 0) + (main split ?
+// 1 : 0).
+RVK_PUBLIC static const uint kGroundKinds = 4;
+
+// A node list's layout, in bytes: the kinds' draws (DrawIndexedArgs of 20 bytes, one after another;
+// a draw's instance count is its number of items and its first instance its kind times the list's
+// capacity), the draw count (kGroundKinds), the items dropped past the capacity, the nodes inside
+// the view, then the items from kGroundListItems, `capacity` of each kind in kind order. An item is
+// 8 bytes: the node and the level word. Item `i` of the whole array is drawn as instance `i`.
+RVK_PUBLIC static const uint kGroundListArgs = 0;
+RVK_PUBLIC static const uint kGroundArgsBytes = 20;
+RVK_PUBLIC static const uint kGroundListDrawCount = 80;
+RVK_PUBLIC static const uint kGroundListDropped = 84;
+RVK_PUBLIC static const uint kGroundListVisible = 88;
+RVK_PUBLIC static const uint kGroundListItems = 96;
 RVK_PUBLIC static const uint kGroundItemBytes = 8;
 
 // One node: a square of the ground.
@@ -70,8 +78,8 @@ RVK_PUBLIC struct GroundView
     // it), y and z the distances over which its vertices morph to the coarser level's grid, w its
     // grid spacing
     RVK_PUBLIC float4 levels[kGroundMaxLevels];
-    // x: the node count; y: each list's capacity in items; z: the level count; w: the grid's squares
-    // per side
+    // x: the node count; y: each list's capacity in items of each kind; z: the level count; w: the
+    // grid's squares per side
     RVK_PUBLIC uint4 counts;
 };
 

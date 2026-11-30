@@ -9,6 +9,7 @@
 #include "TerrainHeights.h"
 #include "TerrainMaps.h"
 
+#include "../Ground/Ground.h"
 #include "../Texture/Texture.h"
 
 #include <algorithm>
@@ -72,13 +73,11 @@ gfx::Texture gpu(void* texture)
 struct Key
 {
     uint32_t images = 0;
-    float fade[2] = {0.0f, 0.0f};
     bool lowQuality = false;
     int hiddenLayer = -1;
     bool operator==(const Key& o) const
     {
-        return images == o.images && fade[0] == o.fade[0] && fade[1] == o.fade[1] && lowQuality == o.lowQuality &&
-               hiddenLayer == o.hiddenLayer;
+        return images == o.images && lowQuality == o.lowQuality && hiddenLayer == o.hiddenLayer;
     }
 };
 
@@ -97,21 +96,12 @@ State& state()
     return s;
 }
 
-// The culler's LOD 0 morph distances (Terrain::applyFrameConstants' near0 and far0), which its
-// first update sets, before the terrain first draws.
 Key keyOf(const geom::Terrain& t)
 {
     Key k;
     k.images = texture::images();
     k.lowQuality = t.m_lowQualityB != 0;
     k.hiddenLayer = t.m_hiddenDetailLayer;
-    const geom::TerrainCuller* const c = t.m_culler;
-    if (c)
-    {
-        const double lod = static_cast<double>(c->lodDistance);
-        k.fade[0] = static_cast<float>(lod * c->lodFactor20);
-        k.fade[1] = static_cast<float>(lod * c->lodFactor24);
-    }
     return k;
 }
 
@@ -159,9 +149,9 @@ mt::Desc patchDesc(const geom::Terrain& t, const Key& k, const TerrainMaps& maps
     d.shadowChannel = 1;     // green: the sun's visibility
     d.occlusionChannel = 2;  // blue: the sky's
     const float patch = static_cast<float>(t.m_patchSize) * t.m_primaryWorldScale.x;  // a patch's width
+    // The fade is left to the native default (decision 10): retail's follows its culler's level of
+    // detail, which the native terrain does not have.
     variations(t, d, patch, farTopTiling(t), t.m_farSideTiling.x);
-    d.fadeStart = k.fade[0];
-    d.fadeEnd = k.fade[1];
     d.farRoughness = kDefaultRoughness;
     d.triplanarThresholds[0] = 0.2f;
     d.triplanarThresholds[1] = 0.5f;
@@ -252,13 +242,6 @@ void build(const geom::Terrain& t, const Key& k)
     {
         mt::update(s.materials.patches, patches);
         mt::update(s.materials.ring, ring);
-        static unsigned logged = 0;
-        if ((k.fade[0] != s.key.fade[0] || k.fade[1] != s.key.fade[1]) && ++logged <= 8)
-        {
-            std::fprintf(stderr, "[rend-vk] import: terrain surface: the layers fade from %.0f to %.0f m%s\n", k.fade[0],
-                         k.fade[1], logged == 8 ? " (further changes are not logged)" : "");
-            std::fflush(stderr);
-        }
     }
     else
     {
@@ -269,7 +252,8 @@ void build(const geom::Terrain& t, const Key& k)
         std::fprintf(stderr,
                      "[rend-vk] import: terrain surface: %u layers fading from %.0f to %.0f m; the patches' and the "
                      "ring's instances%s\n",
-                     patches.layerCount, k.fade[0], k.fade[1], s.materials.patches && s.materials.ring ? "" : " FAILED");
+                     patches.layerCount, patches.fadeStart, patches.fadeEnd,
+                     s.materials.patches && s.materials.ring ? "" : " FAILED");
         std::fflush(stderr);
     }
     s.terrain = &t;
@@ -300,12 +284,21 @@ TerrainMaterials terrainMaterials(const geom::Terrain& t)
     return s.materials;
 }
 
+void terrainGroundSurfaces(const geom::Terrain& t)
+{
+    const TerrainMaterials m = terrainMaterials(t);
+    ground::setSurface(kPrimaryRegion, m.patches);
+    ground::setSurface(kRingRegion, m.ring);
+}
+
 void terrainRelease(const geom::Terrain& t)
 {
     State& s = state();
     if (s.terrain != &t)
         return;
     terrainHeightsRelease();
+    ground::setSurface(kPrimaryRegion, material::Instance());
+    ground::setSurface(kRingRegion, material::Instance());
     material::destroy(s.materials.patches);
     material::destroy(s.materials.ring);
     releaseTerrainMaps(s.maps);

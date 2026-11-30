@@ -1,9 +1,10 @@
-// rend-rewrite M4.4: the ground's quadtree and its selection per view (Ground.h).
+// rend-rewrite M4.4, M4.5: the ground's quadtree, its selection per view and its draw (Ground.h).
 #include "Ground.h"
 
 #include "Blocks.h"
 #include "../D3D9Off/Bridge.h"
 #include "../Heightfield/Heightfield.h"
+#include "../Material/Material.h"
 #include "../Scene/Scene.h"
 
 #include <algorithm>
@@ -51,9 +52,33 @@ struct DebugPush
     uint32_t nodes;
     uint32_t list;
     uint32_t capacity;
-    uint32_t quarter;  // 1 to draw the quarters, 0 the full nodes
+    uint32_t kind;  // the kind of item to draw (Blocks.h)
     float lift;
 };
+
+// Shaders/grounddraw.slang, DrawPush.
+struct DrawPush
+{
+    uint32_t frameBuffer;
+    uint32_t frameOffset;
+    uint32_t viewBuffer;
+    uint32_t viewOffset;
+    uint32_t nodes;
+    uint32_t list;
+    uint32_t table;
+    uint32_t surfaces;
+    uint32_t surfacesOffset;
+    uint32_t normalSampler;
+    float zoom;
+    uint32_t capacity;
+    uint32_t checkOut;
+    uint32_t checkItems;
+};
+static_assert(sizeof(DrawPush) <= 128, "DrawPush fits the push constants");
+
+// The grid's vertices per side, and in all.
+constexpr uint32_t kGridSide = kGridSquares + 1;
+constexpr uint32_t kGridVertices = kGridSide * kGridSide;
 
 // The debug view: segments per side of a node's outline, and its lift above the ground.
 constexpr uint32_t kDebugSegments = 8;
@@ -65,6 +90,12 @@ constexpr uint32_t kDebugVertices = 4 * kDebugSegments * 2;
 constexpr uint32_t kRing = 3;
 // The check logs at most this many mismatched frames in detail.
 constexpr uint32_t kCheckDetails = 8;
+// The draw check reads back the vertices of at most this many items of each kind.
+constexpr uint32_t kCheckItems = 128;
+// The draw check's tolerances, metres: a drawn height against the ground's, and the two sides of an
+// edge against each other.
+constexpr float kHeightTolerance = 0.005f;
+constexpr float kCrackTolerance = 0.01f;
 
 using gpu::GroundNode;
 using gpu::GroundView;
@@ -75,6 +106,35 @@ struct ViewState
     gfx::Buffer readback[kRing];
     uint64_t frame[kRing] = {};      // the frame each readback holds; 0 for none
     GroundView constants[kRing] = {}; // the view it was selected for, for the check
+    gfx::Buffer vertices[kRing];      // the draw check's vertices of that frame
+    GroundView current = {};          // this frame's view, for the draw
+    bool selected = false;            // the selection ran this frame
+};
+
+// The draw check's totals.
+struct DrawCheck
+{
+    uint64_t frames = 0;
+    uint64_t heights = 0;      // unmorphed vertices compared with the ground
+    uint64_t badHeights = 0;
+    float worstHeight = 0.0f;
+    uint64_t triangles = 0;    // triangles of unmorphed squares at their region's spacing
+    uint64_t badTriangles = 0;
+    float worstTriangle = 0.0f;
+    uint64_t edges = 0;        // edge vertices compared with the item across
+    uint64_t cracks = 0;
+    float worstEdge = 0.0f;
+    uint64_t regionEdges = 0;  // of them, where two regions meet
+    uint64_t snapped = 0;      // vertices the edge rule placed
+    uint64_t truncated = 0;    // frames with more items than the check reads back
+    uint32_t details = 0;
+};
+
+// A grid's index range: the full grid and the half grid, each in both splits, in kind order.
+struct GridRange
+{
+    uint32_t first = 0;
+    uint32_t count = 0;
 };
 
 struct Counts
@@ -94,6 +154,13 @@ struct State
     ViewState views[static_cast<uint32_t>(ViewSlot::count)];
     gfx::Pipeline selectPipeline;
     gfx::Pipeline debugPipeline;
+    gfx::Pipeline drawPipeline;
+    gfx::Pipeline checkPipeline;
+    gfx::Buffer grid;                    // the grids' 16-bit indices
+    GridRange ranges[gpu::kGroundKinds];
+    uint32_t normalSampler = 0;
+    std::vector<material::Instance> surfaces;  // per region
+    DrawCheck drawCheck;
     bool check = false;
     bool debug = false;
     uint64_t frame = 0;
@@ -115,7 +182,14 @@ State& state()
 
 uint32_t listBytes(uint32_t capacity)
 {
-    return gpu::kGroundListItems + 2 * capacity * gpu::kGroundItemBytes;
+    return gpu::kGroundListItems + gpu::kGroundKinds * capacity * gpu::kGroundItemBytes;
+}
+
+uint32_t kindCount(const uint8_t* list, uint32_t kind, uint32_t capacity)
+{
+    uint32_t n = 0;
+    std::memcpy(&n, list + gpu::kGroundListArgs + kind * gpu::kGroundArgsBytes + 4, 4);
+    return std::min(n, capacity);
 }
 
 // ---- The tree ----
@@ -215,6 +289,8 @@ uint32_t addNode(std::vector<GroundNode>& nodes, const std::vector<RegionRect>& 
     n.links.y = level;
     n.links.z = covering >= 0 ? static_cast<uint32_t>(covering) : gpu::kGroundNoRegion;
     n.links.w = (level + 1 < gpu::kGroundMaxLevels && spacing > finest * (1.0f + 1e-4f)) ? gpu::kGroundNodeSplits : 0u;
+    if (covering >= 0 && rects[covering].region->desc.split == heightfield::Split::mainDiagonal)
+        n.links.w |= gpu::kGroundNodeMainSplit;
     nodes.push_back(n);
     return static_cast<uint32_t>(nodes.size() - 1);
 }
@@ -229,6 +305,8 @@ void destroyTree(gfx::Device* device)
         {
             device->destroy(v.list);
             for (gfx::Buffer& b : v.readback)
+                device->destroy(b);
+            for (gfx::Buffer& b : v.vertices)
                 device->destroy(b);
         }
     }
@@ -311,6 +389,16 @@ void build(gfx::Device& device)
             logf("region %s: its edges are not on node boundaries (leaf %.4g m); the ground may crack there",
                  r.region->desc.name, leaf);
         }
+
+    // A region whose spacing is no level's cannot be found by the edge rule (Shaders/ground.slang,
+    // levelOfSpacing): its edges with finer regions are not joined. Logged.
+    for (const RegionRect& r : rects)
+    {
+        const float levels = std::log2(rootSize / float(kGridSquares) / r.spacing);
+        if (std::fabs(levels - std::round(levels)) > 1e-3f)
+            logf("region %s: its spacing %.4g m is no level's; its edges with finer regions are not joined",
+                 r.region->desc.name, r.spacing);
+    }
 
     for (uint32_t j = 0; j < rows; ++j)
         for (uint32_t i = 0; i < columns; ++i)
@@ -477,24 +565,22 @@ void checkList(const GroundView& g, const uint8_t* bytes, uint64_t frame)
 {
     State& s = state();
     const uint32_t capacity = static_cast<uint32_t>(s.nodes.size());
-    uint32_t full = 0, quarters = 0;
-    std::memcpy(&full, bytes + gpu::kGroundListFullArgs + 4, 4);
-    std::memcpy(&quarters, bytes + gpu::kGroundListQuarterArgs + 4, 4);
-    full = std::min(full, capacity);
-    quarters = std::min(quarters, capacity);
     std::vector<uint64_t> gpuItems;
-    gpuItems.reserve(full + quarters);
-    const uint8_t* items = bytes + gpu::kGroundListItems;
-    const auto take = [&](const uint8_t* at, uint32_t count) {
-        for (uint32_t i = 0; i < count; ++i)
+    uint32_t misfiled = 0;  // items in a list of the wrong kind
+    for (uint32_t kind = 0; kind < gpu::kGroundKinds; ++kind)
+    {
+        const uint8_t* at = bytes + gpu::kGroundListItems + kind * capacity * gpu::kGroundItemBytes;
+        for (uint32_t i = 0, n = kindCount(bytes, kind, capacity); i < n; ++i)
         {
             uint32_t word[2];
             std::memcpy(word, at + i * gpu::kGroundItemBytes, 8);
             gpuItems.push_back(uint64_t(word[0]) << 32 | word[1]);
+            const bool quarter = (word[1] & gpu::kGroundItemQuarter) != 0;
+            const bool mainSplit = word[0] < s.nodes.size() && (s.nodes[word[0]].links.w & gpu::kGroundNodeMainSplit);
+            if (kind != (quarter ? 2u : 0u) + (mainSplit ? 1u : 0u))
+                ++misfiled;
         }
-    };
-    take(items, full);
-    take(items + capacity * gpu::kGroundItemBytes, quarters);
+    }
     std::sort(gpuItems.begin(), gpuItems.end());
 
     std::vector<uint64_t> cpuItems;
@@ -503,7 +589,7 @@ void checkList(const GroundView& g, const uint8_t* bytes, uint64_t frame)
     std::vector<uint64_t> differ;
     std::set_symmetric_difference(gpuItems.begin(), gpuItems.end(), cpuItems.begin(), cpuItems.end(),
                                   std::back_inserter(differ));
-    uint32_t mismatched = 0, excused = 0;
+    uint32_t mismatched = misfiled, excused = 0;
     for (uint64_t item : differ)
     {
         const uint32_t node = static_cast<uint32_t>(item >> 32);
@@ -530,6 +616,241 @@ void checkList(const GroundView& g, const uint8_t* bytes, uint64_t frame)
              static_cast<unsigned long long>(s.excusedItems));
 }
 
+// ---- The draw check (Shaders/grounddraw.slang, csCheckDraw) ----
+
+// Heightfield.h's ground on the CPU, as Shaders/heightfield.slang evaluates it: the plane of the grid
+// triangle under the point, of the covering region of highest priority (the first on a tie).
+float regionHeightCpu(const heightfield::Region& r, float x, float z)
+{
+    const heightfield::RegionDesc& d = r.desc;
+    const float gx = (x - d.originX) * (1.0f / d.spacingX), gz = (z - d.originZ) * (1.0f / d.spacingZ);
+    const int sx = static_cast<int>(std::floor(gx)), sz = static_cast<int>(std::floor(gz));
+    const float fx = gx - float(sx), fz = gz - float(sz);
+    const auto h = [&](int c, int row) {
+        c = std::min(std::max(c, 0), int(d.columns) - 1);
+        row = std::min(std::max(row, 0), int(d.rows) - 1);
+        return r.samples[size_t(row) * d.columns + c] / 65535.0f * d.heightScale + d.heightOffset;
+    };
+    const float h00 = h(sx, sz), h10 = h(sx + 1, sz), h01 = h(sx, sz + 1), h11 = h(sx + 1, sz + 1);
+    if (d.split == heightfield::Split::mainDiagonal)
+        return fx >= fz ? h00 + (h10 - h00) * fx + (h11 - h10) * fz : h00 + (h11 - h01) * fx + (h01 - h00) * fz;
+    return fx + fz < 1.0f ? h00 + (h10 - h00) * fx + (h01 - h00) * fz
+                          : h11 + (h01 - h11) * (1.0f - fx) + (h10 - h11) * (1.0f - fz);
+}
+
+float groundHeightCpu(float x, float z, int32_t& region)
+{
+    region = -1;
+    float height = 0.0f;
+    for (uint32_t i = 0; i < heightfield::regionCount(); ++i)
+    {
+        const heightfield::Region& r = *heightfield::region(i);
+        const heightfield::RegionDesc& d = r.desc;
+        const float gx = (x - d.originX) * (1.0f / d.spacingX), gz = (z - d.originZ) * (1.0f / d.spacingZ);
+        const bool covers = gx >= 0.0f && gz >= 0.0f && gx <= float(d.columns - 1) && gz <= float(d.rows - 1);
+        if (covers && (region < 0 || d.priority > heightfield::region(uint32_t(region))->desc.priority))
+        {
+            region = static_cast<int32_t>(i);
+            height = regionHeightCpu(r, x, z);
+        }
+    }
+    return height;
+}
+
+// One item the check read back: its square, its grid and its vertices (x, y, z, w per vertex
+// column + row * kGridSide; w the morph, or -1 less it where the edge rule placed the vertex).
+struct CheckItem
+{
+    uint32_t node;
+    uint32_t region;
+    uint32_t kind;
+    float x0, z0, side, spacing;
+    uint32_t squares;
+    const float* v;
+    const float* at(uint32_t c, uint32_t r) const { return v + (size_t(r) * kGridSide + c) * 4; }
+};
+
+// The ground item `b` draws along its side facing direction (-dx, -dz) at along-coordinate `t`: the
+// line between its two edge vertices around `t`. False if that side is not on the line `line` (the
+// other coordinate of the edge looked across) or `t` is not on it: a point just across a corner can
+// lie on the boundary of an item whose facing side is elsewhere.
+bool sideHeight(const CheckItem& b, int dx, int dz, float line, float t, float& y)
+{
+    // b's side facing the item it was found from lies opposite the outward direction.
+    const bool alongZ = dx != 0;
+    const uint32_t fixed = (alongZ ? dx > 0 : dz > 0) ? 0u : b.squares;
+    const float sideLine = (alongZ ? b.x0 : b.z0) + (fixed ? b.side : 0.0f);
+    if (std::fabs(sideLine - line) > b.side * 1e-5f)
+        return false;
+    const float* prev = nullptr;
+    for (uint32_t i = 0; i <= b.squares; ++i)
+    {
+        const float* p = alongZ ? b.at(fixed, i) : b.at(i, fixed);
+        const float along = alongZ ? p[2] : p[0];
+        if (prev)
+        {
+            const float a = alongZ ? prev[2] : prev[0];
+            if (t >= a - 1e-4f && t <= along + 1e-4f)
+            {
+                const float f = along > a ? std::min(std::max((t - a) / (along - a), 0.0f), 1.0f) : 0.0f;
+                y = prev[1] + (p[1] - prev[1]) * f;
+                return true;
+            }
+        }
+        prev = p;
+    }
+    return false;
+}
+
+// Compares the drawn vertices of one frame with the ground (unmorphed vertices, and the triangles of
+// unmorphed squares at their region's spacing, which show the split) and each item's edges with the
+// items across them (cracks).
+void checkDraw(const GroundView& g, const uint8_t* list, const float* vertices, uint64_t frame)
+{
+    State& s = state();
+    DrawCheck& c = s.drawCheck;
+    const uint32_t capacity = static_cast<uint32_t>(s.nodes.size());
+    std::vector<CheckItem> items;
+    bool truncated = false;
+    for (uint32_t kind = 0; kind < gpu::kGroundKinds; ++kind)
+    {
+        const uint32_t n = kindCount(list, kind, capacity);
+        truncated |= n > kCheckItems;
+        for (uint32_t i = 0; i < std::min(n, kCheckItems); ++i)
+        {
+            uint32_t word[2];
+            std::memcpy(word, list + gpu::kGroundListItems + (kind * capacity + i) * gpu::kGroundItemBytes, 8);
+            if (word[0] >= s.nodes.size())
+                continue;
+            const GroundNode& node = s.nodes[word[0]];
+            CheckItem it;
+            it.node = word[0];
+            it.region = node.links.z;
+            it.kind = kind;
+            it.x0 = node.rect.x;
+            it.z0 = node.rect.y;
+            it.side = node.rect.z;
+            it.spacing = g.levels[word[1] & 0xFF].w;
+            it.squares = kind >= 2 ? kGridSquares / 2 : kGridSquares;
+            it.v = vertices + (size_t(kind) * kCheckItems + i) * kGridVertices * 4;
+            items.push_back(it);
+        }
+    }
+    c.truncated += truncated;
+    ++c.frames;
+
+
+    uint64_t badHeights = 0, badTriangles = 0, cracks = 0;
+    float worstHeight = 0.0f, worstTriangle = 0.0f, worstEdge = 0.0f;
+    for (const CheckItem& a : items)
+    {
+        // Heights and splits.
+        const heightfield::Region* region = heightfield::region(a.region);
+        const float regionSpacing = region ? std::max(region->desc.spacingX, region->desc.spacingZ) : 0.0f;
+        const bool atSpacing = std::fabs(a.spacing - regionSpacing) <= regionSpacing * 1e-3f;
+        const bool mainSplit = (a.kind & 1) != 0;
+        for (uint32_t r = 0; r <= a.squares; ++r)
+            for (uint32_t col = 0; col <= a.squares; ++col)
+            {
+                const float* p = a.at(col, r);
+                if (p[3] < 0.0f)
+                    ++c.snapped;
+                if (p[3] != 0.0f)
+                    continue;
+                int32_t at;
+                const float d = std::fabs(p[1] - groundHeightCpu(p[0], p[2], at));
+                ++c.heights;
+                worstHeight = std::max(worstHeight, d);
+                badHeights += d > kHeightTolerance;
+                if (!atSpacing || r == a.squares || col == a.squares)
+                    continue;
+                const float* q[4] = {p, a.at(col + 1, r), a.at(col, r + 1), a.at(col + 1, r + 1)};
+                if (q[1][3] != 0.0f || q[2][3] != 0.0f || q[3][3] != 0.0f)
+                    continue;
+                // The square's two triangles as the index buffer splits it (corners 0 to 3: (c, r),
+                // (c + 1, r), (c, r + 1), (c + 1, r + 1)).
+                static const int kAnti[2][3] = {{0, 1, 2}, {1, 3, 2}};
+                static const int kMain[2][3] = {{0, 1, 3}, {0, 3, 2}};
+                for (int t = 0; t < 2; ++t)
+                {
+                    const int* k = mainSplit ? kMain[t] : kAnti[t];
+                    const float cx = (q[k[0]][0] + q[k[1]][0] + q[k[2]][0]) / 3.0f;
+                    const float cz = (q[k[0]][2] + q[k[1]][2] + q[k[2]][2]) / 3.0f;
+                    const float cy = (q[k[0]][1] + q[k[1]][1] + q[k[2]][1]) / 3.0f;
+                    const float e = std::fabs(cy - groundHeightCpu(cx, cz, at));
+                    ++c.triangles;
+                    worstTriangle = std::max(worstTriangle, e);
+                    badTriangles += e > kHeightTolerance;
+                }
+            }
+
+        // Edges: each edge vertex against the item across, where one is drawn.
+        for (int sideIndex = 0; sideIndex < 4; ++sideIndex)
+        {
+            const int dx = sideIndex == 0 ? -1 : sideIndex == 1 ? 1 : 0;
+            const int dz = sideIndex == 2 ? -1 : sideIndex == 3 ? 1 : 0;
+            const bool alongZ = dx != 0;
+            const uint32_t fixed = (alongZ ? dx > 0 : dz > 0) ? a.squares : 0u;
+            for (uint32_t i = 0; i <= a.squares; ++i)
+            {
+                const float* p = alongZ ? a.at(fixed, i) : a.at(i, fixed);
+                const float qx = p[0] + float(dx) * a.spacing * 0.25f, qz = p[2] + float(dz) * a.spacing * 0.25f;
+                for (const CheckItem& b : items)
+                {
+                    if (&b == &a || qx < b.x0 || qx > b.x0 + b.side || qz < b.z0 || qz > b.z0 + b.side)
+                        continue;
+                    float y;
+                    if (!sideHeight(b, dx, dz, alongZ ? p[0] : p[2], alongZ ? p[2] : p[0], y))
+                        continue;
+                    const float d = std::fabs(p[1] - y);
+                    ++c.edges;
+                    c.regionEdges += a.region != b.region;
+                    worstEdge = std::max(worstEdge, d);
+                    if (d > kCrackTolerance)
+                    {
+                        ++cracks;
+                        if (c.details < kCheckDetails)
+                        {
+                            ++c.details;
+                            logf("check: frame %llu: crack of %.3f m at (%.1f, %.1f): node %u (region %u, %.4g m) "
+                                 "against node %u (region %u, %.4g m)",
+                                 static_cast<unsigned long long>(frame), d, p[0], p[2], a.node, a.region, a.spacing,
+                                 b.node, b.region, b.spacing);
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    c.badHeights += badHeights;
+    c.badTriangles += badTriangles;
+    c.cracks += cracks;
+    c.worstHeight = std::max(c.worstHeight, worstHeight);
+    c.worstTriangle = std::max(c.worstTriangle, worstTriangle);
+    c.worstEdge = std::max(c.worstEdge, worstEdge);
+    if ((badHeights || badTriangles) && c.details < kCheckDetails)
+    {
+        ++c.details;
+        logf("check: frame %llu: %llu heights off by up to %.4f m, %llu triangles by up to %.4f m",
+             static_cast<unsigned long long>(frame), static_cast<unsigned long long>(badHeights), worstHeight,
+             static_cast<unsigned long long>(badTriangles), worstTriangle);
+    }
+}
+
+void logDrawCheck()
+{
+    const DrawCheck& c = state().drawCheck;
+    logf("check: draw: %llu frames; %llu unmorphed vertices, %llu off the ground (worst %.4f m); %llu triangles at "
+         "their region's spacing, %llu off (worst %.4f m); %llu edge vertices against the item across (%llu where "
+         "regions meet), %llu cracks (worst %.4f m); %llu vertices placed by the edge rule; %llu frames truncated",
+         static_cast<unsigned long long>(c.frames), static_cast<unsigned long long>(c.heights),
+         static_cast<unsigned long long>(c.badHeights), c.worstHeight, static_cast<unsigned long long>(c.triangles),
+         static_cast<unsigned long long>(c.badTriangles), c.worstTriangle, static_cast<unsigned long long>(c.edges),
+         static_cast<unsigned long long>(c.regionEdges), static_cast<unsigned long long>(c.cracks), c.worstEdge,
+         static_cast<unsigned long long>(c.snapped), static_cast<unsigned long long>(c.truncated));
+}
+
 void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view, ViewSlot slot)
 {
     State& s = state();
@@ -545,19 +866,25 @@ void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view,
         {
             if (slot == ViewSlot::main)
             {
-                std::memcpy(&s.last.full, bytes + gpu::kGroundListFullArgs + 4, 4);
-                std::memcpy(&s.last.quarters, bytes + gpu::kGroundListQuarterArgs + 4, 4);
+                s.last.full = kindCount(bytes, 0, ~0u) + kindCount(bytes, 1, ~0u);
+                s.last.quarters = kindCount(bytes, 2, ~0u) + kindCount(bytes, 3, ~0u);
                 std::memcpy(&s.last.dropped, bytes + gpu::kGroundListDropped, 4);
                 std::memcpy(&s.last.visible, bytes + gpu::kGroundListVisible, 4);
                 if (!s.firstLogged)
                 {
                     s.firstLogged = true;
-                    logf("first selection: %u full nodes, %u quarters, %u nodes in view, %u dropped", s.last.full,
-                         s.last.quarters, s.last.visible, s.last.dropped);
+                    logf("first selection: %u full nodes, %u quarters, %u nodes in view, %u dropped; view zoom %.3g",
+                         s.last.full, s.last.quarters, s.last.visible, s.last.dropped, view.zoom);
                 }
             }
             if (s.check)
+            {
                 checkList(v.constants[ring], bytes, v.frame[ring]);
+                if (const float* drawn = v.vertices[ring] ? static_cast<const float*>(device.mapped(v.vertices[ring])) : nullptr)
+                    checkDraw(v.constants[ring], bytes, drawn, v.frame[ring]);
+                if (s.drawCheck.frames % 600 == 0)
+                    logDrawCheck();
+            }
         }
         v.frame[ring] = 0;
     }
@@ -578,6 +905,15 @@ void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view,
         bd.name = "ground node list readback";
         v.readback[ring] = device.createBuffer(bd);
     }
+    if (s.check && !v.vertices[ring] && s.checkPipeline)
+    {
+        gfx::BufferDesc bd;
+        bd.size = uint64_t(gpu::kGroundKinds) * kCheckItems * kGridVertices * 16;
+        bd.usage = gfx::BufferUsage::storage;
+        bd.memory = gfx::Memory::readback;
+        bd.name = "ground draw check vertices";
+        v.vertices[ring] = device.createBuffer(bd);
+    }
     const gfx::TransientAllocation constants = device.transient(sizeof(GroundView), 16);
     const gfx::TransientAllocation header = device.transient(gpu::kGroundListItems, 16);
     if (!v.list || !constants || !header)
@@ -593,15 +929,19 @@ void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view,
     g.counts = {capacity, capacity, s.levels, kGridSquares};
     std::memcpy(constants.data, &g, sizeof(g));
 
-    // The header: both draws with no instances yet, the full nodes' items first and the quarters'
-    // after `capacity` of them, each read by its instance index. The grids' index ranges are the
-    // terrain draw's (M4.5); until it sets them the draws have no indices.
+    // The header: each kind's draw with its grid's index range and no instances yet, its items
+    // from instance kind * capacity.
     uint8_t bytes[gpu::kGroundListItems] = {};
-    gfx::DrawIndexedArgs args{};
-    std::memcpy(bytes + gpu::kGroundListFullArgs, &args, sizeof(args));
-    std::memcpy(bytes + gpu::kGroundListQuarterArgs, &args, sizeof(args));
-    const uint32_t one = 1;
-    std::memcpy(bytes + gpu::kGroundListDrawCount, &one, 4);
+    for (uint32_t kind = 0; kind < gpu::kGroundKinds; ++kind)
+    {
+        gfx::DrawIndexedArgs args{};
+        args.indexCount = s.ranges[kind].count;
+        args.firstIndex = s.ranges[kind].first;
+        args.firstInstance = kind * capacity;
+        std::memcpy(bytes + gpu::kGroundListArgs + kind * gpu::kGroundArgsBytes, &args, sizeof(args));
+    }
+    const uint32_t draws = gpu::kGroundKinds;
+    std::memcpy(bytes + gpu::kGroundListDrawCount, &draws, 4);
     std::memcpy(header.data, bytes, sizeof(bytes));
 
     SelectPush push{};
@@ -611,6 +951,22 @@ void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view,
     push.list = device.descriptor(v.list);
     cmd.copy(header.buffer, header.offset, v.list, 0, gpu::kGroundListItems);
     cmd.dispatch(s.selectPipeline, &push, sizeof(push), (capacity + 63) / 64, 1, 1, "ground select");
+    v.current = g;
+    v.selected = true;
+    if (s.check && v.vertices[ring] && s.checkPipeline)
+    {
+        DrawPush dp{};
+        dp.viewBuffer = push.viewBuffer;
+        dp.viewOffset = push.viewOffset;
+        dp.nodes = push.nodes;
+        dp.list = push.list;
+        dp.table = heightfield::table();
+        dp.capacity = capacity;
+        dp.checkOut = device.descriptor(v.vertices[ring]);
+        dp.checkItems = kCheckItems;
+        cmd.dispatch(s.checkPipeline, &dp, sizeof(dp), (kCheckItems * kGridVertices + 63) / 64, gpu::kGroundKinds, 1,
+                     "ground draw check");
+    }
     if (v.readback[ring] && cmd.copy(v.list, 0, v.readback[ring], 0, readBytes))
     {
         v.frame[ring] = s.frame;
@@ -631,12 +987,71 @@ void prepare()
     select.module = "groundpasses";
     select.entry = "csSelect";
     s.selectPipeline = device->createComputePipeline(select);
+
+    // The grids: per kind, the squares of the full grid or of the half grid (its first kGridSquares
+    // / 2 columns and rows), each split into two counter-clockwise triangles (seen from above,
+    // x right and z up) along the kind's diagonal.
+    std::vector<uint16_t> indices;
+    for (uint32_t kind = 0; kind < gpu::kGroundKinds; ++kind)
+    {
+        const uint32_t squares = kind >= 2 ? kGridSquares / 2 : kGridSquares;
+        const bool mainSplit = (kind & 1) != 0;
+        s.ranges[kind].first = static_cast<uint32_t>(indices.size());
+        for (uint32_t r = 0; r < squares; ++r)
+            for (uint32_t c = 0; c < squares; ++c)
+            {
+                const uint16_t v00 = static_cast<uint16_t>(r * kGridSide + c), v10 = static_cast<uint16_t>(v00 + 1);
+                const uint16_t v01 = static_cast<uint16_t>(v00 + kGridSide), v11 = static_cast<uint16_t>(v01 + 1);
+                const uint16_t anti[6] = {v00, v10, v01, v10, v11, v01};
+                const uint16_t main[6] = {v00, v10, v11, v00, v11, v01};
+                indices.insert(indices.end(), mainSplit ? main : anti, (mainSplit ? main : anti) + 6);
+            }
+        s.ranges[kind].count = static_cast<uint32_t>(indices.size()) - s.ranges[kind].first;
+    }
+    gfx::BufferDesc gd;
+    gd.size = indices.size() * sizeof(uint16_t);
+    gd.usage = gfx::BufferUsage::index;
+    gd.name = "ground grids";
+    s.grid = device->createBuffer(gd);
+    if (s.grid && !device->upload(s.grid, 0, indices.data(), gd.size))
+    {
+        device->destroy(s.grid);
+        s.grid = gfx::Buffer();
+    }
+
+    gfx::PipelineDesc draw;
+    draw.name = "ground";
+    draw.module = "grounddraw";
+    draw.vertexEntry = "vsGround";
+    draw.fragmentEntry = "psGround";
+    draw.topology = gfx::Topology::triangleList;
+    draw.cull = gfx::CullMode::back;
+    draw.frontFace = gfx::FrontFace::counterClockwise;
+    draw.colourCount = 1;
+    draw.colourFormats[0] = scene::kColourFormat;
+    draw.depthFormat = scene::kDepthFormat;
+    draw.depthStencil.depthTest = true;
+    draw.depthStencil.depthWrite = true;
+    draw.depthStencil.depthCompare = scene::kDepthCompare;
+    s.drawPipeline = device->createPipeline(draw);
+    gfx::SamplerDesc normals;
+    normals.addressU = normals.addressV = normals.addressW = gfx::AddressMode::clamp;
+    s.normalSampler = device->sampler(normals);
     if (const char* check = std::getenv("BF2_REND_VK_GROUND_CHECK"))
         s.check = std::atoi(check) != 0;
     if (const char* debug = std::getenv("BF2_REND_VK_GROUND_DEBUG"))
         s.debug = std::atoi(debug) != 0;
     if (s.check)
-        logf("check on (BF2_REND_VK_GROUND_CHECK): every frame's node list against the CPU's selection");
+    {
+        gfx::ComputePipelineDesc check;
+        check.name = "ground draw check";
+        check.module = "grounddraw";
+        check.entry = "csCheckDraw";
+        s.checkPipeline = device->createComputePipeline(check);
+        logf("check on (BF2_REND_VK_GROUND_CHECK): every frame's node list against the CPU's selection, and the "
+             "vertices of up to %u items of each kind against the ground and across their edges",
+             kCheckItems);
+    }
     if (s.debug)
     {
         gfx::PipelineDesc pd;
@@ -667,6 +1082,8 @@ void update(gfx::CommandList& cmd, const scene::View& view)
         build(*device);
     }
     ++s.frame;
+    for (ViewState& v : s.views)
+        v.selected = false;
     if (s.nodes.empty())
         return;
     select(*device, cmd, view, ViewSlot::main);
@@ -702,6 +1119,78 @@ gfx::Buffer list(ViewSlot slot)
     return slot < ViewSlot::count ? state().views[static_cast<uint32_t>(slot)].list : gfx::Buffer();
 }
 
+void setSurface(uint32_t region, material::Instance surface)
+{
+    State& s = state();
+    if (region >= s.surfaces.size())
+        s.surfaces.resize(region + 1);
+    s.surfaces[region] = surface;
+}
+
+void draw(gfx::CommandList& cmd, const scene::FrameRef& frame, float zoom)
+{
+    State& s = state();
+    gfx::Device* const device = bridge::device();
+    const ViewState& v = s.views[static_cast<uint32_t>(ViewSlot::main)];
+    if (!device || !s.drawPipeline || !s.grid || !v.selected || !v.list || !heightfield::table())
+        return;
+    const uint32_t regions = heightfield::regionCount();
+
+    // The surfaces: the material buffer, then each region's instance. A region without one is drawn
+    // with the first region's that has one, and logged once.
+    std::vector<uint32_t> table(1 + regions, ~0u);
+    table[0] = material::buffer();
+    uint32_t fallback = ~0u;
+    for (uint32_t r = 0; r < regions; ++r)
+    {
+        table[1 + r] = r < s.surfaces.size() ? material::address(s.surfaces[r]) : ~0u;
+        if (fallback == ~0u)
+            fallback = table[1 + r];
+    }
+    if (fallback == ~0u)
+    {
+        static bool logged = false;
+        if (!logged)
+            logf("no region has a surface; the ground is not drawn (logged once)");
+        logged = true;
+        return;
+    }
+    for (uint32_t r = 0; r < regions; ++r)
+        if (table[1 + r] == ~0u)
+        {
+            static bool logged = false;
+            if (!logged)
+                logf("region %u has no surface; drawn with another region's (logged once)", r);
+            logged = true;
+            table[1 + r] = fallback;
+        }
+
+    const gfx::TransientAllocation surfaces = device->transient(table.size() * sizeof(uint32_t), 16);
+    const gfx::TransientAllocation constants = device->transient(sizeof(GroundView), 16);
+    if (!surfaces || !constants)
+        return;  // logged by the graphics layer
+    std::memcpy(surfaces.data, table.data(), table.size() * sizeof(uint32_t));
+    std::memcpy(constants.data, &v.current, sizeof(GroundView));
+
+    DrawPush push{};
+    push.frameBuffer = frame.buffer;
+    push.frameOffset = frame.offset;
+    push.viewBuffer = device->descriptor(constants.buffer);
+    push.viewOffset = static_cast<uint32_t>(constants.offset);
+    push.nodes = device->descriptor(s.table);
+    push.list = device->descriptor(v.list);
+    push.table = heightfield::table();
+    push.surfaces = device->descriptor(surfaces.buffer);
+    push.surfacesOffset = static_cast<uint32_t>(surfaces.offset);
+    push.normalSampler = s.normalSampler;
+    push.zoom = zoom > 0.0f ? zoom : 1.0f;
+    push.capacity = static_cast<uint32_t>(s.nodes.size());
+    cmd.setPipeline(s.drawPipeline);
+    cmd.setIndexBuffer(s.grid, 0, gfx::IndexType::uint16);
+    cmd.pushConstants(&push, sizeof(push));
+    cmd.drawIndexedIndirect(v.list, gpu::kGroundListArgs, v.list, gpu::kGroundListDrawCount, gpu::kGroundKinds);
+}
+
 void drawDebug(gfx::CommandList& cmd, const scene::FrameRef& frame)
 {
     State& s = state();
@@ -710,7 +1199,7 @@ void drawDebug(gfx::CommandList& cmd, const scene::FrameRef& frame)
     if (!s.debug || !s.debugPipeline || !device || !v.list || !heightfield::table())
         return;
     cmd.setPipeline(s.debugPipeline);
-    for (uint32_t quarter = 0; quarter < 2; ++quarter)
+    for (uint32_t kind = 0; kind < gpu::kGroundKinds; ++kind)
     {
         DebugPush push{};
         push.frameBuffer = frame.buffer;
@@ -719,7 +1208,7 @@ void drawDebug(gfx::CommandList& cmd, const scene::FrameRef& frame)
         push.nodes = device->descriptor(s.table);
         push.list = device->descriptor(v.list);
         push.capacity = static_cast<uint32_t>(s.nodes.size());
-        push.quarter = quarter;
+        push.kind = kind;
         push.lift = kDebugLift;
         cmd.pushConstants(&push, sizeof(push));
         cmd.draw(push.capacity * kDebugVertices);
@@ -735,9 +1224,17 @@ void release()
              static_cast<unsigned long long>(s.checkedFrames), static_cast<unsigned long long>(s.checkedItems),
              static_cast<unsigned long long>(s.mismatchedItems), static_cast<unsigned long long>(s.mismatchedFrames),
              static_cast<unsigned long long>(s.excusedItems));
+    if (s.check && s.drawCheck.frames)
+        logDrawCheck();
     destroyTree(device);
+    if (device)
+        device->destroy(s.grid);
+    s.grid = gfx::Buffer();
     s.selectPipeline = gfx::Pipeline();
     s.debugPipeline = gfx::Pipeline();
+    s.drawPipeline = gfx::Pipeline();
+    s.checkPipeline = gfx::Pipeline();
+    s.normalSampler = 0;
     s.generation = ~uint64_t(0);
 }
 

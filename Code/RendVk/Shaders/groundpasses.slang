@@ -27,7 +27,7 @@ struct DebugPush
     uint nodes;
     uint list;
     uint capacity;     // items of each kind the list holds
-    uint quarter;      // 1: draw the quarters; 0: the full nodes
+    uint kind;         // the kind of item to draw (Ground/Blocks.h)
     float lift;        // metres the outlines are drawn above the ground
 };
 
@@ -65,19 +65,18 @@ bool splits(GroundView v, GroundNode n)
            (n.links.z == kGroundNoRegion || nearer(v, n, v.levels[n.links.y + 1].x));
 }
 
-void emit(uint list, uint capacity, uint node, uint word)
+void emit(uint list, uint capacity, GroundNode n, uint node, uint word)
 {
-    const bool quarter = (word & kGroundItemQuarter) != 0;
+    const uint kind = groundKind((word & kGroundItemQuarter) != 0, (n.links.w & kGroundNodeMainSplit) != 0);
     uint slot;
-    g_rw[list].InterlockedAdd((quarter ? kGroundListQuarterArgs : kGroundListFullArgs) + 4, 1, slot);
+    g_rw[list].InterlockedAdd(kGroundListArgs + kind * kGroundArgsBytes + 4, 1, slot);
     if (slot >= capacity)
     {
         uint ignored;
         g_rw[list].InterlockedAdd(kGroundListDropped, 1, ignored);
         return;
     }
-    const uint first = kGroundListItems + (quarter ? capacity * kGroundItemBytes : 0);
-    g_rw[list].Store2(first + slot * kGroundItemBytes, uint2(node, word));
+    g_rw[list].Store2(kGroundListItems + (kind * capacity + slot) * kGroundItemBytes, uint2(node, word));
 }
 
 // One thread per node. A node is drawn when it is inside the view, every ancestor splits and it does
@@ -109,9 +108,9 @@ void csSelect(uint3 id : SV_DispatchThreadID)
         return;
     const uint level = n.links.y;
     if (n.links.x != kGroundNoNode && !nearer(v, n, v.levels[level].x))
-        emit(p.list, v.counts.y, id.x, (level - 1) | kGroundItemQuarter);
+        emit(p.list, v.counts.y, n, id.x, (level - 1) | kGroundItemQuarter);
     else if (!splits(v, n))
-        emit(p.list, v.counts.y, id.x, level);
+        emit(p.list, v.counts.y, n, id.x, level);
 }
 
 struct DebugOut
@@ -137,17 +136,17 @@ static const uint kSegments = 8;
 DebugOut debugVs(uint id : SV_VertexID)
 {
     const DebugPush p = debugPush;
-    const bool quarter = p.quarter != 0;
+    const bool quarter = p.kind >= 2;
     const uint perItem = 4 * kSegments * 2;
     const uint item = id / perItem;
     DebugOut o;
     o.colour = float3(0.0);
-    if (item >= groundListCount(p.list, quarter, p.capacity))
+    if (item >= groundListCount(p.list, p.kind, p.capacity))
     {
         o.position = float4(0.0, 0.0, -1.0, 1.0);
         return o;
     }
-    const uint2 entry = loadGroundItem(p.list, quarter, p.capacity, item);
+    const uint2 entry = loadGroundItem(p.list, p.kind * p.capacity + item);
     const GroundNode n = loadGroundNode(p.nodes, entry.x);
     const uint corner = id % perItem;
     const uint side = corner / (kSegments * 2);

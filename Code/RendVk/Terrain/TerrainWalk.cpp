@@ -9,10 +9,13 @@
 #include "../../BF2/Geom/Terrain.h"
 #include "../../BF2/Geom/QuadPatch.h"
 
+#include "../Ground/Ground.h"
 #include "../Import/Terrain.h"
 #include "../Scene/Scene.h"
 #include "Terrain.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -131,6 +134,33 @@ void addRange(vkt::Frame& f, uint32_t patch, int lod, unsigned int start, unsign
 void terrainSkip(const char* path, const char* task)
 {
     ::rendvk::scene::skip(path, task);
+}
+
+bool terrainRetailDraw()
+{
+    static int retail = -1;
+    if (retail < 0)
+    {
+        const char* env = std::getenv("BF2_REND_VK_RETAIL_TERRAIN");
+        retail = env && std::atoi(env) != 0 ? 1 : 0;
+        if (retail)
+        {
+            std::fprintf(stderr, "[rend-vk] terrain: the retail patches and ring draw in place of the ground "
+                                 "(BF2_REND_VK_RETAIL_TERRAIN)\n");
+            std::fflush(stderr);
+        }
+    }
+    return retail != 0;
+}
+
+void terrainDrawGround(Terrain* t)
+{
+    const ::rendvk::scene::CpuTimer timer("ground draw");
+    ::rendvk::gfx::CommandList* const cmd = ::rendvk::scene::commands();
+    if (!cmd)
+        return;
+    ::rendvk::retail::terrainGroundSurfaces(*t);
+    ::rendvk::ground::draw(*cmd, ::rendvk::scene::frame(), ::rendvk::scene::view().zoom);
 }
 
 void terrainDrawPatches(Terrain* t)

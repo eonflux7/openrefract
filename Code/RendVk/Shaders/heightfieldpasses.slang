@@ -23,6 +23,15 @@ struct NormalsPush
     int2 last;
 };
 
+// Heightfield.cpp, MipPush.
+struct MipPush
+{
+    uint source;   // the normal texture's mip `level - 1` (storage)
+    uint target;   // its mip `level` (storage)
+    uint2 sourceSize;
+    uint2 targetSize;
+};
+
 // Heightfield.cpp, DebugPush.
 struct DebugPush
 {
@@ -47,6 +56,11 @@ struct QueryPush
 [[vk::push_constant]] ConstantBuffer<NormalsPush> normalsPush;
 [[vk::push_constant]] ConstantBuffer<DebugPush> debugPush;
 [[vk::push_constant]] ConstantBuffer<QueryPush> queryPush;
+[[vk::push_constant]] ConstantBuffer<MipPush> mipPush;
+
+// The storage binding declared with the normals' format, so the mip above can be read (a typed
+// read needs no device feature); only the normal textures' mips are read through it.
+[[vk::binding(6, 0)]] [format("rg16f")] RWTexture2D<float2> g_storageNormals[];
 
 float sampleHeight(int2 s)
 {
@@ -105,6 +119,41 @@ void csNormals(uint3 id : SV_DispatchThreadID)
         }
     const float3 n = sum.y > 0.0 ? normalize(sum) : float3(0.0, 1.0, 0.0);
     g_storage[p.normals].Store(v, float4(n.x, n.z, 0.0, 0.0));
+}
+
+// One mip of the normals from the one above: the average of the unit normals over the texel's
+// footprint (a 2x2 tent of bilinear reads, as the texels' centres map from one level onto the other,
+// so odd sizes stay aligned), renormalised. Written as x and z; y is positive.
+float3 mipNormal(int2 t)
+{
+    const int2 c = clamp(t, int2(0), int2(mipPush.sourceSize) - 1);
+    const float2 n = g_storageNormals[mipPush.source][c];
+    return float3(n.x, sqrt(saturate(1.0 - dot(n, n))), n.y);
+}
+
+float3 mipBilinear(float2 p)
+{
+    const float2 f = p - floor(p);
+    const int2 i = int2(floor(p));
+    return lerp(lerp(mipNormal(i), mipNormal(i + int2(1, 0)), f.x),
+                lerp(mipNormal(i + int2(0, 1)), mipNormal(i + int2(1, 1)), f.x), f.y);
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void csNormalsMip(uint3 id : SV_DispatchThreadID)
+{
+    const MipPush p = mipPush;
+    if (any(id.xy >= p.targetSize))
+        return;
+    // The texel's centre in the source's texels, and a quarter of a target texel either way.
+    const float2 ratio = float2(p.sourceSize) / float2(p.targetSize);
+    const float2 centre = (float2(id.xy) + 0.5) * ratio - 0.5;
+    const float2 reach = ratio * 0.25;
+    float3 sum = mipBilinear(centre + float2(-reach.x, -reach.y)) + mipBilinear(centre + float2(reach.x, -reach.y)) +
+                 mipBilinear(centre + float2(-reach.x, reach.y)) + mipBilinear(centre + float2(reach.x, reach.y));
+    const float3 n = sum.y > 0.0 ? normalize(sum) : float3(0.0, 1.0, 0.0);
+    g_storage[p.target].Store(id.xy, float4(n.x, n.z, 0.0, 0.0));
 }
 
 // The ground at each point: the height of the covering region of highest priority (the first of

@@ -27,6 +27,11 @@
 namespace rendvk {
 namespace retail {
 
+// The regions' indices in the heightfield: the primary first, then the ring (absent when the ring
+// is left out).
+constexpr unsigned kPrimaryRegion = 0;
+constexpr unsigned kRingRegion = 1;
+
 // Copies the cluster's heights into the heightfield. Called when the terrain has loaded.
 void terrainHeightsLoaded();
 

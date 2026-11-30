@@ -82,3 +82,16 @@ public float3 regionNormal(HeightRegion r, float2 xz, uint sampler)
                          .SampleLevel(g_samplers[NonUniformResourceIndex(sampler)], uv, 0.0).xy;
     return normalize(float3(n.x, sqrt(saturate(1.0 - dot(n, n))), n.y));
 }
+
+// The shading normal at world point `xz` with the mip its screen gradients `dx` and `dy` (in world
+// x and z) choose: the normals filtered trilinearly with `sampler` (a linear, clamped sampler with
+// mips), renormalised. Since M4.5 the normal texture has its mips, the unit normals averaged over
+// each texel's footprint.
+public float3 regionNormalGrad(HeightRegion r, float2 xz, float2 dx, float2 dy, uint sampler)
+{
+    const float2 scale = r.placement.zw / float2(r.textures.zw);
+    const float2 uv = (regionSamplePosition(r, xz) + 0.5) / float2(r.textures.zw);
+    const float2 n = g_textures2D[NonUniformResourceIndex(r.textures.y)]
+                         .SampleGrad(g_samplers[NonUniformResourceIndex(sampler)], uv, dx * scale, dy * scale).xy;
+    return normalize(float3(n.x, sqrt(saturate(1.0 - dot(n, n))), n.y));
+}

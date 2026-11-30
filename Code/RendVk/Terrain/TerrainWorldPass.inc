@@ -23,6 +23,11 @@
 void terrainDrawPatches(Terrain* terrain);
 // Draws the visible surrounding patches of `terrain` (SurroundingPatch::isVisible) into the scene.
 void terrainDrawRing(Terrain* terrain);
+// Draws the native ground (Ground/Ground.h, M4.5) into the open scene, with the terrain's surfaces.
+void terrainDrawGround(Terrain* terrain);
+// Whether BF2_REND_VK_RETAIL_TERRAIN=1 draws the retail patches and ring in place of the ground,
+// for comparison until they leave the build (M4.6).
+bool terrainRetailDraw();
 // Logs once that a terrain path is not drawn yet and which task ports it (scene::skip).
 void terrainSkip(const char* path, const char* task);
 
@@ -102,20 +107,27 @@ void Terrain::update()
     terrainSkip("Terrain::updateWaterConstants", "M3");
 }
 
-// the first arm: update, the frame values, the terrain in one pass, the water (skipped).
+// the first arm: update, the frame values, the terrain in one pass (since M4.5 the native ground,
+// ring included), the water (skipped).
 void Terrain::renderWorldPassBegin()
 {
     update();                                                             // vslot +0x28
     terrainFrameValues(*this);
     if (m_drawMain)
-        terrainDrawPatches(this);
+    {
+        if (terrainRetailDraw())
+            terrainDrawPatches(this);
+        else
+            terrainDrawGround(this);
+    }
     if (m_flag35A)
         terrainSkip("Terrain::drawWater", "M3");
 }
 
-// the closing arm: the colour passes are in the first arm's pass; the ring.
+// the closing arm: the colour passes are in the first arm's pass; the ring, which the ground draws
+// with the rest since M4.5, only for the retail comparison.
 void Terrain::renderWorldPassEnd()
 {
-    if (m_flag359 && m_surroundingBuilt)
+    if (m_flag359 && m_surroundingBuilt && terrainRetailDraw())
         terrainDrawRing(this);
 }

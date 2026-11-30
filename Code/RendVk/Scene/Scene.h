@@ -38,6 +38,10 @@ struct View
     float position[3];         // the camera in world space
     float nearPlane = 0.0f;
     float farPlane = 0.0f;     // the distance of the far plane, not near plus it
+    // The view's magnification against its unmagnified field of view (1 unmagnified; above 1
+    // zoomed in), for what scales with what the viewer looks at rather than with pixels (M4.5: the
+    // terrain layers' fade). makeView leaves it 1; the caller sets it.
+    float zoom = 1.0f;
 };
 
 // Builds the frame's view from the render view's world-to-view matrix (IRenderView's inverse view

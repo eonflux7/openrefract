@@ -44,6 +44,15 @@ struct NormalsPush
     int32_t last[2];
 };
 
+// Shaders/heightfieldpasses.slang, MipPush.
+struct MipPush
+{
+    uint32_t source;
+    uint32_t target;
+    uint32_t sourceSize[2];
+    uint32_t targetSize[2];
+};
+
 // Shaders/heightfieldpasses.slang, DebugPush.
 struct DebugPush
 {
@@ -91,6 +100,7 @@ struct State
     std::vector<NormalsWork> normals;
     std::vector<QueryWork> queries;
     gfx::Pipeline normalsPipeline;
+    gfx::Pipeline mipPipeline;
     gfx::Pipeline queryPipeline;
     gfx::Pipeline debugPipeline;
     bool debug = false;
@@ -164,6 +174,39 @@ void runNormals(gfx::Device& device, gfx::CommandList& cmd, const NormalsWork& w
                  "heightfield normals");
 }
 
+uint32_t mipCount(uint32_t columns, uint32_t rows)
+{
+    uint32_t levels = 1;
+    for (uint32_t size = std::max(columns, rows); size > 1; size >>= 1)
+        ++levels;
+    return levels;
+}
+
+// The normals' mips of region `index`, each from the one above (csNormalsMip), all of them: a
+// changed rectangle reaches every level.
+void runMips(gfx::Device& device, gfx::CommandList& cmd, uint32_t index)
+{
+    State& s = state();
+    if (index >= s.regions.size() || !s.mipPipeline)
+        return;
+    const Region& r = s.regions[index];
+    const uint32_t levels = mipCount(r.desc.columns, r.desc.rows);
+    uint32_t w = r.desc.columns, h = r.desc.rows;
+    for (uint32_t level = 1; level < levels; ++level)
+    {
+        MipPush push{};
+        push.source = device.storageDescriptor(r.normals, level - 1);
+        push.target = device.storageDescriptor(r.normals, level);
+        push.sourceSize[0] = w;
+        push.sourceSize[1] = h;
+        w = std::max(1u, w / 2);
+        h = std::max(1u, h / 2);
+        push.targetSize[0] = w;
+        push.targetSize[1] = h;
+        cmd.dispatch(s.mipPipeline, &push, sizeof(push), (w + 7) / 8, (h + 7) / 8, 1, "heightfield normal mips");
+    }
+}
+
 void runQuery(gfx::Device& device, gfx::CommandList& cmd, QueryWork& q)
 {
     State& s = state();
@@ -224,6 +267,11 @@ void prepare()
     normals.module = "heightfieldpasses";
     normals.entry = "csNormals";
     s.normalsPipeline = device->createComputePipeline(normals);
+    gfx::ComputePipelineDesc mips;
+    mips.name = "heightfield normal mips";
+    mips.module = "heightfieldpasses";
+    mips.entry = "csNormalsMip";
+    s.mipPipeline = device->createComputePipeline(mips);
     gfx::ComputePipelineDesc query;
     query.name = "heightfield query";
     query.module = "heightfieldpasses";
@@ -294,6 +342,7 @@ bool load(const RegionDesc* regions, uint32_t count)
         td.name = heightsName.c_str();
         r.heights = device->createTexture(td);
         td.format = gfx::Format::rg16Float;
+        td.mipLevels = mipCount(d.columns, d.rows);
         td.usage = gfx::TextureUsage::sampled | gfx::TextureUsage::storage;
         const std::string normalsName = "heightfield normals: " + s.names[i];
         td.name = normalsName.c_str();
@@ -304,7 +353,7 @@ bool load(const RegionDesc* regions, uint32_t count)
             destroyRegions(device);
             return false;
         }
-        bytes += uint64_t(d.columns) * d.rows * 6;
+        bytes += uint64_t(d.columns) * d.rows * 2 + uint64_t(d.columns) * d.rows * 4 * 4 / 3;
 
         gpu::HeightRegion g{};
         g.placement = {d.originX, d.originZ, 1.0f / d.spacingX, 1.0f / d.spacingZ};
@@ -390,8 +439,15 @@ void update(gfx::CommandList& cmd)
     gfx::Device* const device = bridge::device();
     if (!device || (s.normals.empty() && s.queries.empty()))
         return;
+    std::vector<uint32_t> changed;
     for (const NormalsWork& w : s.normals)
+    {
         runNormals(*device, cmd, w);
+        if (std::find(changed.begin(), changed.end(), w.region) == changed.end())
+            changed.push_back(w.region);
+    }
+    for (uint32_t region : changed)
+        runMips(*device, cmd, region);
     s.normals.clear();
     std::vector<QueryWork> queries;
     queries.swap(s.queries);
