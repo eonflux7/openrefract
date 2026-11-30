@@ -1753,3 +1753,6 @@ Newest last. A decision that replaces an earlier one says so.
   thins out at its own hashed distance through the scene's dithered cull; generation covers the
   range in every direction and, in the frustum, the range times the square root of the zoom; the
   retail meshes get up normals as volume normals, and `Skew` is baked (owner decision, before M5.6).
+- 2026-11-30: The ground overlay (progress/m5-world.md, decision 15) is one clipmap of uniform
+  1024² levels from 2 cm a texel out past the view's range, 8 levels and 64 MB for retail's ranges,
+  with no separate whole-terrain level (owner decision, before M5.7).

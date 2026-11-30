@@ -30,7 +30,7 @@ task can move as long as those come first.
 
 Owner decisions of 2026-11-30 (decision 10 and the changes to 2, 4 and 7 from the plan's review the
 same day; decision 11 and the changes to 6, 7, 8 and 10 from the review of M5.1's census; decision 12 the
-same day; decision 13 before M5.4; decision 14 before M5.6). The full entries, dated, are in the
+same day; decision 13 before M5.4; decision 14 before M5.6; decision 15 before M5.7). The full entries, dated, are in the
 [README's decisions](../README.md#decisions); tasks cite them by number.
 
 1. **Trees are placed, not generated.** Every vanilla tree is a placed object (`Object.isOvergrowth
@@ -139,6 +139,12 @@ same day; decision 13 before M5.4; decision 14 before M5.6). The full entries, d
     out to the range times the square root of the zoom, which costs about what an unzoomed view
     does. The import gives the retail meshes up normals (turned onto the ground by the instance)
     with the foliage surface's volume normals, and bakes `Skew` into the mesh.
+15. **The overlay is one clipmap of uniform levels.** 1024² levels from 2 cm a texel, each twice
+    the previous one's texel, as many as reach past the view's range (8 for retail's ranges, out to
+    about 1.3 km, 64 MB); no separate whole-terrain level. A 0.5 m coarse level would cost 128 MB on
+    a 2048 m map and is finer than distant pixels need, and the outer levels of a clipmap scroll
+    rarely, so they serve as the coarse level would. M6 adds levels if its draw distance needs them.
+    Replaces M5.1's 4 cm, 5 levels and the coarse level (the overlay's target becomes 64 MB).
 
 ## Summary
 
