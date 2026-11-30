@@ -480,6 +480,10 @@ and the culling pass only removed those outside the view. Occlusion culling is M
   lists puts the most parts in each bin). The scatter (M5.6, Scatter below) is the first producer;
   M5.2's test producer (`BF2_REND_VK_TEST_STREAM`) went with it. `BF2_REND_VK_CULL_IGNORE_ZOOM=1` culls as if
   unmagnified, for checking that a zoomed view draws further (until M5.14).
+- *Visibility bits and world decals (M5.8)*: the culling pass sets a bit per row it draws, after
+  its statistics in the count buffer, read back with them (`gpuscene::wasVisible`, up to three frames
+  old); an instance added with `worldDecals` takes world decals (Decals below), and `tables()` hands a
+  GPU pass the instance and data tables.
 The timing file's counts add `gpuscene prepass bins`, `gpuscene stream rows`, the blended draws and
 the dropped blended draws (past the list's capacity), and the walk's `scene walk roots` (synced
 this frame), `objects`, `geometries`, `shown`, `pushes` and `records` (roots known), with the check
@@ -1154,6 +1158,70 @@ which only its walk reaches, stops.
 `tools/rendvk/roads.txt` views Dalian Plant's reactor roads standing, from above at three heights,
 after a 700 m jump, zoomed, and with `renderer.drawRoads` off and on.
 
+### Froxel grid
+
+Since M5.8 a view can be cut into cells for lists of bounded items (`Froxel/Froxel.h`,
+`Shaders/froxel.slang`, `froxelbin.slang`; M5 decisions 6 and 16): 32 × 18 screen tiles by 48 depth
+slices, spaced evenly in the logarithm of the view depth from the near plane to the view's range.
+A list keeps, for each tile and each slice, a bit per item (its capacity / 32 words each). Each
+frame its producer writes its items' bounds (oriented boxes) and their count on the GPU, in the
+order it wants them walked; the binning pass projects each box's corners with the frame's camera
+and sets the item's bit in the tiles its screen rectangle covers (all of them when a corner lies
+before the near plane) and the slices its depths cover. A pixel finds its tile and slice and ANDs
+their words: for one item that is exactly the cells its screen box covers, as a list per cell
+binned by bounds would hold, without overflow and in the producer's order. The frame constants
+carry the camera's grid (`FroxelGrid`); the overlay's frame has none. The decals are its first list
+(4 KB of words per tile set at their 2,048, 160 KB with the slices); M6's clustered lights join it.
+
+### Decals
+
+Since M5.8 decals are boxes projected onto the surfaces inside them (`Decal/Decal.h`,
+`Shaders/decal.slang`, `decalcull.slang`; M5 decisions 6 and 16). A decal has a box in its owner's
+space (an instance's, one of its joints', or the world's), its y axis the one it projects along; a
+colour texture with coverage in alpha and an optional normal map, read across the box's x and z; a
+tint, an opacity, a roughness and metalness taken where it covers; angle and distance fades; and a
+lifetime on the decals' clock. Up to 2,048 live; adding one more removes the oldest.
+
+- **Changes only.** The CPU uploads a decal's record when it is added and the list of live decals,
+  oldest first, when it changes. Each frame `decalcull.slang` (one workgroup of 1,024 threads)
+  places every live decal with the GPU scene's transforms (its owner instance's, or the joint's),
+  fades it by age and distance, tests its box against the view's planes and writes the kept ones,
+  in the list's order (a prefix sum per chunk), as items with their bounds; the froxel grid bins them.
+  A moving owner costs the CPU nothing. The CPU removes decals at the end of their lifetime and those
+  whose owner instance is gone.
+- **The surfaces.** A material takes decals unless it is blended (`material::State::decals`, the
+  part flag `kPartDecals`); `meshShade` calls `applyDecals` on the surface's inputs after the
+  instance's tint and before lighting, and so does `psGround` after the overlay. A pixel walks its
+  cell's items oldest first, so newer decals lie over older ones: an attached decal applies only to
+  its owner's pixels, a world decal to the ground and to instances flagged `worldDecals` (the static
+  meshes); inside the box it fades with the angle between the surface's normal and the box's axis
+  and towards the box's ends along it, replaces the base colour (texture times tint) by its
+  coverage, takes roughness and metalness where it has them, and bends the normal by its map.
+  No geometry is clipped.
+- **The adapter** (`Adapter/Decals.{h,cpp}`). Retail's `DecalManager` and `DecalObject` keep their
+  bookkeeping: the 2,048-record pool, each object's ring of 32 (64 for the ground's) and its static
+  list, ids, ages and the time to live. `DecalObject::add`'s `BF2_REND_VK` arm keeps the quad's setup
+  (its random rotation, size and atlas frame, drawn from the renderer's stream as before) and makes a
+  native decal in place of the clipped geometry: a box around the quad, half as deep as it is wide
+  for small decals and less for large ones (`min(size, 1 + 0.35 size)`), attached to the GPU scene
+  instance of the first geometry up the owner's parent chain, and to its part's joint when the owner
+  is a part of that geometry (a vehicle's turret); the ground's decal object makes world decals.
+  The pool's `freeRecord` removes the record's decal and `resetPool` all of them, so retail's ring
+  eviction, removal by id, `clear` and retirement by age drive the native decals. The template's
+  colour is converted to linear; retail's fade distance and its start, the time to live and its
+  fade-out share become the decal's fades; the angle fade ends at retail's 60° projection angle; the
+  surface where a decal covers is rough (0.85) and not metallic. Add's drawn-last-frame test, and the
+  visible flag retail's renderer cleared after its draw (which ages an unseen object's ring twice as
+  fast), come from the GPU scene's visibility bits (`gpuscene::wasVisible`, the 2026-11-28 decision,
+  first built here): the culling pass sets a bit per drawn row after its statistics, read back with
+  them, so the answer is up to three frames old. The world half's frame call sits where retail drew
+  its decals and switches them with the pass's switch (`sw(1696)`). `DecalRenderer.cpp` stays built
+  and is not called (M5.13 takes it out).
+
+The timing file's counts add `decals live`, its `cpu:decals` item times the CPU side, and the passes
+are timed as `decal cull` and `froxel bin`. `tools/rendvk/decals.txt` fires bursts into the ground and
+around the spawn on Dalian Plant and then waits through three minutes of the bots' fight.
+
 ### Sky
 
 Since M2.10 the sky dome draws into the scene where retail draws it, after the world queues and the
@@ -1451,6 +1519,13 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   writers and the view's block (`Overlay.{h,cpp}`, `Blocks.h`); its shaders are
   `Shaders/overlay.slang` (the ground's sampling) and `overlaywrite.slang` (the writers). The roads'
   adapter is `Adapter/Roads.{h,cpp}`.
+- `Code/RendVk/Froxel/` is the froxel grid (M5.8, Froxel grid above): the grid, lists and their
+  binning (`Froxel.{h,cpp}`) and the blocks shared with Slang (`Blocks.h`); its shaders are
+  `Shaders/froxel.slang` (the lookup) and `froxelbin.slang` (the binning).
+- `Code/RendVk/Decal/` is the decals (M5.8, Decals above): `Decal.{h,cpp}` and `Blocks.h`; its
+  shaders are `Shaders/decal.slang` (applied by the surfaces) and `decalcull.slang` (the frame's
+  pass). The adapter is `Adapter/Decals.{h,cpp}`, with its hooks in `Geom/DecalSystem/DecalObject.cpp`
+  (add) and `DecalManager.{h,cpp}` (freeRecord, resetPool).
 - `Code/RendVk/Scatter/` is the scatter (M5.6, Scatter above): layers, types, the ground's inputs,
   the stream and its writer (`Scatter.{h,cpp}`); its shader is `Shaders/scatter.slang`.
 - `Code/RendVk/Wind/` is the wind (M5.4, Lighting's Wind above): the settings and the frame's state
@@ -1828,3 +1903,11 @@ Newest last. A decision that replaces an earlier one says so.
 - 2026-11-30: The ground overlay (progress/m5-world.md, decision 15) is one clipmap of uniform
   1024² levels from 2 cm a texel out past the view's range, 8 levels and 64 MB for retail's ranges,
   with no separate whole-terrain level (owner decision, before M5.7).
+- 2026-11-30: The froxel grid and the decals (progress/m5-world.md, decision 16): tile and slice
+  bitmasks over a compacted list of the live items in age order, instead of a fixed list per cell;
+  attached decals are placed on the GPU from their instance's transforms; world decals apply only
+  to instances that take them (owner decision, before M5.8).
+- 2026-11-30: The particles' shape (progress/m5-world.md, decision 17): a ring of the pool per
+  emitter instance, spawns counted on the CPU and filled on the GPU; lighting per corner in the
+  vertex stage with bent normals; a sort key per particle, neighbouring particle records drawn as one
+  draw (owner decision, before M5.8).

@@ -138,8 +138,12 @@
             }
 
             ::rendvk::scene::skip("queue RSMTFogPass", "M3");
-            if (sw(1696) && geom::g_DecalManager)
-                ::rendvk::scene::skip("DecalManager (render path)", "M3");
+            // The decals (M5.8) were applied by the surfaces they lie on, from the frame's list: here,
+            // in retail's place, the decal objects take whether their owner was drawn (retail's
+            // renderer cleared the flag after its draw) and the decals' clock advances; the pass's
+            // switch decides whether the next frame draws them (Adapter/Decals.h).
+            if (geom::g_DecalManager)
+                geom::decalAdapterFrame(static_cast<float>(m_frameTime), sw(1696));
             if (sw(1695) && geom::g_ParticleSystemManager)
                 ::rendvk::scene::skip("ParticleSystemManager::onPathDraw", "M3");
             ::rendvk::scene::skip("queue RSMTWater", "M3");

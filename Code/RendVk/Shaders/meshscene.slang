@@ -18,6 +18,7 @@ import frame;
 import material;
 import lighting;
 import wind;
+import decal;
 
 // Each entry declares `[[vk::push_constant]] ConstantBuffer<MeshPush> push;`.
 public struct MeshPush
@@ -98,6 +99,7 @@ public struct MeshDraw
     public int vertexOffset;
     public uint blendedModel;  // the model's blended function (blendedmodels.slang)
     public uint partFlags;     // kPart*
+    public uint instanceFlags; // the instance's kInstance* flags
 };
 
 struct PartRecord
@@ -115,6 +117,9 @@ struct PartRecord
 // PartRecord::flags (GpuScene.cpp).
 public static const uint kPartBlended = 1;
 public static const uint kPartTwoSided = 2;
+public static const uint kPartDecals = 4;  // the material takes decals (M5.8)
+// The instance's flags (GpuScene.cpp, InstanceRecord::flags) that surfaces read.
+public static const uint kInstanceWorldDecals = 16;  // it takes world decals (M5.8)
 
 // The texture coordinates a model's blended function hands from the vertex stage to the fragment
 // stage (blended.slang): up to four sets, two to a row.
@@ -146,6 +151,7 @@ struct InstanceTail
 };
 
 static const uint kInstanceBytes = 240;
+static const uint kInstanceFlagsOffset = 224;
 static const uint kInstanceTintOffset = 228;
 static const uint kDrawRecordBytes = 16;
 // Rows of the data buffer: a joint's transform and previous transform (columns), a texture
@@ -181,6 +187,7 @@ public MeshDraw loadMeshDraw(MeshPush p, uint draw)
     d.vertexOffset = part.vertexOffset;
     d.blendedModel = part.blendedModel;
     d.partFlags = part.flags;
+    d.instanceFlags = g_buffers[p.instanceBuffer].Load(record.x * kInstanceBytes + kInstanceFlagsOffset);
     return d;
 }
 
@@ -421,7 +428,8 @@ public MeshBaked meshBaked(FrameConstants f, MeshDraw d, bool present, float2 uv
     return b;
 }
 
-// The pixel's colour for the scene pass: `s`, tinted by the instance, lit by the frame's light with
+// The pixel's colour for the scene pass: `s`, tinted by the instance, with the decals on it (M5.8)
+// when its part's material takes them, lit by the frame's light with
 // the baked inputs and the instance's visibility, alpha
 // times the draw's opacity, premultiplied (what the blended pipelines expect; the others ignore
 // alpha), through the air (frame.slang).
@@ -433,6 +441,9 @@ public float4 meshShade(FrameConstants f, MeshDraw d, SurfaceInputs s, float3 wo
     // the transmission within what reflection leaves.
     lit.baseColour = min(s.baseColour * d.tint, float3(1.0, 1.0, 1.0));
     lit.transmission = min(s.transmission * d.tint, max(1.0 - lit.baseColour * (1.0 - s.metalness), 0.0));
+    // The decals on the pixel (M5.8), after the tint: a decal's colour is its own.
+    if ((d.partFlags & kPartDecals) != 0)
+        applyDecals(f, world, d.instance, (d.instanceFlags & kInstanceWorldDecals) != 0, lit);
     LightInputs li;
     li.shadow = b.shadow * d.sunVisibility;
     li.irradiance = b.irradiance;

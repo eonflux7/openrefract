@@ -7,6 +7,9 @@
 #include "../../Platform/X87Compat.h" // [CHOSEN, not recovered] x87 conversion results, including invalid inputs.
 #endif
 #include "DecalObject.h"
+#if defined(BF2_REND_VK)
+#include "../../../RendVk/Adapter/Decals.h"   // rend-rewrite M5.8: add's native decal
+#endif
 
 #include "../../Math/Plane3.h"
 #include "../../RendDX9/RendDX9Math.h"       // the RendDX9.dll Math copies
@@ -696,8 +699,15 @@ unsigned int DecalObject::add(const Mat4* transform, const IDecalTemplate* decal
     if (!decal_manager_state::decalsEnabled())                             // manager +0x2A6
         return 0;
     // An object nobody drew last frame takes static decals only.
+#if defined(BF2_REND_VK)
+    // rend-rewrite M5.8: drawn last frame by the GPU's visibility bits, not the engine's walk
+    // (RendVk/Adapter/Decals.h).
+    if (m_owner && !decal_template_state::isStatic(decalTemplate) && !decalAdapterOwnerDrawn(m_owner))
+        return 0;
+#else
     if (!m_wasVisible && m_owner && !decal_template_state::isStatic(decalTemplate))
         return 0;
+#endif
 
     // The eviction runs before the static test: a static decal still costs the ring its oldest
     // entry when the ring is one short of full.
@@ -786,6 +796,38 @@ unsigned int DecalObject::add(const Mat4* transform, const IDecalTemplate* decal
         record->normal.z = transform->m[6];
     }
 
+#if defined(BF2_REND_VK)
+    // rend-rewrite M5.8: no clipped geometry. The quad's setup (the same draws from the renderer's
+    // random stream) becomes a native decal, a box around it projected onto the surfaces it covers
+    // (RendVk/Adapter/Decals.h).
+    {
+        QuadSetup setup;
+        setupQuad(setup, record, decalTemplate);
+        DecalShape shape;
+        shape.cosine = setup.cosine;
+        shape.sine = setup.sine;
+        shape.size = (decalTemplate->getSize() + setup.randomSize) * scale;
+        shape.uvOrigin[0] = setup.originU;
+        shape.uvOrigin[1] = setup.originV;
+        shape.uvExtent[0] = decal_template_state::uvExtent(decalTemplate).x;
+        shape.uvExtent[1] = decal_template_state::uvExtent(decalTemplate).y;
+        shape.diffuse = record->diffuse;
+        shape.texture = record->texture;
+        record->vertexCount = 0;
+        record->position.x = transform->m[12];
+        record->position.y = transform->m[13];
+        record->position.z = transform->m[14];
+        if (!decalAdapterAdd(this, record, m_owner, *transform, shape,
+                             decal_template_state::isStatic(decalTemplate)))
+        {
+            decal_manager_state::freeRecord(record);
+            return 0;
+        }
+    }
+    (void)collisionMesh;
+    (void)faceInfo;
+    (void)local;
+#else
     // The projected arm needs a HeightmapCluster (even for an object decal) and a max angle that is
     // not <= 0 (`test ah, 41h; jnp`: an unordered angle projects).
     if (particleHeightmapCluster() && !(decal_manager_state::maxProjectionAngle() <= 0.0f))
@@ -803,6 +845,7 @@ unsigned int DecalObject::add(const Mat4* transform, const IDecalTemplate* decal
         decal_manager_state::freeRecord(record);
         return 0;
     }
+#endif
 
     if (decal_template_state::isStatic(decalTemplate))
     {

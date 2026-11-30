@@ -18,7 +18,7 @@ task can move as long as those come first.
 | M5.5  | [Trees](m5/05-trees.md)                                 | done   | M5.3, M5.4    |
 | M5.6  | [Scatter](m5/06-scatter.md)                             | done   | M5.2, M5.4    |
 | M5.7  | [Ground overlay and roads](m5/07-ground-overlay.md)     | done   | M5.1          |
-| M5.8  | [Clustered decals](m5/08-clustered-decals.md)           | todo   | M5.1          |
+| M5.8  | [Clustered decals](m5/08-clustered-decals.md)           | done   | M5.1          |
 | M5.9  | [GPU particles](m5/09-gpu-particles.md)                 | todo   | M5.2          |
 | M5.10 | [Particle import](m5/10-particle-import.md)             | todo   | M5.9          |
 | M5.11 | [Water](m5/11-water.md)                                 | todo   | M5.1          |
@@ -30,7 +30,7 @@ task can move as long as those come first.
 
 Owner decisions of 2026-11-30 (decision 10 and the changes to 2, 4 and 7 from the plan's review the
 same day; decision 11 and the changes to 6, 7, 8 and 10 from the review of M5.1's census; decision 12 the
-same day; decision 13 before M5.4; decision 14 before M5.6; decision 15 before M5.7). The full entries, dated, are in the
+same day; decision 13 before M5.4; decision 14 before M5.6; decision 15 before M5.7; decisions 16 and 17 before M5.8). The full entries, dated, are in the
 [README's decisions](../README.md#decisions); tasks cite them by number.
 
 1. **Trees are placed, not generated.** Every vanilla tree is a placed object (`Object.isOvergrowth
@@ -145,6 +145,23 @@ same day; decision 13 before M5.4; decision 14 before M5.6; decision 15 before M
     a 2048 m map and is finer than distant pixels need, and the outer levels of a clipmap scroll
     rarely, so they serve as the coarse level would. M6 adds levels if its draw distance needs them.
     Replaces M5.1's 4 cm, 5 levels and the coarse level (the overlay's target becomes 64 MB).
+16. **The froxel grid is tile and slice bitmasks.** Each frame the live boxes are culled and
+    compacted into a list in age order (decals: oldest first, so newer ones blend over older); each
+    screen tile (32 x 18) and each depth slice (48) holds a bit per item of the list, and a pixel
+    ANDs its tile's and its slice's words and walks the set bits. For one item that is exactly the
+    cells its screen box covers, as a list per cell binned by bounds would be, without overflow, in
+    a stable order, and in under 200 KB instead of M5.1's 3.5 MB. M6's lights use the same grid.
+    An attached decal keeps its box in its instance's (or a joint's) space, placed on the GPU from
+    the scene's transforms, so a moving owner costs the CPU nothing; world decals apply only to
+    instances that take them (the ground and the statics), not to what drives through them.
+17. **Particles live in rings and are lit per corner.** Each emitter instance reserves a ring of the
+    particle pool sized from its settings (most spawns times longest life); the CPU counts each
+    frame's spawns (rate, bursts, distance moved) and the GPU fills them from a hash, so the CPU
+    knows alive and finished exactly with no readback, and ribbons read their neighbours in spawn
+    order. Particles are lit in the vertex stage at each corner, with the corner's normal bent
+    outward by the emitter's volume factor (a rounded look at a flat card's cost; M6's clustered
+    lights join the same step). Each particle (and ribbon segment) is a key of the one blended sort;
+    neighbouring particle records after the sort are drawn as one draw.
 
 ## Summary
 

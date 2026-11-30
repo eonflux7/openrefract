@@ -285,6 +285,9 @@ void DecalManager::resetPool()
         m_pool[i].next = &m_pool[i + 1];
     m_pool[m_poolSize - 1u].next = 0;                                      // [pool + 88n - 88]
     m_freeList = m_pool;                                                   // +0x290
+#if defined(BF2_REND_VK)
+    decalAdapterReset();   // rend-rewrite M5.8: the records' native decals go with them
+#endif
 }
 
 

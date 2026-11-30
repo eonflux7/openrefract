@@ -95,6 +95,8 @@ constexpr uint32_t kNoBlended = 0xFFFFFFFFu;
 // PartRecord::flags (meshscene.slang).
 constexpr uint32_t kPartBlended = 1u << 0;
 constexpr uint32_t kPartTwoSided = 1u << 1;
+// The part's material takes decals (M5.8, material::State::decals; never a blended part's).
+constexpr uint32_t kPartDecals = 1u << 2;
 // A mesh's bins after a release: different from every bin, so the next frame writes them again.
 constexpr uint32_t kStaleBin = 0xFFFFFFFEu;
 
@@ -134,6 +136,8 @@ constexpr uint32_t kFlagHidden = 1u << 2;
 // A row of a transient stream, written by its producer (Shaders/streamrecord.slang); culled only by
 // its stream's dispatch.
 constexpr uint32_t kFlagStream = 1u << 3;
+// The instance takes world decals (M5.8, InstanceDesc::worldDecals), read by Shaders/decal.slang.
+constexpr uint32_t kFlagWorldDecals = 1u << 4;
 
 // The data table holds the instances' joints and texture transforms, in runs of 16-byte rows.
 struct DataRow
@@ -197,8 +201,11 @@ struct CullPush
     uint32_t blendedKeys;
     uint32_t blendedValues;
     uint32_t blendedCapacity;
+    // Byte offset in the count buffer of the visibility bits (M5.8): bit i of word i / 32 is set for
+    // row i when it is drawn in the view. 0: not written (a stream's dispatch).
+    uint32_t visibilityOffset;
 };
-static_assert(sizeof(CullPush) == 80, "CullPush matches cull.slang");
+static_assert(sizeof(CullPush) == 84, "CullPush matches cull.slang");
 
 // Shaders/sort.slang, SortPush.
 struct SortPush
@@ -531,9 +538,14 @@ struct ViewOutput
     GrowBuffer commands{"gpuscene draws", gfx::BufferUsage::storage | gfx::BufferUsage::indirect};
     GrowBuffer drawRecords{"gpuscene draw records", gfx::BufferUsage::storage};
     GrowBuffer counts{"gpuscene counts", gfx::BufferUsage::storage | gfx::BufferUsage::indirect};
-    gfx::Buffer statsReadback[kStatsRing];
+    gfx::Buffer statsReadback[kStatsRing];  // the statistics, then the visibility bits
+    uint64_t statsReadbackSize[kStatsRing] = {};
+    uint32_t statsWords[kStatsRing] = {};   // the visibility words each readback holds
     uint64_t statsFrame[kStatsRing] = {};  // the frame each readback holds; 0 for none
     uint64_t statsOffset = 0;              // of the statistics in the count buffer
+    uint32_t visibilityWords = 0;          // after the statistics in the count buffer (M5.8)
+    std::vector<uint32_t> visibility;      // read back with the statistics: the frame's bits
+    uint64_t visibilityFrame = 0;          // the frame they are from; 0 for none
     gfx::Buffer blendedRecords;
     gfx::Buffer blendedKeys[2];
     gfx::Buffer blendedValues[2];
@@ -560,6 +572,10 @@ struct ViewOutput
         }
         for (uint64_t& f : statsFrame)
             f = 0;
+        for (uint64_t& n : statsReadbackSize)
+            n = 0;
+        visibility.clear();
+        visibilityFrame = 0;
         culled = blendedReady = false;
     }
 };
@@ -964,7 +980,7 @@ void refresh(uint32_t index)
     }
 
     InstanceRecord& r = s.instanceRecords.rows[index];
-    uint32_t flags = r.flags & kFlagCastsShadow;
+    uint32_t flags = r.flags & (kFlagCastsShadow | kFlagWorldDecals);
     if (world)
         flags |= kFlagCulled;
     if (!shown)
@@ -1007,6 +1023,8 @@ bool binParts(Mesh& m, uint32_t meshIndex)
                 blendedModel = found->second;
             if (ps.twoSided)
                 flags |= kPartTwoSided;
+            if (ps.decals && ps.alpha != material::AlphaMode::blended)
+                flags |= kPartDecals;
             if (ps.alpha == material::AlphaMode::blended)
             {
                 flags |= kPartBlended;
@@ -1480,7 +1498,7 @@ InstanceId addInstance(const InstanceDesc& desc)
     r.cull[1] = desc.cull.size;
     r.cull[2] = desc.cull.keepDistance;
     r.cull[3] = desc.cull.fadeBand;
-    r.flags = desc.castsShadow ? kFlagCastsShadow : 0u;
+    r.flags = (desc.castsShadow ? kFlagCastsShadow : 0u) | (desc.worldDecals ? kFlagWorldDecals : 0u);
     s.instanceRecords.mark(index);
     ++s.liveInstances;
     refresh(index);
@@ -1725,6 +1743,19 @@ void setCastsShadow(InstanceId id, bool castsShadow)
     s.instanceRecords.mark(id.index);
 }
 
+void setWorldDecals(InstanceId id, bool worldDecals)
+{
+    State& s = state();
+    if (!instanceOf(id))
+        return;
+    InstanceRecord& r = s.instanceRecords.rows[id.index];
+    const uint32_t flags = worldDecals ? r.flags | kFlagWorldDecals : r.flags & ~kFlagWorldDecals;
+    if (flags == r.flags || dry(id, "world decals"))
+        return;
+    r.flags = flags;
+    s.instanceRecords.mark(id.index);
+}
+
 void setVisibility(InstanceId id, const Visibility& visibility)
 {
     State& s = state();
@@ -1953,28 +1984,42 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& view)
     if (v.statsFrame[ring])
     {
         if (const void* mapped = device->mapped(v.statsReadback[ring]))
+        {
             std::memcpy(&v.gpu, mapped, sizeof(v.gpu));
+            v.visibility.resize(v.statsWords[ring]);
+            if (v.statsWords[ring])
+                std::memcpy(v.visibility.data(), static_cast<const char*>(mapped) + sizeof(GpuStats),
+                            size_t(v.statsWords[ring]) * 4);
+            v.visibilityFrame = v.statsFrame[ring];
+        }
         v.statsFrame[ring] = 0;
     }
 
     const uint32_t binCount = static_cast<uint32_t>(s.bins.size());
     v.statsOffset = (uint64_t(binCount) * 4 + 15) & ~uint64_t(15);
+    // The visibility bits after the statistics, a word per 32 rows of the instance table.
+    v.visibilityWords = static_cast<uint32_t>((s.instanceRecords.rows.size() + 31) / 32);
+    const uint64_t statsBytes = sizeof(GpuStats) + uint64_t(v.visibilityWords) * 4;
     if (!makeBlended(*device, v) || !s.cullPipeline || !s.meshRecords.buffer || !s.partRecords.buffer ||
         !s.instanceRecords.buffer || !s.variantRecords.buffer || !s.binRecords.buffer ||
         !v.commands.reserve(*device, std::max<uint64_t>(s.binSpace, 1) * sizeof(gfx::DrawIndexedArgs)) ||
         !v.drawRecords.reserve(*device, std::max<uint64_t>(s.binSpace, 1) * sizeof(DrawRecord)) ||
-        !v.counts.reserve(*device, v.statsOffset + sizeof(GpuStats)))
+        !v.counts.reserve(*device, v.statsOffset + statsBytes))
     {
         v.gpu = GpuStats{};
         return;
     }
-    if (!v.statsReadback[ring])
+    if (!v.statsReadback[ring] || v.statsReadbackSize[ring] < statsBytes)
     {
+        device->destroy(v.statsReadback[ring]);
         gfx::BufferDesc bd;
-        bd.size = sizeof(GpuStats);
+        bd.size = std::max<uint64_t>(statsBytes, sizeof(GpuStats) + 4096);
+        while (bd.size < statsBytes)
+            bd.size *= 2;
         bd.memory = gfx::Memory::readback;
         bd.name = "gpuscene statistics";
         v.statsReadback[ring] = device->createBuffer(bd);
+        v.statsReadbackSize[ring] = v.statsReadback[ring] ? bd.size : 0;
     }
     const gfx::TransientAllocation constantBlock = device->transient(sizeof(CullConstants), 16);
     if (!constantBlock)
@@ -2019,8 +2064,9 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& view)
     push.blendedKeys = device->descriptor(v.blendedKeys[0]);
     push.blendedValues = device->descriptor(v.blendedValues[0]);
     push.blendedCapacity = kBlendedCapacity;
+    push.visibilityOffset = static_cast<uint32_t>(v.statsOffset + sizeof(GpuStats));
 
-    cmd.fill(v.counts.buffer, 0, v.statsOffset + sizeof(GpuStats), 0);
+    cmd.fill(v.counts.buffer, 0, v.statsOffset + statsBytes, 0);
     cmd.dispatch(s.cullPipeline, &push, sizeof(push), (push.instanceCount + 63) / 64, 1, 1, "cull");
     // Each stream's rows, as many as its count says.
     if (s.liveStreams && s.streamCounts)
@@ -2033,12 +2079,16 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& view)
             push.instanceCount = st.capacity;
             push.streamCounts = device->descriptor(s.streamCounts);
             push.streamCountOffset = i * 4;
+            push.visibilityOffset = 0;
             cmd.dispatch(s.cullPipeline, &push, sizeof(push), (st.capacity + 63) / 64, 1, 1, "cull stream");
         }
     v.culled = true;
     sortBlended(cmd, v);
-    if (v.statsReadback[ring] && cmd.copy(v.counts.buffer, v.statsOffset, v.statsReadback[ring], 0, sizeof(GpuStats)))
+    if (v.statsReadback[ring] && cmd.copy(v.counts.buffer, v.statsOffset, v.statsReadback[ring], 0, statsBytes))
+    {
         v.statsFrame[ring] = s.frame;
+        v.statsWords[ring] = v.visibilityWords;
+    }
 }
 
 // Zeroes the streams' counts and runs their writers (GpuScene.h, StreamTarget). Streams are skipped
@@ -2458,6 +2508,29 @@ void release()
         for (auto& v : m.variantBins)
             v.clear();
     }
+}
+
+bool wasVisible(InstanceId id)
+{
+    State& s = state();
+    if (!instanceOf(id) || s.views.empty())
+        return false;
+    const std::vector<uint32_t>& bits = s.views[0].visibility;
+    const uint32_t word = id.index / 32;
+    return word < bits.size() && (bits[word] & (1u << (id.index % 32))) != 0;
+}
+
+Tables tables()
+{
+    State& s = state();
+    gfx::Device* const device = bridge::device();
+    Tables t;
+    if (!device)
+        return t;
+    t.instanceBuffer = s.instanceRecords.buffer ? device->descriptor(s.instanceRecords.buffer) : 0u;
+    t.dataBuffer = s.dataRows.buffer ? device->descriptor(s.dataRows.buffer) : 0u;
+    t.instanceRows = static_cast<uint32_t>(s.instanceRecords.rows.size());
+    return t;
 }
 
 Stats stats()

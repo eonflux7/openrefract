@@ -15,6 +15,9 @@
 #include "DecalRenderer.h"
 #include "../../RendDX9/RendDX9Base.h"                // dx9rend::RenderPathListener
 #include "../../../RendDX9Abi/BfMemory.h"
+#if defined(BF2_REND_VK)
+#include "../../../RendVk/Adapter/Decals.h"          // rend-rewrite M5.8: freeRecord's hook
+#endif
 #include <string>
 
 #include <map>
@@ -131,6 +134,9 @@ public:
     // this header: free the record's vertex block (sub_1005F360) and null it, then push the record.
     void freeRecord(DecalRecord* record)
     {
+#if defined(BF2_REND_VK)
+        decalAdapterFreed(record);   // rend-rewrite M5.8: the record's native decal goes with it
+#endif
         if (record->vertices)
         {
             ::renddx9abi::engineFree(record->vertices);

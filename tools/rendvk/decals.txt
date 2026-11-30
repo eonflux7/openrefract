@@ -1,0 +1,191 @@
+# rend-rewrite decals (M5.8): Dalian Plant single player, spawned at Construction Site as in
+# spawn.txt, then single shots fired into the ground at the feet, at the ground ahead and level at
+# whatever stands around (statics, vehicles), each captured; then three minutes of the bots' fight with the
+# decals' counts (timing's "decals live"). Vanilla gives small-arms fire no decal on the terrain's
+# materials (sand, gravel, grass, dirt: only explosions mark them), so shots into the ground leave a
+# hole only where they hit a static (a concrete floor) or tarmac. BF2_REND_VK_DECAL_DEBUG=1 draws the
+# decals ten times their size in magenta and logs each add, to find them in the captures. Spawn points inside the group are random, so what the level bursts hit differs from run to
+# run. Run with --skip-intros and --singleplayer-map Dalian_plant. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ seconds 600
+#@ expect-count 1 device destroyed after
+#@ expect decals: first world decal
+#@ show decals: first
+timeout 300
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME.
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+# Kit 0 (Special Forces), Construction Site, DONE.
+hud-click 130 107
+wait-ms 1500
+hud-click 514 280
+wait-ms 1500
+hud-click 790 547
+wait-ms 10000
+phase spawned
+exec renderer.drawHud 0
+wait-ms 500
+capture before
+# The soldier spawns looking down: single shots (the rifle's default fire mode) into the ground at
+# the feet. Positive mouse y looks up.
+phase fire-ground
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+wait-ms 500
+capture ground-near
+# Up a little: the ground a few metres on.
+move-rel 0 120
+wait-ms 500
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+wait-ms 500
+capture ground-ahead
+# Level, turning: whatever stands around.
+move-rel 0 120
+wait-ms 500
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+wait-ms 500
+capture level-1
+move-rel 600 0
+wait-ms 500
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+wait-ms 500
+capture level-2
+move-rel 600 0
+wait-ms 500
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+wait-ms 500
+capture level-3
+phase fight
+wait-ms 180000
+capture after-fight
+phase quit
+exec renderer.drawHud 1
+key escape
+wait-ms 3000
+click 1083 19
+wait-ms 2000
+log decals: confirming the quit
+click 693 407
+wait-ms 30000
+end

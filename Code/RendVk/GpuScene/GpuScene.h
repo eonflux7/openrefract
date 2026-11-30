@@ -182,6 +182,10 @@ struct InstanceDesc
     float tint[3] = {1.0f, 1.0f, 1.0f};
     bool hidden = false;               // registered but not drawn
     bool castsShadow = true;           // for the shadow views (M6)
+    // Whether world decals (decals attached to no instance, Decal/Decal.h) project onto it (since
+    // M5.8): ground-like content such as buildings and slabs. Decals attached to the instance itself
+    // apply either way.
+    bool worldDecals = false;
 };
 
 // Registers an instance of a live mesh; unless hidden, it draws from the next frame on, every
@@ -206,6 +210,7 @@ void setCull(InstanceId instance, const Cull& cull);
 // A hidden instance keeps everything it holds and draws again when shown.
 void setHidden(InstanceId instance, bool hidden);
 void setCastsShadow(InstanceId instance, bool castsShadow);
+void setWorldDecals(InstanceId instance, bool worldDecals);
 
 // World bounds (since M3.11): for an instance whose surface moves on its own (a jointed one), a box
 // in world space around everything it draws, which culling and the level of detail then use in
@@ -344,6 +349,25 @@ void draw(gfx::CommandList& cmd, Bucket bucket, const scene::FrameRef* frame = n
 
 // Ends the frame: hands its counters to the device's timing (Device::addCount: "gpuscene <name>").
 void endFrame();
+
+// Whether the instance was drawn in the camera's view in a recent frame (since M5.8): its bit of
+// the culling pass's visibility bits, read back without waiting, so up to three frames old (the
+// README's decision of 2026-11-28). False for a stale handle, an overlay instance and before the
+// first read-back.
+bool wasVisible(InstanceId instance);
+
+// The scene's tables as bindless buffer indices, for a pass that reads instances on the GPU (the
+// decals' placement, M5.8). Valid after cull() in the frame; 0 for a table not made yet. Instance
+// row i is 240 bytes from byte i * 240 (Shaders/meshscene.slang: the transform's columns, then at
+// byte 120 the first data row and the joint count); a joint's transform is three 16-byte columns
+// from data row firstJoint + joint * 6.
+struct Tables
+{
+    uint32_t instanceBuffer = 0;
+    uint32_t dataBuffer = 0;
+    uint32_t instanceRows = 0;
+};
+Tables tables();
 
 // Logs the numbers of meshes and instances, with `when`. The scene also logs "empty" when its last
 // instance is removed.

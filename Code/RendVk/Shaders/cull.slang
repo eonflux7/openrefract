@@ -12,7 +12,8 @@
 // changes, at least the most draws its instances can write, so no draw is lost. A blended part's
 // (a blended material's, or any part of an instance whose opacity is below 1) is a draw record and a
 // depth key in the blended list, which sort.slang sorts back to front for the one blended pipeline
-// (blended.slang). The records it reads must match GpuScene.cpp. Native (README, Rules).
+// (blended.slang). Since M5.8 it sets each drawn row's visibility bit, which the CPU reads back
+// (gpuscene::wasVisible). The records it reads must match GpuScene.cpp. Native (README, Rules).
 
 // The bindless table's buffer binding (bindless.slang), declared writable: this pass writes the
 // draws, the draw records and the counts.
@@ -40,6 +41,9 @@ struct CullPush
     uint blendedKeys;
     uint blendedValues;
     uint blendedCapacity;
+    // Byte offset in the count buffer of the visibility bits (M5.8): bit i of word i / 32 is set
+    // for row i when it draws in the view; 0 for a stream's dispatch, which writes none.
+    uint visibilityOffset;
 };
 [[vk::push_constant]] ConstantBuffer<CullPush> push;
 
@@ -228,6 +232,11 @@ void csMain(uint3 id: SV_DispatchThreadID)
     if (fade <= 0.0)
         return;
     add(push.countBuffer, push.statsOffset + kStatVisible, 1);
+    if (push.visibilityOffset != 0)
+    {
+        uint ignored;
+        g_rw[push.countBuffer].InterlockedOr(push.visibilityOffset + (instance / 32) * 4, 1u << (instance % 32), ignored);
+    }
     if (fade < 1.0)
         add(push.countBuffer, push.statsOffset + kStatFading, 1);
 

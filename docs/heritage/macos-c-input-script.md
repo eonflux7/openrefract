@@ -83,6 +83,10 @@ While a script is active (only then): focus is reported as held, real keyboard/m
 input is ignored, the app is not activated (the user's focus is not taken), and the real cursor is
 never hidden, warped or disassociated. Without the variable nothing changes.
 
+On Linux (`Platform/Linux/SDLHost.cpp`), `BF2_INPUT_SCRIPT_REAL_FOCUS=1` also hands the input to the
+player once the script ends: from then on the real keyboard and mouse reach the engine, so a script
+can load and spawn and then leave the session to a person (`tools/rendvk/play-spawned.txt`).
+
 `BF2_INPUT_SCRIPT_REAL_FOCUS=1` ([TEMP]) keeps the scripted input but drops the forced focus: the
 app asks for activation when its window is created, as an unscripted start does, and focus
 changes made from outside (for example

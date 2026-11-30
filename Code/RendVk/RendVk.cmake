@@ -47,6 +47,7 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Adapter/Overgrowth.cpp"
         "${BF2_REND_VK_DIR}/Adapter/Undergrowth.cpp"
         "${BF2_REND_VK_DIR}/Adapter/Roads.cpp"
+        "${BF2_REND_VK_DIR}/Adapter/Decals.cpp"
         "${BF2_REND_VK_DIR}/Import/StaticMesh.cpp"
         "${BF2_REND_VK_DIR}/Import/BundledMesh.cpp"
         "${BF2_REND_VK_DIR}/Import/SkinnedMesh.cpp"
@@ -70,7 +71,9 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Scene/Spheres.cpp"
         "${BF2_REND_VK_DIR}/Sky/Sky.cpp"
         "${BF2_REND_VK_DIR}/Scatter/Scatter.cpp"
-        "${BF2_REND_VK_DIR}/Overlay/Overlay.cpp")
+        "${BF2_REND_VK_DIR}/Overlay/Overlay.cpp"
+        "${BF2_REND_VK_DIR}/Froxel/Froxel.cpp"
+        "${BF2_REND_VK_DIR}/Decal/Decal.cpp")
 
     foreach(rel IN LISTS BF2_REND_VK_REPLACED)
         list(FIND BF2_RENDDX9_STATIC_SOURCES "${BF2_ROOT}/${rel}" found)
@@ -182,7 +185,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     # with C++ that material.slang and lighting.slang include (Material/Blocks.h, Light/Blocks.h), through -I on Code/RendVk.
     set(BF2_REND_VK_SHADERS check ui scene standardscene staticlayersscene sky materialcheck
         terrainsurfacecheck environment cull lightcheck spheres heightfieldpasses compose groundpasses grounddraw
-        sort blended foliagescene coverage scatter overlaywrite)
+        sort blended foliagescene coverage scatter overlaywrite froxelbin decalcull)
     set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/rendvk_shaders")
 
     # The blended pipeline's switch over the models' functions (sources stage,
@@ -249,7 +252,8 @@ public SurfaceInputs blendedSurface(uint model, MeshPush push, MeshDraw d, Surfa
     # buffer binding writable (a RWByteAddressBuffer array at binding 5, the same descriptors), to
     # write results through it from compute. Vulkan allows the aliasing, which is of one descriptor
     # type; for them alone warning 39001 ("explicit binding overlap") is off.
-    set(BF2_REND_VK_WRITABLE_BUFFERS heightfieldpasses compose groundpasses grounddraw coverage scatter)
+    set(BF2_REND_VK_WRITABLE_BUFFERS heightfieldpasses compose groundpasses grounddraw coverage scatter froxelbin
+        decalcull)
     foreach(name IN LISTS BF2_REND_VK_SHADERS)
         set(src "${BF2_REND_VK_DIR}/Shaders/${name}.slang")
         set(spv "${shader_dir}/${name}.spv")

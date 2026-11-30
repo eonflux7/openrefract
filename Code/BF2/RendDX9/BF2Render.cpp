@@ -98,6 +98,7 @@
 #include "../../RendVk/Scatter/Scatter.h"     // rend-rewrite: the scatter's frame counts (M5.6)
 #include "../../RendVk/Overlay/Overlay.h"     // rend-rewrite: the ground overlay's frame counts (M5.7)
 #include "../../RendVk/Adapter/Roads.h"       // rend-rewrite: the roads' frame call (M5.7)
+#include "../../RendVk/Adapter/Decals.h"      // rend-rewrite: the decals' frame call (M5.8)
 #endif
 
 #include <cstdlib>

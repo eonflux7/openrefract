@@ -61,6 +61,7 @@ public:
     // Reads BF2_INPUT_SCRIPT. Returns false (inactive) when unset or unreadable.
     bool loadFromEnvironment();
     bool active() const { return m_active; }
+    bool finished() const { return m_finished; }
     // One tick per host pump. Executes steps until one has to wait.
     void tick(IInputScriptSink& sink);
 

@@ -1,4 +1,4 @@
-// rend-rewrite M4.5, M5.2 (the air hook), M5.7 (the overlay): the ground drawn from a view's node list (Ground/Ground.cpp, draw), and the
+// rend-rewrite M4.5, M5.2 (the air hook), M5.7 (the overlay), M5.8 (the decals): the ground drawn from a view's node list (Ground/Ground.cpp, draw), and the
 // check that reads its vertices back (BF2_REND_VK_GROUND_CHECK).
 //
 // One shared grid mesh: the index buffer names vertices column + row * (kGridSquares + 1), and
@@ -14,6 +14,7 @@ import material;
 import terrainsurface;
 import lighting;
 import overlay;
+import decal;
 
 // The bindless table's buffer binding (bindless.slang), declared writable for the check's output.
 [[vk::binding(5, 0)]] RWByteAddressBuffer g_rw[];
@@ -81,6 +82,8 @@ float4 psGround(VsOut i) : SV_Target0
     SurfaceInputs s = evaluateTerrain(materialBuffer, address, t, shadow);
     if (p.overlayBuffer != 0)
         applyOverlay(sampleOverlay(loadOverlayView(p.overlayBuffer, p.overlayOffset), i.world.xz, dx, dy), t.normal, s);
+    // The world decals over the overlay (M5.8).
+    applyDecals(f, i.world, kDecalGround, true, s);
     LightInputs li;
     li.shadow = shadow;
     li.irradiance = float3(0.0, 0.0, 0.0);

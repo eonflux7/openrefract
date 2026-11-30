@@ -3,6 +3,8 @@
 
 #include "../D3D9Off/Bridge.h"
 #include "../Light/Light.h"
+#include "../Decal/Decal.h"
+#include "../Froxel/Froxel.h"
 #include "../Material/Material.h"
 #include "../GpuScene/GpuScene.h"
 #include "../Ground/Ground.h"
@@ -38,8 +40,10 @@ struct FrameConstants
     light::gpu::LightFrame light;
     wind::gpu::WindState wind;
     wind::gpu::WindState previousWind;
+    froxel::gpu::FroxelGrid froxel;
+    decal::gpu::DecalFrame decals;
 };
-static_assert(sizeof(FrameConstants) == 352, "FrameConstants matches frame.slang");
+static_assert(sizeof(FrameConstants) == 432, "FrameConstants matches frame.slang");
 
 // Shaders/scene.slang, Push.
 struct Push
@@ -359,6 +363,9 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
         return nullptr;  // logged by the graphics layer
     FrameConstants f;
     writeCamera(f, view, width, height);
+    // The view's froxel grid and the decals its surfaces apply (M5.8).
+    f.froxel = froxel::grid(view, width, height);
+    f.decals = decal::frame();
 
     // The native light, pre-exposed (Light/Blocks.h).
     const Light& l = lighting.light;
@@ -394,6 +401,11 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     {
         const CpuTimer cullTimer("gpu scene cull");
         gpuscene::cull(*cmd);
+    }
+    // The decals placed with the scene's transforms and binned into the grid (M5.8).
+    {
+        const CpuTimer decalTimer("decals");
+        decal::update(*cmd, view, s.frame, f.froxel);
     }
     // The heightfield's work after a load (its normals, M4.2), outside the pass too.
     heightfield::update(*cmd);
@@ -451,6 +463,9 @@ bool overlay(const View& view, FrameRef& out)
         return false;  // logged by the graphics layer
     FrameConstants f;
     writeCamera(f, view, s.width, s.height);
+    // The overlay has no grid: decals are the camera's.
+    f.froxel = froxel::gpu::FroxelGrid{};
+    f.decals = decal::gpu::DecalFrame{};
     f.light = s.light;
     f.wind = s.wind;
     f.previousWind = s.previousWind;
@@ -551,6 +566,8 @@ void prepare()
     light::prepare();
     spheres::prepare();
     gpuscene::prepare();
+    froxel::prepare();
+    decal::prepare();
     heightfield::prepare();
     ground::prepare();
     overlay::prepare();
@@ -569,6 +586,8 @@ void release()
     spheres::release();
     scatter::release();
     gpuscene::release();
+    decal::release();
+    froxel::release();
     overlay::release();
     ground::release();
     heightfield::release();

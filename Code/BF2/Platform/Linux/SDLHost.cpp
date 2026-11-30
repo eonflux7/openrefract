@@ -191,6 +191,9 @@ struct ClientHost::Impl : inputscript::IInputScriptSink
     // [TEMP] Shared input-script isolation; the hardware cursor remains under user control.
     // [RETIRE-WHEN: client-test-automation-replaced] Replace with equivalent host input tests.
     bool scripted = false, scriptedFocus = false, scriptPointerSet = false;
+    // [TEMP] With BF2_INPUT_SCRIPT_REAL_FOCUS=1 the player takes over the input once the script ends
+    // (a script that loads and spawns, then hands over).
+    bool handOver = false;
     SDL_Keymod scriptModifiers = SDL_KMOD_NONE;
     float scriptX = 0, scriptY = 0;
     unsigned scriptButtons = 0;
@@ -469,6 +472,7 @@ bool ClientHost::initApplication()
     m_impl->scripted = inputscript::inputScript().loadFromEnvironment();
     const char* realFocus = std::getenv("BF2_INPUT_SCRIPT_REAL_FOCUS");
     m_impl->scriptedFocus = m_impl->scripted && !(realFocus && realFocus[0] == '1');
+    m_impl->handOver = m_impl->scripted && !m_impl->scriptedFocus;
     if (m_impl->scriptedFocus) m_impl->focus(true);
     return true;
 }
@@ -542,6 +546,15 @@ bool ClientHost::pumpEvents()
     while (SDL_PollEvent(&event)) m_impl->event(event);
     m_impl->flushMotion();
     if (m_impl->scripted) inputscript::inputScript().tick(*m_impl);
+    if (m_impl->scripted && m_impl->handOver && inputscript::inputScript().finished()) {
+        m_impl->scripted = false;
+        std::fprintf(stderr, "[TEMP] [INPUT-SCRIPT] finished: the player has the input\n");
+        if (m_impl->window) {
+            const bool focused = (SDL_GetWindowFlags(m_impl->window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+            SDL_SetWindowRelativeMouseMode(m_impl->window, m_impl->relative && focused);
+            m_impl->focus(focused);
+        }
+    }
     m_impl->updateCursor();
     return m_impl->quit;
 }

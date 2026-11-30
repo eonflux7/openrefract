@@ -38,6 +38,9 @@ struct State
 {
     AlphaMode alpha = AlphaMode::opaque;
     bool twoSided = false;  // both faces drawn; else back faces are culled
+    // Whether decals project onto it (since M5.8, Decal/Decal.h): on by default; a blended material
+    // never takes them. Not a pipeline input.
+    bool decals = true;
 };
 
 using ModelId = uint16_t;

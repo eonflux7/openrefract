@@ -96,6 +96,8 @@ namespace {
         desc.opacity = opacity;
         desc.baked = baked;
         desc.cull = cull;
+        // Statics are part of the ground's world: the ground's decals reach them (M5.8).
+        desc.worldDecals = true;
         instance.id = gs::addInstance(desc);
         return instance.id;
     }
