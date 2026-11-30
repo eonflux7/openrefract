@@ -1,6 +1,6 @@
-# M5.5 Foliage levels and impostors
+# M5.6 Foliage levels and impostors
 
-Status: see the [index](../m5-world.md). After M5.4.
+Status: see the [index](../m5-world.md). After M5.5.
 
 ## Scope
 
@@ -25,11 +25,11 @@ Far trees that stay full and cheap (decision 4).
   if it is slow.
 - Why: M5.1 counts at most about 1,440 trees within 500 m of one spot, at a median 745 triangles at
   lod 0, so the trees' triangles are not M5's load. The levels and impostors pay for M6's draw
-  distance and shadow views. This task starts from M5.4's measured tree cost and records what it
-  saves against it; if M5.4's trees already fit M5's budget, it may move after M5.11.
+  distance and shadow views. This task starts from M5.5's measured tree cost and records what it
+  saves against it; if M5.5's trees already fit M5's budget, it may move after M5.12.
 
 ## Done when
 
 On the M4.7 maps the trees keep their silhouette and density to the view distance, with no visible
 pop at level changes in a fly-over, validation-clean; triangle counts, GPU time and impostor memory
-recorded against M5.4's.
+recorded against M5.5's.

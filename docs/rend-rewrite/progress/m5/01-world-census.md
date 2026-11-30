@@ -34,7 +34,7 @@ where the content answers the question.
 - **Decals** (decision 6). Who creates decals and how (`IDecalManager` callers in the game image:
   hits, explosions, footprints), their templates, sizes, lifetimes and counts in a firefight, and
   what they attach to (`DecalObject`: the hit object, its collision face).
-- **Particles** (decisions 7, M5.9, M5.10). The engine's calls into `IParticleSystemManager` and the
+- **Particles** (decisions 7, M5.10, M5.11). The engine's calls into `IParticleSystemManager` and the
   particle systems (create, attach, move, stop, query), and whether the engine reads anything back
   (alive, finished, bounds), which the adapter then answers from the emitters' CPU state.
   Every vanilla particle template by type (the five instance types, trails, mesh particles, the
@@ -127,7 +127,7 @@ the shared `nccolor`). The trees' textures, with their `_lod` ones, are 5 to 18 
 already as static-mesh textures. Retail sways the leaves in the vertex shader (`RaShaderLeaf.fx`): every
 vertex moves by sin(t / (R + y) × (wind + 5)) × (R + y)² / 1024, with R the object's radius, y the
 vertex's height and the wind the `WindManager`'s at the tree; the vertex's w is a baked leaf occlusion
-that scales the sun and ambient. So M5.3's weights for trees come from the height alone, as planned.
+that scales the sun and ambient. So M5.4's weights for trees come from the height alone, as planned.
 
 `OvergrowthShadowmap.raw` (one byte per primary sample) is sampled at each tree on adoption and scales
 the tree's sun by f² and its ambient by f (`StaticMeshDraw.inc`'s vegetation arm). At the trees it
@@ -140,7 +140,7 @@ After load the game image calls the overgrowth only from its render, the light m
 collection (`collectShadowGeometry`, M6's), VideoOptions' quality scale and its console; the exports
 are the editor's (`TerrainEditable`). The drawer's occlusion queries: +0x3C is called only by
 `UndergrowthSystemRender.cpp`, +0x38 by nothing outside the drawer, and both renders are skipped in
-the Vulkan build, so nothing asks today and nothing will once M5.6 replaces the undergrowth.
+the Vulkan build, so nothing asks today and nothing will once M5.7 replaces the undergrowth.
 
 **Undergrowth.** Every level ships it: `Undergrowth.cfg` (the editor's source), `Undergrowth.dat`
 (what the game loads: materials, types, meshes with atlas UVs, version 2), `Undergrowth.raw` (one
@@ -207,7 +207,7 @@ footprints. Templates: 34 (`Effects/decals`): bullet holes of 0.027 to 0.08 (siz
 0.002 to 0.005), 27 of them animated (frames in the decal atlas, 2048 x 256 DXT5), explosion marks
 of 0.9 to 16; none static. Retail's limits: a pool of 2,048 records, a ring of 32 per object and 64 for
 the ground, 512 templates, time to live 20 s, fade distance 50 m (no content sets them). One engine
-contract M5.8 must keep: `DecalObject::add` drops a non-static decal on an owned object that was not
+contract M5.9 must keep: `DecalObject::add` drops a non-static decal on an owned object that was not
 drawn the frame before (`m_wasVisible`); the walk sets the flag (`objectDrawerDrawObject`, decal object
 +0x0C) and retail's decal renderer clears it each frame (`DecalRenderer.cpp` 341). With the render path
 skipped the Vulkan build never clears it, so every object counts as drawn. In the firefight (once a second over 270 s, p50 / p95 / max): 7 / 16 / 20 decal objects
@@ -257,20 +257,20 @@ the terrain's water sun intensity (`Sky.con` repeats the last). The sea-water le
 covers 0 % of the primary's ground on Great Wall, under 3 % on 7 levels, 12 to 61 % on 12, and 95 % on
 Wake Island; so the sea plane is wanted wherever the ground dips below it, which is every level but
 Great Wall (drawing it there costs nothing visible). Underwater: soldiers swim at the surface and the
-camera goes under only briefly; recorded, not handled (M5.11).
+camera goes under only briefly; recorded, not handled (M5.12).
 
 **Memory and budgets** (on the three maps; mid-range cards of 6 to 8 GB; each task measures its own):
 
 | System | What | Estimate | Target |
 | ------ | ---- | -------- | ------ |
 | Scene (M5.2) | 208-byte records for every placed object at load, the transient stream, bins, the sort | 3,500 x 208 B = 0.7 MB persistent; 64k transient = 13 MB | 32 MB |
-| Trees (M5.4) | instances in the scene; their textures are the static meshes' (5 to 18 MB, counted there) | under 1 MB | 1 MB |
-| Impostors (M5.5) | one octahedral atlas per template, colour with alpha and normal with depth, 8 x 8 frames | 22 templates x 512² x 2 x 4 B x 4/3 = 62 MB uncompressed, 15 MB in BC7 | 32 MB |
-| Scatter (M5.6) | density layers (one R8 texel per primary sample), the transient instances | 1 MB a layer; 28k (retail's most) to 64k instances in the transient stream | 8 MB besides the stream |
-| Ground overlay (M5.7) | clipmap levels of colour, normal, roughness and coverage, 8 B a texel | 1024² levels from 4 cm (41 m) to 64 cm (655 m): 5 levels, 40 MB; from 2 cm, 6 levels, 48 MB | 48 MB |
-| Decals (M5.8) | boxes, the froxel grid and its lists; the atlas is loaded already | 2,048 x 64 B; a 32 x 18 x 48 grid with 32 indices each, 3.5 MB | 4 MB |
-| Particles (M5.9) | particle state, emitters, sort keys | 64k particles x 64 B = 4 MB, emitters 1k x 256 B, sort keys and indices 1 MB | 16 MB |
-| Water (M5.11) | copies of the opaque colour (RGBA16F) and depth | 12 MB at 1280 x 800, 25 MB at 1080p, 44 MB at 1440p | 48 MB |
+| Trees (M5.5) | instances in the scene; their textures are the static meshes' (5 to 18 MB, counted there) | under 1 MB | 1 MB |
+| Impostors (M5.6) | one octahedral atlas per template, colour with alpha and normal with depth, 8 x 8 frames | 22 templates x 512² x 2 x 4 B x 4/3 = 62 MB uncompressed, 15 MB in BC7 | 32 MB |
+| Scatter (M5.7) | density layers (one R8 texel per primary sample), the transient instances | 1 MB a layer; 28k (retail's most) to 64k instances in the transient stream | 8 MB besides the stream |
+| Ground overlay (M5.8) | clipmap levels of colour, normal, roughness and coverage, 8 B a texel | 1024² levels from 4 cm (41 m) to 64 cm (655 m): 5 levels, 40 MB; from 2 cm, 6 levels, 48 MB | 48 MB |
+| Decals (M5.9) | boxes, the froxel grid and its lists; the atlas is loaded already | 2,048 x 64 B; a 32 x 18 x 48 grid with 32 indices each, 3.5 MB | 4 MB |
+| Particles (M5.10) | particle state, emitters, sort keys | 64k particles x 64 B = 4 MB, emitters 1k x 256 B, sort keys and indices 1 MB | 16 MB |
+| Water (M5.12) | copies of the opaque colour (RGBA16F) and depth | 12 MB at 1280 x 800, 25 MB at 1080p, 44 MB at 1440p | 48 MB |
 
 About 190 MB in all, 2 to 3 % of a mid-range card, next to the terrain's 43 MB (M4.7).
 
@@ -279,31 +279,31 @@ About 190 MB in all, 2 to 3 % of a mid-range card, next to the terrain's 43 MB (
 | Task | Numbers |
 | ---- | ------- |
 | M5.2 | under 5,000 persistent instances; per frame a handful of transforms and fades, joints, bursts of up to 150 shown on camera jumps; per-instance cull radius and constant (4, or 5 for soldiers and vehicles), the view's zoom and far plane per frame; a cut-out prepass; a flat cull pass; the sort sized for the transparent parts (5 / 7 / 17 a frame) and the particles, 64k keys |
-| M5.3 | leaves alpha-tested at 0.5 (grass 0.15 to 0.19); tree sway from the height alone ((R + y)², retail); grass sway per vertex from `Undergrowth.dat` (0 at the root) times `TypeSwayScale` and `SwayScale` |
-| M5.4 | 143 to 2,515 trees per level; adopt as retail (`addStaticObjects`), with visibility from `OvergrowthShadowmap.raw` (sun f², sky f); full geometry to 75 m, the levels beyond to the overgrowth's view distance (250 to 900 m) |
-| M5.5 | 65 templates, 3 to 22 per level; lod 0 103 to 12,859 triangles; impostors within 32 MB |
-| M5.6 | density d gives floor(√d × 17.07)² / 17.07² instances per m²; busiest material 0.34 to 3.37 per m²; view distance 30 to 75 m, faded over its last half; 1k to 28k instances in range at retail's distances |
-| M5.7 | roads cover 0.6 to 2.9 % of the map, spread over all of it; retail texture 1 cm a texel across a 5 m road; finest overlay texel 2 to 4 cm, 1024² levels out to the 300 m fade: 5 or 6 levels, 40 to 48 MB; vertices on the ground (0.14 m worst) |
-| M5.8 | 92 live decals at most in the firefight against retail's 2,048-record pool: a capacity of 2,048 boxes, the oldest recycled; up to 13 adds a second; boxes of 3 cm to 16 m; lifetime 20 s, fade at 50 m |
-| M5.9 | 531 sprite and 115 mesh particles, 306 systems at most in the firefight; capacity 64k particles (100 times the firefight, 16 times retail's 4,000 pooled records), 4,096 emitters |
-| M5.10 | 1,472 templates of five classes; cubic curves; the gas-cloud scan and the age scale read back |
-| M5.11 | sea plane on every level; 7 levels with lakes, rivers or pools off the sea level, all flat planes |
+| M5.4 | leaves alpha-tested at 0.5 (grass 0.15 to 0.19); tree sway from the height alone ((R + y)², retail); grass sway per vertex from `Undergrowth.dat` (0 at the root) times `TypeSwayScale` and `SwayScale` |
+| M5.5 | 143 to 2,515 trees per level; adopt as retail (`addStaticObjects`), with visibility from `OvergrowthShadowmap.raw` (sun f², sky f); full geometry to 75 m, the levels beyond to the overgrowth's view distance (250 to 900 m) |
+| M5.6 | 65 templates, 3 to 22 per level; lod 0 103 to 12,859 triangles; impostors within 32 MB |
+| M5.7 | density d gives floor(√d × 17.07)² / 17.07² instances per m²; busiest material 0.34 to 3.37 per m²; view distance 30 to 75 m, faded over its last half; 1k to 28k instances in range at retail's distances |
+| M5.8 | roads cover 0.6 to 2.9 % of the map, spread over all of it; retail texture 1 cm a texel across a 5 m road; finest overlay texel 2 to 4 cm, 1024² levels out to the 300 m fade: 5 or 6 levels, 40 to 48 MB; vertices on the ground (0.14 m worst) |
+| M5.9 | 92 live decals at most in the firefight against retail's 2,048-record pool: a capacity of 2,048 boxes, the oldest recycled; up to 13 adds a second; boxes of 3 cm to 16 m; lifetime 20 s, fade at 50 m |
+| M5.10 | 531 sprite and 115 mesh particles, 306 systems at most in the firefight; capacity 64k particles (100 times the firefight, 16 times retail's 4,000 pooled records), 4,096 emitters |
+| M5.11 | 1,472 templates of five classes; cubic curves; the gas-cloud scan and the age scale read back |
+| M5.12 | sea plane on every level; 7 levels with lakes, rivers or pools off the sea level, all flat planes |
 
 **Engine calls each adapter keeps.**
 
-- Overgrowth (M5.4): `Overgrowth.con`'s console (view distance, scale, close distance, `path`,
+- Overgrowth (M5.5): `Overgrowth.con`'s console (view distance, scale, close distance, `path`,
   `preLoad`), the adoption at load (`preLoadResources`, `addStaticObjects`) and the unload; the
   quality scale VideoOptions sets; `collectShadowGeometry` stays M6's. Render, cells and atlas go.
-- Undergrowth (M5.6): `Undergrowth.load` and the unload, VideoOptions' view-distance scale and simple
+- Undergrowth (M5.7): `Undergrowth.load` and the unload, VideoOptions' view-distance scale and simple
   shader switch; the drawer's +0x3C goes with the retail render.
-- Roads (M5.7): the compiled road objects and their geometry class (`RoadCompiled`, the walk's
+- Roads (M5.8): the compiled road objects and their geometry class (`RoadCompiled`, the walk's
   hand-over), `renderer.drawRoads`, the template's textures, blend, fade and priority.
-- Decals (M5.8): `IDecalManager` (`createClient`, `addTemplate`, `update`, the time-to-live and fade
+- Decals (M5.9): `IDecalManager` (`createClient`, `addTemplate`, `update`, the time-to-live and fade
   setters, the deletion queue), `DecalObject`'s add, remove, clear, release and `setVisible`, with the
   visibility flag cleared each frame after the draw as retail's renderer does; VideoOptions' enable.
-- Particles (M5.9, M5.10): the table above, with the gas-cloud scan's `getInstances`, `getTemplate`,
+- Particles (M5.10, M5.11): the table above, with the gas-cloud scan's `getInstances`, `getTemplate`,
   `getPosition` and `getGasCloudRadius` and the age scale answered from the CPU emitters.
-- Water (M5.11): the terrain object's water settings and `Water.con`'s renderer verbs (kept since M4.6),
+- Water (M5.12): the terrain object's water settings and `Water.con`'s renderer verbs (kept since M4.6),
   the water statics' template flag.
 
 Not checked: retail's own frames (the overdraw is rasterised from the content, not measured in the

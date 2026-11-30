@@ -1,6 +1,6 @@
-# M5.12 Retail world out
+# M5.13 Retail world out
 
-Status: see the [index](../m5-world.md). After M5.4 to M5.11.
+Status: see the [index](../m5-world.md). After M5.5 to M5.12.
 
 ## Scope
 

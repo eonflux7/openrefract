@@ -1,4 +1,4 @@
-# M5.11 Water
+# M5.12 Water
 
 Status: see the [index](../m5-world.md). After M5.1.
 
@@ -12,7 +12,7 @@ Water as a native surface (decision 8).
   the water's depth over the heightfield. It needs a copy of the opaque scene's colour, made once a
   frame before the transparent draws, only when water is visible, at half resolution unless that
   shows; the depth is read in place, bound read-only while the water tests against it. The water's
-  height is published for emitters held to the surface (M5.9).
+  height is published for emitters held to the surface (M5.10).
 - **Bodies.** Any mesh can carry the surface; an optional infinite plane at a height draws the open
   sea out to the view's far plane.
 - **The import.** The water statics' materials become the water surface, with the terrain object's

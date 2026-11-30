@@ -447,8 +447,8 @@ and the culling pass only removed those outside the view. Occlusion culling is M
   binned and shaded as registered instances, by a culling dispatch of their own. A stream reserves
   its capacity, which its bins count as that many instances. `BF2_REND_VK_TEST_STREAM=<n>` (and
   `BF2_REND_VK_TEST_STREAM_AT=<x>,<y>,<z>`) starts a test producer, a grid of turning copies of a
-  placed mesh, until M5.6's scatter replaces it. `BF2_REND_VK_CULL_IGNORE_ZOOM=1` culls as if
-  unmagnified, for checking that a zoomed view draws further (until M5.13).
+  placed mesh, until M5.7's scatter replaces it. `BF2_REND_VK_CULL_IGNORE_ZOOM=1` culls as if
+  unmagnified, for checking that a zoomed view draws further (until M5.14).
 The timing file's counts add `gpuscene prepass bins`, `gpuscene stream rows`, the blended draws and
 the dropped blended draws (past the list's capacity), and the walk's `scene walk objects`,
 `geometries`, `shown` and `pushes`.
@@ -1533,3 +1533,8 @@ Newest last. A decision that replaces an earlier one says so.
   pipeline that picks the material model per draw, which premultiplied blending allows. The retail
   layer finds the scene's changes by comparing every registered geometry each frame (owner
   decision, M5.2).
+- 2026-11-30: M5.2's scene walk checks every object on the map each frame and raised the CPU's
+  median over M4.7's, though almost nothing it checks has changed. New task M5.3, before the trees:
+  walk only what the engine updates (its update lists) and what its frustum walk visited, keep each
+  instance's hidden state between syncs, and re-check the rest round robin (progress/m5/03; later
+  tasks renumbered). The engine's frustum walk stays (owner decision, after M5.2).

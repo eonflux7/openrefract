@@ -217,7 +217,7 @@ struct SortPush
 static_assert(sizeof(SortPush) == 48, "SortPush matches sort.slang");
 
 // The blended list's capacity: the transparent parts M5.1 counted (17 a frame at most) and the
-// particles M5.9 adds (decision 7; M5.1 sized the sort for 64k keys). sort.slang sorts it in tiles
+// particles M5.10 adds (decision 7; M5.1 sized the sort for 64k keys). sort.slang sorts it in tiles
 // of 1024 keys.
 constexpr uint32_t kBlendedCapacity = 65536;
 constexpr uint32_t kSortTileKeys = 1024;
@@ -1829,7 +1829,7 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& view)
     constants.lod[3] = kCrossfadeBand;
     constants.view[0] = view.zoom > 0.0f ? view.zoom : 1.0f;
     // [TEMP] BF2_REND_VK_CULL_IGNORE_ZOOM=1 culls as if unmagnified, to check that a zoomed view
-    // draws further (tools/rendvk/scene-views.txt). [RETIRE-WHEN: m5-close] M5.13 drops it.
+    // draws further (tools/rendvk/scene-views.txt). [RETIRE-WHEN: m5-close] M5.14 drops it.
     static const bool ignoreZoom = [] {
         const char* env = std::getenv("BF2_REND_VK_CULL_IGNORE_ZOOM");
         return env && env[0] == '1';
@@ -1885,7 +1885,7 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& view)
 // instances among those with levels, and streams a grid of that many turning copies of it, culled by
 // the cull of its first instance and centred at BF2_REND_VK_TEST_STREAM_AT=<x>,<y>,<z> or else two
 // grid widths beside that instance. Logged with its centre.
-// [RETIRE-WHEN: m5-scatter] M5.6's scatter is a real producer of the stream; the test goes then.
+// [RETIRE-WHEN: m5-scatter] M5.7's scatter is a real producer of the stream; the test goes then.
 struct TestStream
 {
     bool done = false;

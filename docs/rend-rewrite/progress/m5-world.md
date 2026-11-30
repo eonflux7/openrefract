@@ -13,17 +13,18 @@ task can move as long as those come first.
 | ----- | ------------------------------------------------------- | ------ | ------------- |
 | M5.1  | [World census](m5/01-world-census.md)                   | done   |               |
 | M5.2  | [GPU-resident scene](m5/02-gpu-resident-scene.md)       | done   | M5.1          |
-| M5.3  | [Foliage surface](m5/03-foliage-surface.md)             | todo   | M5.1          |
-| M5.4  | [Trees](m5/04-trees.md)                                 | todo   | M5.2, M5.3    |
-| M5.5  | [Foliage levels and impostors](m5/05-foliage-levels.md) | todo   | M5.4          |
-| M5.6  | [Scatter](m5/06-scatter.md)                             | todo   | M5.2, M5.3    |
-| M5.7  | [Ground overlay and roads](m5/07-ground-overlay.md)     | todo   | M5.1          |
-| M5.8  | [Clustered decals](m5/08-clustered-decals.md)           | todo   | M5.1          |
-| M5.9  | [GPU particles](m5/09-gpu-particles.md)                 | todo   | M5.2          |
-| M5.10 | [Particle import](m5/10-particle-import.md)             | todo   | M5.9          |
-| M5.11 | [Water](m5/11-water.md)                                 | todo   | M5.1          |
-| M5.12 | [Retail world out](m5/12-retail-world-out.md)           | todo   | M5.4 to M5.11 |
-| M5.13 | [Close](m5/13-close.md)                                 | todo   | all           |
+| M5.3  | [Scene walk split](m5/03-scene-walk-split.md)           | todo   | M5.2          |
+| M5.4  | [Foliage surface](m5/04-foliage-surface.md)             | todo   | M5.1          |
+| M5.5  | [Trees](m5/05-trees.md)                                 | todo   | M5.3, M5.4    |
+| M5.6  | [Foliage levels and impostors](m5/06-foliage-levels.md) | todo   | M5.5          |
+| M5.7  | [Scatter](m5/07-scatter.md)                             | todo   | M5.2, M5.4    |
+| M5.8  | [Ground overlay and roads](m5/08-ground-overlay.md)     | todo   | M5.1          |
+| M5.9  | [Clustered decals](m5/09-clustered-decals.md)           | todo   | M5.1          |
+| M5.10 | [GPU particles](m5/10-gpu-particles.md)                 | todo   | M5.2          |
+| M5.11 | [Particle import](m5/11-particle-import.md)             | todo   | M5.10         |
+| M5.12 | [Water](m5/12-water.md)                                 | todo   | M5.1          |
+| M5.13 | [Retail world out](m5/13-retail-world-out.md)           | todo   | M5.5 to M5.12 |
+| M5.14 | [Close](m5/14-close.md)                                 | todo   | all           |
 
 ## Decisions
 
@@ -107,7 +108,7 @@ same day). The full entries, dated, are in the
     M5 leaves two hooks so M6 changes no interface: every native forward surface calls one air
     function on its lit colour (blended draws in premultiplied form), which returns its input
     unchanged until M6; and each view carries a range, set from retail's far plane until M6
-    derives it from the fog. M5's maps draw without fog until then, and M5.5's crossfade is tuned
+    derives it from the fog. M5's maps draw without fog until then, and M5.6's crossfade is tuned
     without the haze that would hide some of its pops; M6 may loosen it.
 
 ## Summary
@@ -133,7 +134,7 @@ Starting points, from M3, M4 and a first read (nothing run yet; M5.1 checks it):
 - The undergrowth's load reads per-patch records of `terraindata.raw` through the terrain adapter
   (M4.6); its scatter takes the world-space textures instead (M4 decision 8).
 - The adapter's overgrowth and undergrowth occlusion queries (`+0x38`, `+0x3C`) answer "not
-  occluded" (M3.7); M5.4 and M5.6 find out whether anything still asks.
+  occluded" (M3.7); M5.5 and M5.7 find out whether anything still asks.
 - The scene is CPU-planned: each live instance is touched every frame, the CPU sums each bin's
   capacity and sorts and records the transparent draws, and only the CPU writes instances. M5's
   scale and its GPU producers need it GPU-resident first (decision 10, M5.2).
@@ -150,14 +151,14 @@ how):
 - M5.2 takes changes from the objects, not the walk: the walk is frustum-bound, so it would leave
   out-of-view objects stale for M6's shadow views and mistake "not walked" for hidden. Culling is by
   projected size per view, with retail's threshold converted; the fade is stateless.
-- M5.3: tree sway weights from height alone; the leaf occlusion is imported per vertex.
-- M5.5 is justified by M6's draw distance and shadows rather than M5's tree load (about 1,440 trees
-  in range at most); it starts from M5.4's measured cost and may move after M5.11.
-- M5.6: the import converts retail's lattice into a plain density.
-- M5.7: a coarse whole-terrain level under the clipmap, so roads reach beyond it.
-- M5.8: decals filter by owner instead of face clipping; the drawn-last-frame test reads the GPU
+- M5.4: tree sway weights from height alone; the leaf occlusion is imported per vertex.
+- M5.6 is justified by M6's draw distance and shadows rather than M5's tree load (about 1,440 trees
+  in range at most); it starts from M5.5's measured cost and may move after M5.12.
+- M5.7: the import converts retail's lattice into a plain density.
+- M5.8: a coarse whole-terrain level under the clipmap, so roads reach beyond it.
+- M5.9: decals filter by owner instead of face clipping; the drawn-last-frame test reads the GPU
   visibility bits.
-- M5.9: depth-buffer and plane collision, held to a plane's height, the sun's visibility.
-- M5.11: no depth copy; the colour copy at half resolution unless that shows.
+- M5.10: depth-buffer and plane collision, held to a plane's height, the sun's visibility.
+- M5.12: no depth copy; the colour copy at half resolution unless that shows.
 - Fog stays M6's (decision 12); M5.2 adds the air hook and the view's range, and every new surface
   calls the hook.

@@ -1,6 +1,6 @@
-# M5.10 Particle import
+# M5.11 Particle import
 
-Status: see the [index](../m5-world.md). After M5.9.
+Status: see the [index](../m5-world.md). After M5.10.
 
 ## Scope
 

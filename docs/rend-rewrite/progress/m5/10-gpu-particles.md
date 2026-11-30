@@ -1,11 +1,11 @@
-# M5.9 GPU particles
+# M5.10 GPU particles
 
 Status: see the [index](../m5-world.md). After M5.2.
 
 ## Scope
 
 A native particle system simulated, sorted and drawn on the GPU (decision 7). It knows no retail
-template; M5.10 brings the retail effects into it.
+template; M5.11 brings the retail effects into it.
 
 - **Emitters.** An emitter description: spawn (rate, bursts, distance moved), shape, initial ranges
   (velocity, size, rotation, colour, lifetime), forces (gravity, drag, wind), curves over the
@@ -23,7 +23,7 @@ template; M5.10 brings the retail effects into it.
   stream and interleave with transparent meshes. Lit by the sun and the ambient, with the sun's
   visibility at the particle (the terrain's baked shadow now, M6's cascades later; 391 retail
   templates darken in shade), softened where they meet opaque depth, and through the air hook's
-  premultiplied form (M5.2); the lighting reads the froxel grid (M5.8) once M6's clustered lights fill it.
+  premultiplied form (M5.2); the lighting reads the froxel grid (M5.9) once M6's clustered lights fill it.
   Mesh particles write their range of the scene's transient instance stream (M5.2) and draw with
   their scene materials.
 - **First person.** Emitters can draw in the overlay layer with its view, after the world, as the

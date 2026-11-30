@@ -1,6 +1,6 @@
-# M5.4 Trees
+# M5.5 Trees
 
-Status: see the [index](../m5-world.md). After M5.2 and M5.3.
+Status: see the [index](../m5-world.md). After M5.3 and M5.4.
 
 ## Scope
 
@@ -18,7 +18,7 @@ The vanilla trees, drawn where the level places them (decisions 1 and 2).
   found it worth keeping; M6 decides whether its cascades replace it near the camera. Nothing
   is handed to the scene per frame. Instances leave with the level.
 - **The import.** The static import translates the trees' vegetation techniques (leaf and trunk) into
-  the foliage surface and the standard surface, with the wind weights M5.3 sets.
+  the foliage surface and the standard surface, with the wind weights M5.4 sets.
 - The adapter's occlusion queries (+0x38, +0x3C): M5.1 found nothing calls +0x38 outside the drawer
   and only the retail undergrowth render calls +0x3C, so they go with the retail render.
 
