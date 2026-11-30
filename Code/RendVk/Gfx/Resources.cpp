@@ -687,7 +687,7 @@ Texture Device::createTexture(const TextureDesc& desc)
         view.image = r.image;
         view.viewType = desc.type == TextureType::tex3D ? VK_IMAGE_VIEW_TYPE_3D
                         : desc.type == TextureType::cube ? VK_IMAGE_VIEW_TYPE_CUBE
-                        : desc.layers > 1                ? VK_IMAGE_VIEW_TYPE_2D_ARRAY
+                        : desc.layers > 1 || desc.array  ? VK_IMAGE_VIEW_TYPE_2D_ARRAY
                                                          : VK_IMAGE_VIEW_TYPE_2D;
         view.format = info.format;
         view.components = {vkComponent(desc.swizzle.r), vkComponent(desc.swizzle.g), vkComponent(desc.swizzle.b),

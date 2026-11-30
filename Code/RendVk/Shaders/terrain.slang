@@ -7,10 +7,9 @@
 //   by the camera distance, plus the border code's delta always);
 // - the ring: its grid placed by the ring patch's rows, its heights times the secondary y scale.
 // Since M3.10 the surface is the native terrain surface (Shaders/terrainsurface.slang), evaluated
-// for the draw's tile (a patch or a ring patch) with the material instance the import made
-// (Import/Terrain.cpp), and lit by the frame's light. A patch's lightmap gives the baked inputs as
-// the mesh imports read theirs: green the sun's visibility (the shadow input), blue the sky's
-// visibility (occlusion). The ring has no lightmap.
+// with the material instance the import made (Import/Terrain.cpp) and lit by the frame's light;
+// since M4.3 its maps, the baked shadow and occlusion among them, are world-space textures in the
+// instance, so the patches and the ring pass only their geometry.
 // Not drawn: point lights and dynamic shadows (M6), fog (M6), the underwater tint and layer (M5).
 //
 // The records live in one transient buffer, at the offsets the push constants give; their layouts
@@ -54,8 +53,6 @@ struct PatchRecord
 {
     uint4 vertices;  // buffer, offset, stride
     float4 origin;   // x, z
-    TerrainTile tile;
-    uint4 baked;     // x: the lightmap
 };
 
 // Terrain.cpp, RingRecord.
@@ -65,7 +62,6 @@ struct RingRecord
     uint4 grid;      // buffer, offset, stride
     float4 rowX;     // world x = dot(float3(x, z, 1), rowX.xyz)
     float4 rowZ;
-    TerrainTile tile;
 };
 
 Globals loadGlobals()
@@ -75,12 +71,12 @@ Globals loadGlobals()
 
 PatchRecord loadPatch()
 {
-    return g_buffers[push.tableBuffer].Load<PatchRecord>(push.recordsOffset + push.index * 80);
+    return g_buffers[push.tableBuffer].Load<PatchRecord>(push.recordsOffset + push.index * 32);
 }
 
 RingRecord loadRing()
 {
-    return g_buffers[push.tableBuffer].Load<RingRecord>(push.recordsOffset + push.index * 96);
+    return g_buffers[push.tableBuffer].Load<RingRecord>(push.recordsOffset + push.index * 64);
 }
 
 // The four bytes of a D3DCOLOR element as D3D9 reads them: x is the third byte, y the second, z the
@@ -95,18 +91,15 @@ float3 unitOr(float3 v, float3 fallback)
     return dot(v, v) > 0.0 ? normalize(v) : fallback;
 }
 
-// The pixel's colour: the terrain surface of `tile` at the point, lit, with the baked shadow and
-// occlusion.
-float4 shadeTerrain(FrameConstants f, uint materialBuffer, uint address, TerrainTile tile, float3 world, float3 normal,
-                    float2 tileUv, float shadow, float occlusion)
+// The pixel's colour: the terrain surface at the point, lit.
+float4 shadeTerrain(FrameConstants f, uint materialBuffer, uint address, float3 world, float3 normal)
 {
     TerrainPoint p;
     p.position = world;
     p.normal = unitOr(normal, float3(0.0, 1.0, 0.0));
-    p.tileUv = tileUv;
     p.viewDistance = length(world - f.cameraPosition.xyz);
-    SurfaceInputs s = evaluateTerrain(materialBuffer, address, tile, p);
-    s.occlusion *= occlusion;
+    float shadow;
+    SurfaceInputs s = evaluateTerrain(materialBuffer, address, p, shadow);
     LightInputs li;
     li.shadow = shadow;
     li.irradiance = float3(0.0, 0.0, 0.0);
@@ -118,7 +111,6 @@ struct PatchOut
     float4 position : SV_Position;
     float3 world : WORLD;
     float3 normal : NORMAL;
-    float2 grid : GRID;  // column and row over the patch size: 0 to 1 across the patch
 };
 
 [shader("vertex")]
@@ -153,34 +145,15 @@ PatchOut vsPatch(uint vertex : SV_VulkanVertexID)
     o.position = worldToClip(f, world);
     o.world = world;
     o.normal = float3(colourBytes(normalWord)) / 255.0 * 2.0 - 1.0;
-    o.grid = float2(cell.xy) / g.scale.w;
     return o;
-}
-
-// A patch map's coordinate that puts the patch's edges on the map's outer texel centres.
-float2 texelCentred(uint texture, float2 uv)
-{
-    uint w, h;
-    g_textures2D[texture].GetDimensions(w, h);
-    const float2 size = max(float2(w, h), 1.0);
-    return uv * ((size - 1.0) / size) + 0.5 / size;
 }
 
 [shader("fragment")]
 float4 psPatch(PatchOut i) : SV_Target0
 {
     const Globals g = loadGlobals();
-    const PatchRecord p = loadPatch();
     const FrameConstants f = loadFrame(push.frameBuffer, push.frameOffset);
-    float shadow = 1.0;
-    float occlusion = 1.0;
-    if (p.baked.x != 0)
-    {
-        const float4 lightmap = g_textures2D[p.baked.x].Sample(g_samplers[f.light.params.x], texelCentred(p.baked.x, i.grid));
-        shadow = lightmap.g;
-        occlusion = lightmap.b;
-    }
-    return shadeTerrain(f, g.header.x, g.header.y, p.tile, i.world, i.normal, i.grid, shadow, occlusion);
+    return shadeTerrain(f, g.header.x, g.header.y, i.world, i.normal);
 }
 
 struct RingOut
@@ -188,7 +161,6 @@ struct RingOut
     float4 position : SV_Position;
     float3 world : WORLD;
     float3 normal : NORMAL;
-    float2 uv : UV;  // the ring grid's texture coordinate: 0 to 1 across the ring patch
 };
 
 [shader("vertex")]
@@ -203,7 +175,6 @@ RingOut vsRing(uint vertex : SV_VulkanVertexID)
     const uint gridAddress = r.grid.y + vertex * r.grid.z;
     const uint xz = gb.Load(gridAddress);
     const float2 local = float2(int(xz << 16) >> 16, int(xz) >> 16);  // short2
-    const float2 uv = halves ? unpackHalf2x16ToFloat(gb.Load(gridAddress + 4)) : asfloat(gb.Load2(gridAddress + 4));
 
     const ByteAddressBuffer vb = g_buffers[r.vertices.x];
     const float height = asfloat(vb.Load(r.vertices.y + vertex * 4));
@@ -220,7 +191,6 @@ RingOut vsRing(uint vertex : SV_VulkanVertexID)
     o.position = worldToClip(f, world);
     o.world = world;
     o.normal = normal;
-    o.uv = uv;
     return o;
 }
 
@@ -228,7 +198,6 @@ RingOut vsRing(uint vertex : SV_VulkanVertexID)
 float4 psRing(RingOut i) : SV_Target0
 {
     const Globals g = loadGlobals();
-    const RingRecord r = loadRing();
     const FrameConstants f = loadFrame(push.frameBuffer, push.frameOffset);
-    return shadeTerrain(f, g.header.x, g.header.z, r.tile, i.world, i.normal, i.uv, 1.0, 1.0);
+    return shadeTerrain(f, g.header.x, g.header.z, i.world, i.normal);
 }

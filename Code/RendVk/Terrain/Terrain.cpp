@@ -1,4 +1,4 @@
-// rend-rewrite M2.9, M3.10: the terrain on the GPU; see Terrain.h.
+// rend-rewrite M2.9, M3.10, M4.3: the terrain on the GPU; see Terrain.h.
 #include "Terrain.h"
 
 #include "../D3D9Off/Bridge.h"
@@ -31,10 +31,8 @@ struct PatchRecord
 {
     uint32_t vertices[4];   // buffer, offset, stride
     float origin[4];
-    material::gpu::TerrainTile tile;
-    uint32_t baked[4];      // the lightmap
 };
-static_assert(sizeof(PatchRecord) == 80, "PatchRecord matches terrain.slang");
+static_assert(sizeof(PatchRecord) == 32, "PatchRecord matches terrain.slang");
 
 struct RingRecord
 {
@@ -42,9 +40,8 @@ struct RingRecord
     uint32_t grid[4];      // buffer, offset, stride
     float rowX[4];
     float rowZ[4];
-    material::gpu::TerrainTile tile;
 };
-static_assert(sizeof(RingRecord) == 96, "RingRecord matches terrain.slang");
+static_assert(sizeof(RingRecord) == 64, "RingRecord matches terrain.slang");
 
 // Shaders/terrain.slang, Push.
 struct Push
@@ -226,8 +223,6 @@ void drawPatches(gfx::CommandList& cmd, const Frame& f)
         }
         r.origin[0] = p.origin[0];
         r.origin[1] = p.origin[1];
-        r.tile = material::terrain::tile(p.tile, "terrain patch");
-        r.baked[0] = device->descriptor(p.lightmap);
         *out++ = r;
     }
 
@@ -289,7 +284,6 @@ void drawRing(gfx::CommandList& cmd, const Frame& f)
         r.rowZ[0] = p.placement[1];
         r.rowZ[1] = p.placement[5];
         r.rowZ[2] = p.placement[13];
-        r.tile = material::terrain::tile(p.tile, "terrain ring patch");
         *out++ = r;
     }
 

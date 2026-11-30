@@ -1,4 +1,4 @@
-// rend-rewrite M3.10: the terrain surface; see TerrainSurface.h.
+// rend-rewrite M3.10, M4.3: the terrain surface; see TerrainSurface.h.
 #include "TerrainSurface.h"
 
 #include "../D3D9Off/Bridge.h"
@@ -36,6 +36,15 @@ uint32_t descriptor(gfx::Device* device, gfx::Texture t)
     return device && t ? device->descriptor(t) : 0;
 }
 
+gpu::TerrainMap map(const Map& m, uint32_t texture)
+{
+    gpu::TerrainMap r{};
+    r.texture.x = m.texture ? texture : 0u;
+    r.placement = f4(m.originX, m.originZ, m.spacingX > 0.0f ? 1.0f / m.spacingX : 0.0f,
+                     m.spacingZ > 0.0f ? 1.0f / m.spacingZ : 0.0f);
+    return r;
+}
+
 } // namespace
 
 ModelId model()
@@ -59,7 +68,7 @@ Block block(const Desc& desc)
     const uint32_t layers = std::min<uint32_t>(desc.layerCount, gpu::kTerrainLayers);
     s.header.x = layers;
     s.header.y = device ? device->sampler(desc.layerSampler) : 0;
-    s.header.z = device ? device->sampler(desc.tileSampler) : 0;
+    s.header.z = device ? device->sampler(desc.mapSampler) : 0;
     s.fade = f4(desc.fadeStart, desc.fadeEnd, desc.farRoughness, 0.0f);
     s.triplanar = f4(desc.triplanarThresholds[0], desc.triplanarThresholds[1], desc.triplanarThresholds[2], 0.0f);
     for (int v = 0; v < kVariations; ++v)
@@ -83,23 +92,20 @@ Block block(const Desc& desc)
         l.colour = f4(in.colourFactor[0], in.colourFactor[1], in.colourFactor[2], in.roughness);
         l.scale = scale(in.mapping);
         l.params.x = projection(in.mapping);
-        l.params.y = in.weightMap ? 1u : 0u;
+        l.params.y = in.weightSlice;
         l.params.z = in.weightChannel & 3u;
+        l.params.w = in.farColourFromMean ? gpu::kTerrainFarFromMean : 0u;
         l.shape = f4(in.normalScale, 0.0f, 0.0f, 0.0f);
+        l.fadeTo = f4(in.farColour[0], in.farColour[1], in.farColour[2],
+                      in.farRoughness < 0.0f ? in.roughness : in.farRoughness);
     }
+    s.macro = map(desc.macro, colourDescriptor(desc.macro.texture, desc.name, "macro colour"));
+    s.weights = map(desc.weights, descriptor(device, desc.weights.texture));
+    s.weights.texture.y = std::min<uint32_t>(desc.weightSlices, gpu::kTerrainWeightSlices);
+    s.strength = map(desc.strength, descriptor(device, desc.strength.texture));
+    s.baked = map(desc.baked, descriptor(device, desc.baked.texture));
+    s.baked.texture.y = uint32_t(desc.shadowChannel) | (uint32_t(desc.occlusionChannel) << 8);
     return b;
-}
-
-gpu::TerrainTile tile(const Tile& t, const char* name)
-{
-    gfx::Device* const device = bridge::device();
-    gpu::TerrainTile r{};
-    r.maps.x = colourDescriptor(t.colour, name, "macro colour");
-    r.maps.y = descriptor(device, t.weights[0]);
-    r.maps.z = descriptor(device, t.weights[1]);
-    r.maps.w = descriptor(device, t.strength);
-    r.params.x = t.layerMask;
-    return r;
 }
 
 Instance create(const Desc& desc)

@@ -1,41 +1,42 @@
-// rend-rewrite M3.10: the terrain surface, the native shading model for heightfield terrain.
+// rend-rewrite M3.10, M4.3: the terrain surface, the native shading model for heightfield terrain.
 //
-// It takes a world position, a normal and the texture coordinates of the terrain tile the point
-// lies in (0 to 1 across the tile), so any terrain geometry can draw it. A terrain is drawn in
-// tiles; each tile has its own maps (Tile): a macro colour, two weight maps and a strength map,
-// which cover the tile with their edge texels centred on its edges, so neighbouring tiles that
-// share their edge texels meet without a seam. The block (Desc) holds what the whole terrain
-// shares: its layers, its variation terms and the distances the layers fade over. Its blocks are
-// gpu::TerrainSurface and gpu::TerrainLayer (Material/Blocks.h); Shaders/terrainsurface.slang
-// evaluates them into the lighting's inputs (Shaders/material.slang, SurfaceInputs):
+// It takes a world position and a normal, so any terrain geometry can draw it. Its inputs are the
+// block (Desc): its layers, its variation terms, the distances the layers fade over, and its maps,
+// textures over the world's x and z sampled by world position (Map: each with its own origin and
+// texel spacing): a macro colour, the layers' weights, the variation terms' strengths, and baked
+// shadow and occlusion. Every map is optional. Its blocks are gpu::TerrainSurface and
+// gpu::TerrainLayer (Material/Blocks.h); Shaders/terrainsurface.slang evaluates them into the
+// lighting's inputs (Shaders/material.slang, SurfaceInputs) and a shadow input:
 //
 // - plane weights: b = max(|normal| - triplanarThresholds, 0), w = b / (b.x + b.y + b.z), the top
 //   plane alone where the sum is 0. A projected texture reads (x, z) * topScale on the top plane
 //   and, for the triplanar projection, (z, y) and (x, y) on the planes facing x and z, scaled by
 //   sideScale and offset along y by sideOffset, blended by w;
-// - layer i's weight is its channel of its weight map, 0 where the tile's mask leaves it out or the
-//   map is absent; the weights' remainder, r = max(1 - sum, 0), is neutral: colour 1, the far
+// - layer i's weight is its channel of its slice of the weights (0 without the map); the weights
+//   are meant to sum to 1, and their remainder, r = max(1 - sum, 0), is neutral: colour 1, the far
 //   roughness, the geometry's normal;
-// - detail colour = sum(weight * colourFactor * colour texture) + r; detail roughness and normal
-//   likewise (each layer's normal map in its planes' frames, the side normal map on the side
-//   planes);
-// - the fade, f = clamp((view distance - fadeStart) / (fadeEnd - fadeStart), 0, 1), takes the
-//   detail towards neutral: colour 1, the far roughness, the geometry's normal;
-// - base colour = macro colour * mix(detail colour, 1, f) * the variation terms. A term with a
-//   texture is max(mix(1, 2 * v, s), 0) ^ contrast, where v is its texture's channel (the top
-//   plane's channel on the top plane, the side channel on the side planes) and s its channel of
-//   the strength map (1 where the map is absent) times mix(nearStrength, 1, f): a mid-grey texel
-//   leaves the colour as it is;
-// - metalness 0, occlusion 1, opaque. Occlusion and shadow are the drawing pass's own inputs, as
-//   baked light is for meshes.
+// - the fade, f = clamp((view distance - fadeStart) / (fadeEnd - fadeStart), 0, 1), takes each
+//   layer towards its far values: colour_i = mix(colourFactor * colour texture, farColour, f),
+//   roughness_i = mix(roughness, farRoughness_i, f); detail colour = sum(weight * colour_i) + r,
+//   detail roughness likewise; the far colour is by default the colour texture's mean (its last
+//   mip) times the factor, the far roughness the layer's own;
+// - normal = normalize(mix(normalize(sum(weight * layer normal) + r * normal), normal, f)), each
+//   layer's normal map read in its planes' frames, the side normal map on the side planes;
+// - base colour = macro colour * detail colour * the variation terms. A term with a texture is
+//   max(mix(1, 2 * v, s), 0) ^ contrast, where v is its texture's channel (the top plane's channel
+//   on the top plane, the side channel on the side planes) and s its channel of the strength map
+//   (1 where the map is absent) times mix(nearStrength, 1, f): a mid-grey texel leaves the colour
+//   as it is;
+// - occlusion and shadow are their channels of the baked map (1 without it or the channel);
+//   metalness 0, opaque.
 //
 // Colour textures (layer colours and the macro colour) are sampled through their sRGB views, as the
-// standard surface's are; weight, strength, variation and normal maps are linear. Layers and
-// variations share a wrapping sampler, the tile maps a clamping one.
+// standard surface's are; weight, strength, variation, baked and normal maps are linear. Layers and
+// variations share a wrapping sampler, the maps a clamping one.
 //
 // A native model (README, Rules). Its pipelines belong to the geometry that draws it: the terrain
 // geometry supplies the points (Shaders/terrain.slang), so the model registers no pass entries.
-// Design: docs/rend-rewrite/ (M3.10).
+// Design: docs/rend-rewrite/ (M3.10, M4.3).
 #ifndef RENDVK_MATERIAL_TERRAIN_SURFACE_H
 #define RENDVK_MATERIAL_TERRAIN_SURFACE_H
 
@@ -74,8 +75,13 @@ struct Layer
     float roughness = 1.0f;
     float normalScale = 1.0f;
     Mapping mapping;
-    uint8_t weightMap = 0;      // the tile's weight map, 0 or 1
+    uint8_t weightSlice = 0;    // the weights' array slice
     uint8_t weightChannel = 0;  // red, green, blue or alpha: 0 to 3
+    // What the layer fades to: by default the colour texture's mean times the factor (white
+    // without a texture) and the layer's roughness.
+    bool farColourFromMean = true;
+    float farColour[3] = {1.0f, 1.0f, 1.0f};  // linear RGB, when not from the mean
+    float farRoughness = -1.0f;               // below 0: the layer's roughness
 };
 
 struct Variation
@@ -84,10 +90,24 @@ struct Variation
     Mapping mapping;
     uint8_t topChannel = 0;
     uint8_t sideChannel = 0;
-    uint8_t strengthChannel = 0;  // of the tile's strength map
+    uint8_t strengthChannel = 0;  // of the strength map
     float nearStrength = 1.0f;
     float contrast = 1.0f;
 };
+
+// A texture over the world's x and z: texel (i, j) is centred at world x = originX + i * spacingX,
+// z = originZ + j * spacingZ (rows along z), clamped at its edges.
+struct Map
+{
+    gfx::Texture texture;  // null: absent
+    float originX = 0.0f;
+    float originZ = 0.0f;
+    float spacingX = 1.0f;  // world units per texel, above 0
+    float spacingZ = 1.0f;
+};
+
+// Which channel of the baked map holds what; kNoChannel reads 1.
+constexpr uint8_t kNoChannel = 0xFF;
 
 struct Desc
 {
@@ -102,8 +122,16 @@ struct Desc
     float farRoughness = 1.0f;
     float triplanarThresholds[3] = {0.0f, 0.0f, 0.0f};
 
+    Map macro;     // the macro colour (sampled through its sRGB view); absent: white
+    Map weights;   // a 2D array (gfx::TextureDesc::array) of the layers' weights; absent: 0
+    uint32_t weightSlices = 0;
+    Map strength;  // the variation terms' strengths, a term per channel; absent: 1
+    Map baked;     // baked shadow and occlusion
+    uint8_t shadowChannel = kNoChannel;
+    uint8_t occlusionChannel = kNoChannel;
+
     gfx::SamplerDesc layerSampler = wrapSampler();
-    gfx::SamplerDesc tileSampler = clampSampler();
+    gfx::SamplerDesc mapSampler = clampSampler();
 
     static gfx::SamplerDesc wrapSampler()
     {
@@ -117,15 +145,6 @@ struct Desc
         s.addressU = s.addressV = s.addressW = gfx::AddressMode::clamp;
         return s;
     }
-};
-
-// One tile's maps.
-struct Tile
-{
-    gfx::Texture colour;      // the macro colour; null: white
-    gfx::Texture weights[2];  // the layers' weights, a layer per channel
-    gfx::Texture strength;    // the variation terms' strengths, a term per channel; null: 1
-    uint32_t layerMask = ~0u; // bit i: layer i may be drawn on this tile
 };
 
 // The instance's block: the surface, then every layer slot.
@@ -142,10 +161,6 @@ ModelId model();
 // The block of `desc`, with its textures' table indices. Needs the graphics device for the
 // indices and samplers: without one every texture is absent.
 Block block(const Desc& desc);
-
-// The tile record of `tile`, which the drawing pass hands the shader with each draw. `name` names
-// the tile in logs.
-gpu::TerrainTile tile(const Tile& tile, const char* name);
 
 // Creates an instance of the terrain surface (Material.h, create): opaque, one-sided.
 Instance create(const Desc& desc);

@@ -11,9 +11,9 @@
 // Draw: the terrain draws in one pass into the scene (Shaders/terrain.slang), where retail draws
 // it twice (the lightmap into a screen-size light target, then the colour passes, one per detail
 // layer): every visible node of every patch with the LOD index buffer. Since M3.10 its surface is
-// the native terrain surface (Material/TerrainSurface.h): each patch and each ring patch is a
-// tile, with the material instances the retail import made (Import/Terrain.h), and a patch's
-// lightmap gives the shadow and occlusion inputs. The surrounding patches out to the horizon draw
+// the native terrain surface (Material/TerrainSurface.h), with the material instances the retail
+// import made (Import/Terrain.h); since M4.3 their world-space maps carry the macro colour, weights,
+// strengths and baked shadow and occlusion, so a draw names only its geometry. The surrounding patches out to the horizon draw
 // after the world queues, as retail draws them. The CPU half (the culler's LOD and visibility, the
 // crack fixup, the morph limits) stays retail; the Vulkan world pass (Terrain/TerrainWorldPass.inc)
 // hands its results over in a Frame. This geometry is the retail layer's until M4 replaces it. No
@@ -82,8 +82,6 @@ struct Patch
 {
     const PatchGeometry* geometry = nullptr;
     float origin[2] = {0.0f, 0.0f};  // world x and z of its first vertex
-    material::terrain::Tile tile;
-    gfx::Texture lightmap;           // green: the sun's visibility; blue: the sky's
 };
 
 // One draw: indices of the LOD index buffer drawn with patch `patch`'s vertices at LOD `lod`.
@@ -101,7 +99,6 @@ struct RingPatch
     const RingPatchGeometry* geometry = nullptr;
     bool corner = false;           // the corner grid, else the side grid
     float placement[16] = {};      // the grid's x and z into the world (D3D9 row-vector order)
-    material::terrain::Tile tile;
 };
 
 // What one frame of the terrain draws, filled by the world pass from the Terrain object.

@@ -1,15 +1,18 @@
-// rend-rewrite M3.10: the terrain surface's start-up check; see Check.h.
+// rend-rewrite M3.10, M4.3: the terrain surface's start-up check; see Check.h.
 // Shaders/terrainsurfacecheck.slang.
 //
-// Four terrain-surface cases, one pixel column each, with 1x1 textures so every texture reads one
-// known texel wherever it is sampled:
+// Four terrain-surface cases, one pixel column each, with 1x1 textures so every texture and map
+// reads one known texel wherever it is sampled:
 //   0. a level point near the camera: two layers (one with a normal map, one triplanar with its
-//      own side colour), their weights' remainder, the macro colour and both variation terms at
-//      their near strength;
+//      own side colour), their weights' remainder, the macro colour, both variation terms at
+//      their near strength, and the baked map's shadow and occlusion channels;
 //   1. a steep point halfway through the fade: the triplanar planes, the side colour and the side
-//      channel of the variation term, the normal map's frame on a slope;
-//   2. a point past the fade with no macro colour and no strength map: the layers are gone;
-//   3. a tile whose mask leaves one layer out, and a weight map that is absent.
+//      channel of the variation term, the normal map's frame on a slope, and the layers' far
+//      values (the first its texture's mean, the second fixed);
+//   2. a point past the fade with no macro colour and no strength map: the ground is the layers'
+//      far colours;
+//   3. a layer in the weights' second slice, a layer that reads no slice, weights summing to more
+//      than 1, and no baked map.
 // The expected values are the formulas of Material/TerrainSurface.h evaluated here, as
 // Shaders/terrainsurface.slang evaluates them.
 #include "Check.h"
@@ -39,10 +42,8 @@ constexpr const char* kPass = "material check";
 struct Push
 {
     uint32_t header[4];
-    gpu::TerrainTile tile;
     float position[4];
     float normal[4];
-    float tileUv[4];
 };
 static_assert(sizeof(Push) <= 128, "the check's push constants fit");
 
@@ -123,6 +124,15 @@ V3 planeWeights(V3 n, const float thresholds[3])
     return total > 0.0f ? b * (1.0f / total) : V3{0.0f, 1.0f, 0.0f};
 }
 
+// A 1x1 weights array: a texel per slice.
+struct Weights
+{
+    gfx::Texture texture;
+    uint8_t texel[2][4] = {};
+
+    float unorm(uint32_t slice, int c) const { return slice < 2 ? texel[slice][c] / 255.0f : 0.0f; }
+};
+
 // The textures a case names, with their texels; null entries are absent.
 struct CaseTextures
 {
@@ -131,14 +141,14 @@ struct CaseTextures
     const Tex* layerNormal[mt::kLayers] = {};
     const Tex* variation[mt::kVariations] = {};
     const Tex* macro = nullptr;
-    const Tex* weights[2] = {};
+    const Weights* weights = nullptr;
     const Tex* strength = nullptr;
+    const Tex* baked = nullptr;
 };
 
 struct Case
 {
     mt::Desc desc;
-    mt::Tile tile;
     CaseTextures tex;
     V3 position{0.0f, 0.0f, 0.0f};
     V3 normal{0.0f, 1.0f, 0.0f};
@@ -157,7 +167,7 @@ void expected(const Case& c, float out[kTargets][4])
     V3 detail{1.0f, 1.0f, 1.0f};
     float roughness = d.farRoughness;
     V3 normal = n;
-    if (fade < 1.0f && d.layerCount != 0)
+    if (d.layerCount != 0 && c.tex.weights)
     {
         V3 colourSum{0.0f, 0.0f, 0.0f};
         V3 normalSum{0.0f, 0.0f, 0.0f};
@@ -165,44 +175,60 @@ void expected(const Case& c, float out[kTargets][4])
         float total = 0.0f;
         for (uint32_t i = 0; i < d.layerCount; ++i)
         {
-            if ((c.tile.layerMask & (1u << i)) == 0)
-                continue;
             const mt::Layer& l = d.layers[i];
-            const Tex* const map = c.tex.weights[l.weightMap];
-            const float weight = map ? map->unorm(l.weightChannel) : 0.0f;
+            const float weight = c.tex.weights->unorm(l.weightSlice, l.weightChannel);
             if (weight <= 0.0f)
                 continue;
-            const bool tri = l.mapping.projection == mt::Projection::triplanar;
-            V3 colour{l.colourFactor[0], l.colourFactor[1], l.colourFactor[2]};
-            if (const Tex* const top = c.tex.layerColour[i])
-            {
-                const Tex* const side = c.tex.layerSideColour[i] ? c.tex.layerSideColour[i] : top;
-                const V3 p = tri ? side->colour() * (w.x + w.z) + top->colour() * w.y : top->colour();
-                colour = {colour.x * p.x, colour.y * p.y, colour.z * p.z};
-            }
+            const V3 factor{l.colourFactor[0], l.colourFactor[1], l.colourFactor[2]};
+            const Tex* const top = c.tex.layerColour[i];
+            V3 far{l.farColour[0], l.farColour[1], l.farColour[2]};
+            if (l.farColourFromMean)
+                far = top ? V3{factor.x * top->colour().x, factor.y * top->colour().y, factor.z * top->colour().z} : factor;
+            const float farRoughness = l.farRoughness < 0.0f ? l.roughness : l.farRoughness;
+            V3 colour = far;
+            float layerRoughness = farRoughness;
             V3 layerNormal = n;
-            if (const Tex* const nm = c.tex.layerNormal[i])
+            if (fade < 1.0f)
             {
-                const float st = l.mapping.topScale < 0.0f ? -1.0f : 1.0f;
-                const float su = l.mapping.sideScale[0] < 0.0f ? -1.0f : 1.0f;
-                const float sv = l.mapping.sideScale[1] < 0.0f ? -1.0f : 1.0f;
-                const V3 y = planeNormal(*nm, l.normalScale, n, {st, 0.0f, 0.0f}, {0.0f, 0.0f, st});
-                layerNormal = y;
-                if (tri)
+                const bool tri = l.mapping.projection == mt::Projection::triplanar;
+                V3 near = factor;
+                if (top)
                 {
-                    const V3 x = planeNormal(*nm, l.normalScale, n, {0.0f, 0.0f, su}, {0.0f, sv, 0.0f});
-                    const V3 z = planeNormal(*nm, l.normalScale, n, {su, 0.0f, 0.0f}, {0.0f, sv, 0.0f});
-                    layerNormal = normalise(x * w.x + y * w.y + z * w.z);
+                    const Tex* const side = c.tex.layerSideColour[i] ? c.tex.layerSideColour[i] : top;
+                    const V3 p = tri ? side->colour() * (w.x + w.z) + top->colour() * w.y : top->colour();
+                    near = {near.x * p.x, near.y * p.y, near.z * p.z};
+                }
+                colour = lerp(near, far, fade);
+                layerRoughness = lerp(l.roughness, farRoughness, fade);
+                if (const Tex* const nm = c.tex.layerNormal[i])
+                {
+                    const float st = l.mapping.topScale < 0.0f ? -1.0f : 1.0f;
+                    const float su = l.mapping.sideScale[0] < 0.0f ? -1.0f : 1.0f;
+                    const float sv = l.mapping.sideScale[1] < 0.0f ? -1.0f : 1.0f;
+                    const V3 y = planeNormal(*nm, l.normalScale, n, {st, 0.0f, 0.0f}, {0.0f, 0.0f, st});
+                    layerNormal = y;
+                    if (tri)
+                    {
+                        const V3 x = planeNormal(*nm, l.normalScale, n, {0.0f, 0.0f, su}, {0.0f, sv, 0.0f});
+                        const V3 z = planeNormal(*nm, l.normalScale, n, {su, 0.0f, 0.0f}, {0.0f, sv, 0.0f});
+                        layerNormal = normalise(x * w.x + y * w.y + z * w.z);
+                    }
                 }
             }
             colourSum = colourSum + colour * weight;
-            roughnessSum += weight * l.roughness;
+            roughnessSum += weight * layerRoughness;
             normalSum = normalSum + layerNormal * weight;
             total += weight;
         }
+        if (total > 1.0f)
+        {
+            colourSum = colourSum * (1.0f / total);
+            roughnessSum /= total;
+            normalSum = normalSum * (1.0f / total);
+        }
         const float rest = saturate(1.0f - total);
-        detail = lerp(colourSum + V3{rest, rest, rest}, V3{1.0f, 1.0f, 1.0f}, fade);
-        roughness = lerp(roughnessSum + rest * d.farRoughness, d.farRoughness, fade);
+        detail = colourSum + V3{rest, rest, rest};
+        roughness = roughnessSum + rest * d.farRoughness;
         const V3 blended = normalSum + n * rest;
         normal = normalise(lerp(dot(blended, blended) > 0.0f ? normalise(blended) : n, n, fade));
     }
@@ -223,9 +249,12 @@ void expected(const Case& c, float out[kTargets][4])
         colour = colour * std::pow(std::fmax(lerp(1.0f, 2.0f * value, s), 0.0f), in.contrast);
     }
 
+    const Tex* const baked = c.tex.baked;
+    const float occlusion = baked && d.occlusionChannel < 4 ? baked->unorm(d.occlusionChannel) : 1.0f;
+    const float shadow = baked && d.shadowChannel < 4 ? baked->unorm(d.shadowChannel) : 1.0f;
     const float result[kTargets][4] = {{colour.x, colour.y, colour.z, 1.0f},
                                        {normal.x, normal.y, normal.z, roughness},
-                                       {0.0f, 1.0f, 0.0f, 0.0f}};
+                                       {0.0f, occlusion, 0.0f, shadow}};
     std::memcpy(out, result, sizeof(result));
 }
 
@@ -247,6 +276,36 @@ Tex make(gfx::Device& device, uint8_t r, uint8_t g, uint8_t b, uint8_t a, const 
     return t;
 }
 
+Weights makeWeights(gfx::Device& device, const uint8_t (&texel)[2][4])
+{
+    Weights t;
+    std::memcpy(t.texel, texel, sizeof(t.texel));
+    gfx::TextureDesc td;
+    td.format = gfx::Format::rgba8Unorm;
+    td.width = 1;
+    td.height = 1;
+    td.layers = 2;
+    td.array = true;
+    td.name = "terrain check: weights";
+    t.texture = device.createTexture(td);
+    if (t.texture)
+        for (uint32_t i = 0; i < 2; ++i)
+            device.upload(t.texture, 0, i, t.texel[i]);
+    return t;
+}
+
+// A map of a 1x1 texture somewhere in the world; it reads its texel everywhere.
+mt::Map map(gfx::Texture texture)
+{
+    mt::Map m;
+    m.texture = texture;
+    m.originX = -40.0f;
+    m.originZ = 25.0f;
+    m.spacingX = 512.0f;
+    m.spacingZ = 256.0f;
+    return m;
+}
+
 } // namespace
 
 void runTerrainCheck()
@@ -260,10 +319,13 @@ void runTerrainCheck()
     const Tex normal0 = make(*device, 160, 96, 255, 255, "terrain check: layer 0 normal");
     const Tex colour1 = make(*device, 60, 200, 90, 255, "terrain check: layer 1 colour");
     const Tex side1 = make(*device, 220, 40, 40, 255, "terrain check: layer 1 side colour");
-    const Tex weights = make(*device, 0, 100, 80, 0, "terrain check: weights");  // layer 1 green, layer 0 blue
+    // Layer 0 in slice 0 blue, layer 1 in slice 0 green; layer 2 (case 3) in slice 1 red.
+    const uint8_t weightTexels[2][4] = {{0, 100, 80, 0}, {200, 0, 0, 0}};
+    const Weights weights = makeWeights(*device, weightTexels);
     const Tex strength = make(*device, 255, 0, 128, 0, "terrain check: strength");
     const Tex variation = make(*device, 90, 170, 60, 255, "terrain check: variation");
-    const Tex* const all[] = {&macro, &colour0, &normal0, &colour1, &side1, &weights, &strength, &variation};
+    const Tex baked = make(*device, 30, 180, 220, 0, "terrain check: baked");  // shadow green, occlusion blue
+    const Tex* const all[] = {&macro, &colour0, &normal0, &colour1, &side1, &strength, &variation, &baked};
 
     gfx::SamplerDesc nearest;
     nearest.magFilter = nearest.minFilter = gfx::Filter::nearest;
@@ -272,7 +334,14 @@ void runTerrainCheck()
     // The shared description: two layers and two variation terms.
     mt::Desc base;
     base.layerSampler = nearest;
-    base.tileSampler = nearest;
+    base.mapSampler = nearest;
+    base.macro = map(macro.texture);
+    base.weights = map(weights.texture);
+    base.weightSlices = 2;
+    base.strength = map(strength.texture);
+    base.baked = map(baked.texture);
+    base.shadowChannel = 1;
+    base.occlusionChannel = 2;
     base.layerCount = 2;
     base.fadeStart = 10.0f;
     base.fadeEnd = 30.0f;
@@ -289,7 +358,7 @@ void runTerrainCheck()
         l.colourFactor[2] = 1.0f;
         l.roughness = 0.3f;
         l.normalScale = 0.8f;
-        l.weightMap = 0;
+        l.weightSlice = 0;
         l.weightChannel = 2;
         l.mapping.topScale = 0.25f;
     }
@@ -298,8 +367,13 @@ void runTerrainCheck()
         l.colour = colour1.texture;
         l.sideColour = side1.texture;
         l.roughness = 0.9f;
-        l.weightMap = 0;
+        l.weightSlice = 0;
         l.weightChannel = 1;
+        l.farColourFromMean = false;
+        l.farColour[0] = 0.25f;
+        l.farColour[1] = 0.5f;
+        l.farColour[2] = 0.125f;
+        l.farRoughness = 0.6f;
         l.mapping.projection = mt::Projection::triplanar;
         l.mapping.topScale = 0.5f;
         l.mapping.sideScale[0] = 0.5f;
@@ -327,19 +401,15 @@ void runTerrainCheck()
     baseTex.layerSideColour[1] = &side1;
     baseTex.variation[0] = baseTex.variation[1] = &variation;
     baseTex.macro = &macro;
-    baseTex.weights[0] = &weights;
+    baseTex.weights = &weights;
     baseTex.strength = &strength;
-    mt::Tile baseTile;
-    baseTile.colour = macro.texture;
-    baseTile.weights[0] = weights.texture;
-    baseTile.strength = strength.texture;
+    baseTex.baked = &baked;
 
     Case cases[kCases];
     for (Case& c : cases)
     {
         c.desc = base;
         c.tex = baseTex;
-        c.tile = baseTile;
     }
     cases[0].desc.name = "terrain check 0";
     cases[0].position = {3.0f, 1.0f, -2.0f};
@@ -352,17 +422,26 @@ void runTerrainCheck()
 
     cases[2].desc.name = "terrain check 2";
     cases[2].distance = 45.0f;
-    cases[2].tile.colour = gfx::Texture();
-    cases[2].tile.strength = gfx::Texture();
+    cases[2].desc.macro = mt::Map();
+    cases[2].desc.strength = mt::Map();
     cases[2].tex.macro = nullptr;
     cases[2].tex.strength = nullptr;
 
     cases[3].desc.name = "terrain check 3";
     cases[3].normal = normalise({0.1f, 0.9f, -0.3f});
     cases[3].distance = 12.0f;
-    cases[3].tile.layerMask = 1u;  // layer 0 only
-    cases[3].desc.layers[1].weightMap = 1;  // and an absent map for layer 1 anyway
-    cases[3].tile.weights[1] = gfx::Texture();
+    cases[3].desc.layerCount = 3;
+    cases[3].desc.layers[0].weightChannel = 1;  // layer 0 reads 100 / 255 and layer 2 200 / 255: over 1
+    cases[3].desc.layers[1].weightSlice = 3;     // past the slices: no weight
+    cases[3].desc.layers[2] = base.layers[0];
+    cases[3].desc.layers[2].weightSlice = 1;
+    cases[3].desc.layers[2].weightChannel = 0;
+    cases[3].desc.layers[2].roughness = 0.5f;
+    cases[3].tex.layerColour[2] = &colour1;
+    cases[3].tex.layerNormal[2] = &normal0;
+    cases[3].desc.layers[2].colour = colour1.texture;
+    cases[3].desc.baked = mt::Map();
+    cases[3].tex.baked = nullptr;
 
     float want[kCases][kTargets][4];
     for (uint32_t i = 0; i < kCases; ++i)
@@ -404,6 +483,7 @@ void runTerrainCheck()
     bool ok = readback && buffer() != 0;
     for (const Tex* t : all)
         ok = ok && t->texture;
+    ok = ok && weights.texture;
     for (uint32_t i = 0; i < kTargets; ++i)
         ok = ok && targets[i];
     const gfx::Pipeline pipe = pipeline(mt::model(), kPass, State());
@@ -429,7 +509,6 @@ void runTerrainCheck()
             Push push{};
             push.header[0] = buffer();
             push.header[1] = address(instances[i]);
-            push.tile = mt::tile(c.tile, c.desc.name);
             push.position[0] = c.position.x;
             push.position[1] = c.position.y;
             push.position[2] = c.position.z;
@@ -437,8 +516,6 @@ void runTerrainCheck()
             push.normal[0] = c.normal.x;
             push.normal[1] = c.normal.y;
             push.normal[2] = c.normal.z;
-            push.tileUv[0] = 0.3f;
-            push.tileUv[1] = 0.6f;
             cmd->setScissor(gfx::Rect{int32_t(i), 0, 1, 1});
             cmd->pushConstants(&push, sizeof(push));
             cmd->draw(3);
@@ -456,7 +533,7 @@ void runTerrainCheck()
     {
         const uint16_t* halves = static_cast<const uint16_t*>(device->mapped(readback));
         static const char* const kTargetNames[kTargets] = {"colour, alpha", "normal, roughness",
-                                                           "metalness, occlusion, clipped"};
+                                                           "metalness, occlusion, clipped, shadow"};
         for (uint32_t t = 0; t < kTargets; ++t)
             for (uint32_t c = 0; c < kCases; ++c)
             {
@@ -484,6 +561,7 @@ void runTerrainCheck()
         device->destroy(t);
     for (const Tex* t : all)
         device->destroy(t->texture);
+    device->destroy(weights.texture);
     device->destroy(readback);
 
     if (ok && mismatches == 0)

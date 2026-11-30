@@ -192,6 +192,9 @@ struct TextureDesc
     uint32_t depth = 1;      // tex3D only; 1 otherwise
     uint32_t mipLevels = 1;  // at least 1, at most the full chain
     uint32_t layers = 1;     // array layers; 6 for a cube
+    // tex2D only: sampled as an array (Texture2DArray) even with one layer, for shaders that index
+    // a variable number of layers (M4.3). A tex2D of more than one layer is always an array.
+    bool array = false;
     Swizzle swizzle;         // for a sampled colour texture; identity otherwise
     const char* name = nullptr;
 };

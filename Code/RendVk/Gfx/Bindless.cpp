@@ -77,7 +77,7 @@ uint32_t textureBinding(const TextureDesc& desc)
     case TextureType::tex3D: return kBindingTex3D;
     case TextureType::tex2D: break;
     }
-    return desc.layers > 1 ? kBindingTex2DArray : kBindingTex2D;
+    return desc.layers > 1 || desc.array ? kBindingTex2DArray : kBindingTex2D;
 }
 
 bool Device::Impl::createTable()

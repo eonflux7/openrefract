@@ -79,6 +79,10 @@ them, the D3D9 stand-in and the texture bridge from the build (PLAN.md).
   `bindless` is listed in `BF2_REND_VK_WRITABLE_BUFFERS` (`RendVk.cmake`), which turns Slang's
   binding-overlap warning off for it alone; Vulkan allows the aliasing, which is of one descriptor
   type.
+- Copies from GPU memory (M4.3): `copyToTexture` copies a buffer into one whole mip level and layer
+  of a sampled texture, ordered like `copy`, for texels a compute pass wrote (texture composition
+  below writes BC1 blocks this way). A 2D texture made with `TextureDesc::array` is sampled as a
+  `Texture2DArray` even with one layer, for shaders that index a variable number of slices.
 - Debug builds run with the validation layers on; the frame should stay validation-clean.
 
 ## Shaders
@@ -252,6 +256,25 @@ file's D3D9 format; a lock packs the level back into it and the unlock widens it
 a texture gets counts (`texture::images`): textures usually get their images after the templates
 that name them have loaded, and a reload replaces an image in place, so holders of bindless indices
 (the imported material instances) rebuild when the count changes.
+
+**Texture composition** (`Texture/Compose.{h,cpp}`, `Shaders/compose.slang`, M4.3) makes a BC1
+texture on the GPU from a grid of source textures, for maps that content ships in pieces. Each
+square cell takes its own sources, any size and format, turned by a quarter turn or mirrored if the
+cell says so. A source as fine as the output is read texel for texel, from its own mip of the same
+density where it has one, else as the mean of its texels under each output texel; a coarser one is
+filtered bilinearly. Every mip level is encoded block by block (the bounding box of the block's
+colours along the diagonal their covariance points along, four-colour mode, each texel the nearest
+of the palette) into a buffer and copied in. The mips stop where a cell is one 4x4 block, so no
+level mixes two cells. Two kinds: colour (red, green and blue as stored: sRGB values stay sRGB, and
+the texture gets an sRGB view), and weights (up to 8 layers, each a channel of one of the cell's two
+sources, zeroed outside the cell's layer mask and normalised to sum to 1; layer i is channel i % 3
+of slice i / 3 of a 2D array). The texture is made at once and filled before the next scene pass
+(`compose::update`, from `scene::begin`), in the order it was asked for, so one composed texture can
+be a source of the next. Composition re-encodes BC1 sources: a decoded block's colours lie on a line,
+so its endpoints mostly come back, but the result is not bit-exact. At start-up a check composes known
+cells (each orientation, an absent cell, a box-filtered mip, masked and normalised weights), reads
+them back, decodes the blocks and aborts the client on a difference; it logs `[rend-vk] compose:
+check: orientations, absent cells, box mips and masked, normalised weights read back as expected`.
 
 ### Mesh geometry
 
@@ -619,10 +642,10 @@ Draw: the Vulkan `Terrain::update`, `renderWorldPassBegin` and `renderWorldPassE
 as `QuadPatch::draw` merges them, with the terrain's scales and morph constants (`terrain::Frame`).
 `Shaders/terrain.slang` draws them in one pass where retail draws the lightmap into a light target
 and then a colour pass per detail layer: the geomorph as `geoMorphPosition`, and since M3.10 the
-native terrain surface (Material system below) evaluated for the patch's tile and lit by the frame's
-light, with the patch's lightmap as its baked inputs (green the sun's visibility as the shadow input,
-blue the sky's as occlusion). The surrounding patches draw at `renderWorldPassEnd`, after the world
-queues, as retail draws them, with the same surface and no baked inputs. This geometry, its LOD
+native terrain surface (Material system below) lit by the frame's light. Since M4.3 the surface's
+maps are world-space textures in its instance, the baked shadow and occlusion among them, so a draw
+names only its geometry. The surrounding patches draw at `renderWorldPassEnd`, after the world
+queues, as retail draws them, with the ring's instance. This geometry, its LOD
 tables and its CPU culler are the retail layer's until M4 replaces them. Compact terrain is not
 ported (decision 12): every vanilla `terraindata.raw` is version 26 with the compact flag 0 (all 22
 levels, M3.10); the load logs the flag (`terrain: compact 0; ...`) and a compact terrain logs, makes
@@ -633,19 +656,32 @@ item times the draw lists' fill.
 **The terrain's import** (`Import/Terrain.h`, M3.10) is the only code that knows retail's terrain
 textures and tiling. Each detail texture becomes a layer of the surface: its colour (and its
 `_normal`, `_side` and `_sideNormal` companions, none of which vanilla ships), weighted by its
-channel of the patch's detail maps (layer i: map i / 3, channels blue, green, red), top-mapped or,
-plane-mapped, triplanar, with retail's tiling turned into scales per metre; retail's detail factor
+channel of the patch's detail maps (layer i: map i / 3, channels blue, green, red; in the stitched
+weights slice i / 3, channel i % 3), top-mapped or, plane-mapped, triplanar, with retail's tiling turned into scales per metre; retail's detail factor
 of 2 in gamma space is a linear colour factor of 2^2.2. Roughness comes from a class table on the
 texture names (decision 11), and the environment-mapped layers, whose reflection is dropped, are
-classed wet. A patch is a tile: its colour map is the macro colour, its detail maps the weight maps,
-its low-detail map the strength map, and its layer mask the layers retail draws there. Retail's
+classed wet. Since M4.3 the patches' maps are stitched into whole-terrain textures
+(`Import/TerrainMaps.{h,cpp}`, with texture composition, a patch a cell): the colour maps are the
+macro colour, the detail maps the weights (each patch's layers only, normalised), the low-detail maps
+the strengths and the lightmaps the baked map (green the sun's visibility as the shadow input, blue
+the sky's as occlusion). The ring's colour and low-detail maps are stitched over the whole cluster,
+3 by 3 cells of the primary's size, each ring patch turned back by its placement into world axes
+(most slots' placements swap or mirror the axes), the centre cell from the patches' stitched maps.
+The maps carry no duplicated border (M4.1), so every texel is kept: texel k of a colour, detail or
+low-detail map is centred k + 1/2 texels into its patch, within half a texel of where retail draws
+it, and texel k of a lightmap at k texels, where the generator put it; a missing map leaves white
+(no weights). They are stitched when the terrain first draws, since most of the maps get new images
+in place between the load and the first frame (238 of 326 on Dalian Plant), and again when one of
+their sources gets a new image, and logged as a `terrain maps:` line with their sizes and memory (Dalian Plant 31.2 MB).
+At low terrain quality the instance has no layers; the debug-hidden layer reads no weight. Retail's
 low-detail term becomes two variation terms of the terrain's low-detail texture (blue on the top
 plane, and red on the top plane with green on the sides), contrast 2.2, since retail multiplies in
 gamma space; the ring has an instance of its own because its terms tile by their own constants. The
 layers fade out between the culler's LOD 0 morph distances, where retail's geomorph fades them;
 they are read after the culler's first update and followed when its LOD distance changes (zoom).
-The instances are made when the terrain loads, rebuilt when a texture gets an image, and destroyed
-with the terrain.
+The layers fade to white and the terrain's far roughness, so into the macro colour as before. The
+instances are made with the maps, rebuilt when a texture gets an image or the terrain
+quality or hidden layer changes, and destroyed with the terrain.
 
 ### Heightfield
 
@@ -734,14 +770,17 @@ materials, Retail import above), as do the material spheres (M3.4).
   texture coordinate set and transform of its own, and an alpha mode. An absent texture takes its
   neutral value. Since M3.10 the **terrain surface** (`Material/TerrainSurface.h`) is the second
   native model: up to eight layers, each a surface of its own (colour, normal map, roughness),
-  top-mapped or triplanar in world units, blended by a tile's weight maps over the tile's macro
-  colour; the weights' remainder is neutral; the layers fade to neutral between two view
-  distances; and up to two variation terms (a tiling texture's channel, scaled by a tile's strength
-  map) modulate the colour. It takes a world position, a normal and the tile's texture coordinates,
-  so M4's geometry draws it unchanged; occlusion and shadow are the drawing pass's inputs, as baked
-  light is for meshes. Its block is a surface block followed by the eight layer blocks; the tile's
-  maps come with each draw (`gpu::TerrainTile`). Its pipelines belong to the geometry that draws
-  it, so it registers no pass entries.
+  top-mapped or triplanar in world units, blended by weights over a macro colour; the weights'
+  remainder is neutral; each layer fades between two view distances to far values of its own (a
+  colour and a roughness, by default its colour texture's mean, read from its last mip, and its
+  roughness, M4.3); and up to two variation terms (a tiling texture's channel, scaled by a strength
+  map) modulate the colour. Since M4.3 its maps are world-space textures, each with its own origin
+  and texel spacing (`terrain::Map`, `gpu::TerrainMap`), all optional: the macro colour, the
+  weights (a 2D array with a table naming each layer's slice and channel), the strengths and a baked
+  map whose channels give the shadow and occlusion inputs. It takes a world position and a normal,
+  so any terrain geometry draws it, and returns the shadow input beside the `SurfaceInputs`. Its
+  block is a surface block followed by the eight layer blocks. Its pipelines belong to the geometry
+  that draws it, so it registers no pass entries.
 - **Blocks are written once.** `Material/Blocks.h` declares each model's block in the subset C++
   and Slang read alike: structs of 16-byte rows (`float4`, `uint4`, `int4`) and integer constants.
   C++ includes it directly; `Shaders/material.slang` includes it into its module (slangc runs with
@@ -904,7 +943,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
 - `Code/RendVk/Texture/` is the renderer's own texture loading (M2.5, Textures above):
   `TextureManagerLoad.inc` (the Vulkan file load, included by `RendDX9/TextureManager.cpp`),
   `Texture.{h,cpp}` (the DDS reader, `texture::of`, the GPU arm of `textureLock`, `EngineTexture`'s
-  GPU texture), and `Formats.h`, the D3D9-to-GPU format table the stand-in shares.
+  GPU texture), `Formats.h`, the D3D9-to-GPU format table the stand-in shares, and since M4.3
+  texture composition (`Compose.{h,cpp}`, `Shaders/compose.slang`).
 - `Code/RendVk/Mesh/` is mesh geometry in the pool (M2.6, Mesh geometry above):
   `StaticMeshBuffers.inc` (the Vulkan `StaticMeshTemplate::buildVertexBuffers` and
   `buildIndexBuffer`, included by `Geom/StaticMeshMaterial.cpp`) and `Mesh.{h,cpp}` (the template's
@@ -927,8 +967,9 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   block (`StaticLayersBlock.h`, shared with Slang); its shaders are `Shaders/staticlayers.slang`
   and `staticlayersscene.slang`. Since M3.10 also `Terrain.{h,cpp}`, the terrain surface's import,
   since M3.11 `BundledMesh.{h,cpp}`, since M3.12 `SkinnedMesh.{h,cpp}` and
-  `ObjectNormals.{h,cpp}` (the object-space normal maps' conversion), and since M4.2
-  `TerrainHeights.{h,cpp}` (the heightmap cluster into the heightfield).
+  `ObjectNormals.{h,cpp}` (the object-space normal maps' conversion), since M4.2
+  `TerrainHeights.{h,cpp}` (the heightmap cluster into the heightfield) and since M4.3
+  `TerrainMaps.{h,cpp}` (the patches' and the ring's maps stitched into world-space textures).
 - `Code/RendVk/Terrain/` is the terrain (M2.9, Terrain above): the Vulkan load halves
   (`TerrainBaseGrid.inc`, `TerrainSurroundingGeometry.inc`, included by `Geom/Terrain.cpp`;
   `QuadPatchLoad.inc` by `Geom/QuadPatch.cpp`; `SurroundingPatchLoad.inc` by

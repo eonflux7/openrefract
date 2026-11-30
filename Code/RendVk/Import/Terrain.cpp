@@ -7,6 +7,7 @@
 
 #include "Terrain.h"
 #include "TerrainHeights.h"
+#include "TerrainMaps.h"
 
 #include "../Texture/Texture.h"
 
@@ -14,6 +15,7 @@
 #include <cctype>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 namespace rendvk {
 namespace retail {
@@ -71,14 +73,22 @@ struct Key
 {
     uint32_t images = 0;
     float fade[2] = {0.0f, 0.0f};
-    bool operator==(const Key& o) const { return images == o.images && fade[0] == o.fade[0] && fade[1] == o.fade[1]; }
+    bool lowQuality = false;
+    int hiddenLayer = -1;
+    bool operator==(const Key& o) const
+    {
+        return images == o.images && fade[0] == o.fade[0] && fade[1] == o.fade[1] && lowQuality == o.lowQuality &&
+               hiddenLayer == o.hiddenLayer;
+    }
 };
 
 struct State
 {
     const geom::Terrain* terrain = nullptr;
     TerrainMaterials materials;
+    TerrainMaps maps;
     Key key;
+    bool built = false;  // the maps and instances made for `terrain`
 };
 
 State& state()
@@ -87,15 +97,16 @@ State& state()
     return s;
 }
 
-// The culler's LOD 0 morph distances (Terrain::applyFrameConstants' near0 and far0). The culler's
-// LOD distance is set by its first update, after the load: `culled` is false until then, and the
-// layers are not faded.
-Key keyOf(const geom::Terrain& t, bool culled)
+// The culler's LOD 0 morph distances (Terrain::applyFrameConstants' near0 and far0), which its
+// first update sets, before the terrain first draws.
+Key keyOf(const geom::Terrain& t)
 {
     Key k;
     k.images = texture::images();
+    k.lowQuality = t.m_lowQualityB != 0;
+    k.hiddenLayer = t.m_hiddenDetailLayer;
     const geom::TerrainCuller* const c = t.m_culler;
-    if (culled && c)
+    if (c)
     {
         const double lod = static_cast<double>(c->lodDistance);
         k.fade[0] = static_cast<float>(lod * c->lodFactor20);
@@ -136,10 +147,17 @@ float farTopTiling(const geom::Terrain& t)
     return t.m_lowQualityB == 0 ? t.m_farTopTilingHi : t.m_farTopTilingLow;
 }
 
-mt::Desc patchDesc(const geom::Terrain& t, const Key& k)
+mt::Desc patchDesc(const geom::Terrain& t, const Key& k, const TerrainMaps& maps)
 {
     mt::Desc d;
     d.name = "terrain patches";
+    d.macro = maps.colour;
+    d.weights = maps.weights;
+    d.weightSlices = maps.weightSlices;
+    d.strength = maps.strength;
+    d.baked = maps.lightmap;
+    d.shadowChannel = 1;     // green: the sun's visibility
+    d.occlusionChannel = 2;  // blue: the sky's
     const float patch = static_cast<float>(t.m_patchSize) * t.m_primaryWorldScale.x;  // a patch's width
     variations(t, d, patch, farTopTiling(t), t.m_farSideTiling.x);
     d.fadeStart = k.fade[0];
@@ -149,14 +167,19 @@ mt::Desc patchDesc(const geom::Terrain& t, const Key& k)
     d.triplanarThresholds[1] = 0.5f;
     d.triplanarThresholds[2] = 0.2f;
 
-    const int count = std::min<int>(kRetailLayers, static_cast<int>(t.m_detailTextures.size()));
+    // At low terrain quality retail draws no layers.
+    const int count = k.lowQuality ? 0 : std::min<int>(kRetailLayers, static_cast<int>(t.m_detailTextures.size()));
     d.layerCount = static_cast<uint32_t>(count);
     for (int i = 0; i < count; ++i)
     {
         const geom::TerrainDetailTexture* const r = t.m_detailTextures[i];
         mt::Layer& l = d.layers[i];
-        l.weightMap = static_cast<uint8_t>(i / 3);
-        l.weightChannel = static_cast<uint8_t>(2 - i % 3);
+        // The stitched weights' layout (TerrainMaps.h); the debug-hidden layer reads no slice.
+        l.weightSlice = static_cast<uint8_t>(i == k.hiddenLayer ? material::gpu::kTerrainWeightSlices : i / 3);
+        l.weightChannel = static_cast<uint8_t>(i % 3);
+        // Retail's layers fade into the macro colour.
+        l.farColourFromMean = false;
+        l.farRoughness = kDefaultRoughness;
         if (!r)
             continue;
         l.colour = gpu(r->texture);
@@ -178,10 +201,12 @@ mt::Desc patchDesc(const geom::Terrain& t, const Key& k)
 
 // The ring's terms tile by its own constants (stfartextiling: the patch count over a quarter of the
 // secondary scale), over a ring patch's grid width.
-mt::Desc ringDesc(const geom::Terrain& t)
+mt::Desc ringDesc(const geom::Terrain& t, const TerrainMaps& maps)
 {
     mt::Desc d;
     d.name = "terrain ring";
+    d.macro = maps.ringColour;
+    d.strength = maps.ringStrength;
     const double quarter = t.m_secondaryWorldScale.x * 0.25;
     const double patches = static_cast<double>(t.m_patchCount);
     const float width = static_cast<float>(t.m_patchSize) * t.m_secondaryWorldScale.x;
@@ -200,8 +225,28 @@ void build(const geom::Terrain& t, const Key& k)
     State& s = state();
     if (s.terrain && s.terrain != &t)
         terrainRelease(*s.terrain);
-    const mt::Desc patches = patchDesc(t, k);
-    const mt::Desc ring = ringDesc(t);
+    const std::vector<uint64_t> sources = s.maps.sources.empty() || k.images != s.key.images
+                                              ? terrainMapSources(t)
+                                              : s.maps.sources;
+    if (s.maps.sources.empty() || sources != s.maps.sources)
+    {
+        if (!s.maps.sources.empty())
+        {
+            size_t changed = 0;
+            for (size_t i = 0; i < sources.size(); ++i)
+                changed += i >= s.maps.sources.size() || sources[i] != s.maps.sources[i];
+            std::fprintf(stderr, "[rend-vk] import: terrain maps: %zu of %zu sources have new images; stitched again\n",
+                         changed, sources.size());
+        }
+        // The maps' sources are new or got new images: stitch them again, after the instances that
+        // name the old ones.
+        material::destroy(s.materials.patches);
+        material::destroy(s.materials.ring);
+        s.materials = TerrainMaterials();
+        stitchTerrainMaps(t, s.maps);
+    }
+    const mt::Desc patches = patchDesc(t, k, s.maps);
+    const mt::Desc ring = ringDesc(t, s.maps);
     const bool made = s.materials.patches && s.materials.ring;
     if (made)
     {
@@ -222,56 +267,37 @@ void build(const geom::Terrain& t, const Key& k)
         s.materials.patches = mt::create(patches);
         s.materials.ring = mt::create(ring);
         std::fprintf(stderr,
-                     "[rend-vk] import: terrain surface: %u layers; the patches' and the ring's instances%s\n",
-                     patches.layerCount, s.materials.patches && s.materials.ring ? "" : " FAILED");
+                     "[rend-vk] import: terrain surface: %u layers fading from %.0f to %.0f m; the patches' and the "
+                     "ring's instances%s\n",
+                     patches.layerCount, k.fade[0], k.fade[1], s.materials.patches && s.materials.ring ? "" : " FAILED");
         std::fflush(stderr);
     }
     s.terrain = &t;
     s.key = k;
+    s.built = true;
 }
 
 } // namespace
 
 void terrainLoaded(const geom::Terrain& t)
 {
-    build(t, keyOf(t, false));
+    // The maps and instances are made when the terrain first draws (terrainMaterials): most of the
+    // patches' maps get new images in place between the load and the first frame (238 of 326 on
+    // Dalian Plant), which would stitch them twice.
+    State& s = state();
+    if (s.terrain && s.terrain != &t)
+        terrainRelease(*s.terrain);
+    s.terrain = &t;
     terrainHeightsLoaded();  // M4.2: the heights, from the cluster
 }
 
 TerrainMaterials terrainMaterials(const geom::Terrain& t)
 {
     State& s = state();
-    const Key k = keyOf(t, true);
-    if (s.terrain != &t || !(k == s.key))
+    const Key k = keyOf(t);
+    if (s.terrain != &t || !(k == s.key) || !s.built)
         build(t, k);
     return s.materials;
-}
-
-mt::Tile terrainTile(const geom::Terrain& t, const geom::QuadPatch& patch)
-{
-    mt::Tile tile;
-    tile.colour = gpu(patch.colormap);
-    tile.weights[0] = gpu(patch.detailMap[0]);
-    tile.weights[1] = gpu(patch.detailMap[1]);
-    tile.strength = gpu(patch.lowDetailmap);
-    // The layers drawFinal draws on the patch: none at low terrain quality, not the debug-hidden
-    // one, only those with a detail texture.
-    tile.layerMask = 0;
-    if (!t.m_lowQualityB)
-        for (int layer = 0; layer < kRetailLayers && layer < static_cast<int>(patch.detailLayers.size()); ++layer)
-            if (patch.detailLayers[layer] && layer != t.m_hiddenDetailLayer &&
-                layer < static_cast<int>(t.m_detailTextures.size()) && t.m_detailTextures[layer])
-                tile.layerMask |= 1u << layer;
-    return tile;
-}
-
-mt::Tile terrainRingTile(const geom::SurroundingPatch& patch)
-{
-    mt::Tile tile;
-    tile.colour = gpu(patch.colormap);
-    tile.strength = gpu(patch.lowDetailmap);
-    tile.layerMask = 0;
-    return tile;
 }
 
 void terrainRelease(const geom::Terrain& t)
@@ -282,6 +308,7 @@ void terrainRelease(const geom::Terrain& t)
     terrainHeightsRelease();
     material::destroy(s.materials.patches);
     material::destroy(s.materials.ring);
+    releaseTerrainMaps(s.maps);
     s = State();
 }
 

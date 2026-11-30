@@ -285,6 +285,13 @@ public:
     // why, for a stale handle or a range outside the buffer.
     bool copyToBuffer(Texture texture, uint32_t mip, uint32_t layer, Buffer buffer, uint64_t offset = 0);
 
+    // Copies a whole mip level of one layer of a sampled texture from a buffer at `offset`, rows of
+    // blocks tightly packed, as upload(Texture, ...) takes them but from GPU memory: for texels a
+    // compute pass wrote (M4.3). Outside a pass only, ordered after every earlier command and before
+    // every later one. Returns false, after logging why, for a stale handle, a texture that is not
+    // sampled or has no such mip and layer, a depth format, or a range outside the buffer.
+    bool copyToTexture(Buffer buffer, uint64_t offset, Texture texture, uint32_t mip, uint32_t layer);
+
     // Copies a rectangle of one texture or of the frame's swapchain image into a rectangle of
     // another, scaling with `filter` where the sizes differ (D3D9's StretchRect). The source is a
     // texture made with TextureUsage::copySource, or the swapchain once a pass of this frame has

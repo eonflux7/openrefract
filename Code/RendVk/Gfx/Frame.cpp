@@ -861,6 +861,52 @@ bool CommandList::copyToBuffer(Texture texture, uint32_t mip, uint32_t layer, Bu
     return true;
 }
 
+bool CommandList::copyToTexture(Buffer buffer, uint64_t offset, Texture texture, uint32_t mip, uint32_t layer)
+{
+    Device::Impl& d = d_;
+    if (d.pass.open)
+    {
+        d.warnOnce("copyToTexture inside a pass; skipped");
+        return false;
+    }
+    TextureRecord* t = d.textures.get(texture);
+    const BufferRecord* b = d.buffers.get(buffer);
+    if (!t || !b)
+    {
+        logf("copyToTexture: stale texture or buffer handle");
+        return false;
+    }
+    const TextureDesc& desc = t->desc;
+    const FormatInfo& fi = *formatInfo(desc.format);
+    if (!has(desc.usage, TextureUsage::sampled) || mip >= desc.mipLevels || layer >= desc.layers || fi.depth)
+    {
+        logf("copyToTexture: texture %u is not a sampled colour texture with mip %u layer %u", texture.index, mip,
+             layer);
+        return false;
+    }
+    const uint32_t w = std::max(desc.width >> mip, 1u);
+    const uint32_t h = std::max(desc.height >> mip, 1u);
+    const uint32_t depth = desc.type == TextureType::tex3D ? std::max(desc.depth >> mip, 1u) : 1u;
+    const uint64_t size = uint64_t((w + fi.blockWidth - 1) / fi.blockWidth) * fi.blockBytes *
+                          ((h + fi.blockHeight - 1) / fi.blockHeight) * depth;
+    if (offset > b->size || size > b->size - offset)
+    {
+        logf("copyToTexture: %llu bytes are not in buffer %u at %llu", static_cast<unsigned long long>(size),
+             buffer.index, static_cast<unsigned long long>(offset));
+        return false;
+    }
+    VkCommandBuffer cmd = d.frames[d.frameIndex].cmd;
+    memoryBarrier(cmd);
+    d.transition(*t, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkBufferImageCopy region{};
+    region.bufferOffset = offset;
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, mip, layer, 1};
+    region.imageExtent = {w, h, depth};
+    vkCmdCopyBufferToImage(cmd, b->buffer, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    d.transition(*t, restLayout(desc));
+    return true;
+}
+
 bool CommandList::blit(const BlitRegion& src, const BlitRegion& dst, Filter filter)
 {
     Device::Impl& d = d_;

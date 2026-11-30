@@ -6,6 +6,7 @@
 #include "../Material/Material.h"
 #include "../GpuScene/GpuScene.h"
 #include "../Heightfield/Heightfield.h"
+#include "../Texture/Compose.h"
 #include "../Sky/Sky.h"
 #include "../Terrain/Terrain.h"
 #include "Spheres.h"
@@ -350,6 +351,8 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     }
     // The heightfield's work after a load (its normals, M4.2), outside the pass too.
     heightfield::update(*cmd);
+    // Textures composed since the last frame (the terrain's world-space maps, M4.3).
+    compose::update(*cmd);
 
     gfx::PassDesc pass;
     pass.name = "scene";
@@ -474,6 +477,7 @@ void prepare()
     spheres::prepare();
     gpuscene::prepare();
     heightfield::prepare();
+    compose::prepare();
     terrain::prepare();
     sky::prepare();
 }
@@ -489,6 +493,7 @@ void release()
     spheres::release();
     gpuscene::release();
     heightfield::release();
+    compose::release();
     material::release();
     light::release();
     State& s = state();

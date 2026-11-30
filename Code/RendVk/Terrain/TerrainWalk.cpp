@@ -2,7 +2,7 @@
 // world pass (Terrain/TerrainWorldPass.inc, included by Geom/TerrainDraw.cpp) runs the culler and
 // the frame values as retail does and calls terrainDrawPatches and terrainDrawRing; this file reads
 // the culler's visible list, the patches and the terrain's settings into a terrain::Frame, with the
-// surface's instances and tiles from the retail import (Import/Terrain.h), and draws it into the
+// surface's instances from the retail import (Import/Terrain.h), and draws it into the
 // open scene. Built into the renderer image, where the terrain types live. Design:
 // docs/rend-rewrite/ (M2.9, M3.10).
 #include "../../RendDX9Abi/ThunkAbi.h"
@@ -11,7 +11,6 @@
 
 #include "../Import/Terrain.h"
 #include "../Scene/Scene.h"
-#include "../Texture/Texture.h"
 #include "Terrain.h"
 
 #include <cstring>
@@ -29,11 +28,6 @@ vkt::Frame& frame()
 {
     static vkt::Frame f;
     return f;
-}
-
-::rendvk::gfx::Texture gpu(void* texture)
-{
-    return ::rendvk::texture::of(static_cast<const dx9rend::EngineTexture*>(texture));
 }
 
 // The LOD-table lookup every patch draw makes (QuadPatch.cpp's lodStart / lodCount): the 400-byte
@@ -110,15 +104,13 @@ void fillCommon(const Terrain& t, vkt::Frame& f)
     }
 }
 
-// A visible patch: its geometry, origin, tile and lightmap.
-vkt::Patch makePatch(const Terrain& t, QuadPatch& patch)
+// A visible patch: its geometry and origin.
+vkt::Patch makePatch(QuadPatch& patch)
 {
     vkt::Patch p;
     p.geometry = &patch.m_gpuGeometry;
     p.origin[0] = patch.worldXf;
     p.origin[1] = patch.worldZf;
-    p.tile = ::rendvk::retail::terrainTile(t, patch);
-    p.lightmap = gpu(patch.lightmap);
     return p;
 }
 
@@ -166,7 +158,7 @@ void terrainDrawPatches(Terrain* t)
             continue;
         }
         const uint32_t index = static_cast<uint32_t>(f.patches.size());
-        f.patches.push_back(makePatch(*t, *patch));
+        f.patches.push_back(makePatch(*patch));
         if (t->m_mergeDrawRanges == 0)
         {
             for (; it != end && (*it)->patch == patch; ++it)
@@ -228,7 +220,6 @@ void terrainDrawRing(Terrain* t)
             r.geometry = &ring->m_gpuGeometry;
             r.corner = ring->isCorner != 0;
             std::memcpy(r.placement, ring->placement, sizeof(r.placement));
-            r.tile = ::rendvk::retail::terrainRingTile(*ring);
             f.ring.push_back(r);
         }
     vkt::drawRing(*cmd, f);
