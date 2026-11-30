@@ -757,6 +757,20 @@ void CommandList::dispatch(Pipeline pipeline, const void* push, uint32_t pushSiz
     memoryBarrier(cmd);
 }
 
+void CommandList::beginTiming(const char* name)
+{
+    Device::Impl& d = d_;
+    if (d.timer && !d.pass.skipped)
+        d.timer->beginSpan(d.frames[d.frameIndex].cmd, d.frameIndex, name ? name : "span");
+}
+
+void CommandList::endTiming()
+{
+    Device::Impl& d = d_;
+    if (d.timer && !d.pass.skipped)
+        d.timer->endSpan(d.frames[d.frameIndex].cmd, d.frameIndex);
+}
+
 bool CommandList::fill(Buffer buffer, uint64_t offset, uint64_t size, uint32_t value)
 {
     Device::Impl& d = d_;

@@ -39,6 +39,10 @@ public:
     // Around a pass that records commands (not a skipped one). Passes of one name are summed.
     void beginPass(VkCommandBuffer cmd, uint32_t slot, const std::string& name);
     void endPass(VkCommandBuffer cmd, uint32_t slot);
+    // Around part of a pass's commands (or of the commands between passes), timed and written like
+    // a pass under `name`; spans do not nest in one another (M4.7).
+    void beginSpan(VkCommandBuffer cmd, uint32_t slot, const std::string& name);
+    void endSpan(VkCommandBuffer cmd, uint32_t slot);
 
     // The CPU is blocked in the device (a fence or semaphore wait, image acquisition, the present)
     // from waitBegin to waitEnd. Nested calls count once.
@@ -62,12 +66,12 @@ public:
 private:
     using Clock = std::chrono::steady_clock;
 
-    enum class MarkKind : uint8_t { commandsBegin, commandsEnd, passBegin, passEnd };
+    enum class MarkKind : uint8_t { commandsBegin, commandsEnd, passBegin, passEnd, spanBegin, spanEnd };
     struct Mark
     {
         uint32_t query;
         MarkKind kind;
-        std::string name;  // passBegin only
+        std::string name;  // passBegin and spanBegin only
     };
     struct Slot
     {

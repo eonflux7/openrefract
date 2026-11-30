@@ -220,7 +220,12 @@ shallow view across the plant, with a capture at each held view; it ends with QU
 in-game menu, so the device is destroyed and logs its validation count. `fushe-flyover.txt` (FuShe
 Pass: clouds and hills) and `karkand-flyover.txt` (Strike at Karkand: a town on a 513 grid with a
 140 m view distance) fly the same kind of path on the other two maps M3.13 checks, each with a long
-shallow view that reaches statics fading at their cull distance (the transparent bucket). The camera is the input script's (`camera`, `fly`, `camera-fov`;
+shallow view that reaches statics fading at their cull distance (the transparent bucket). Since
+M4.7 all three also walk at eye height (1.8 m over the heightmap cluster's heights) along a steep
+hillside, turn fully on it, and walk along roads, for the terrain's full-resolution near field;
+the steps were generated from the cluster's heights, sampled every 4 m and merged where the
+ground is straight. A `capture` is taken at the next present, so a script that moves the camera
+with `camera` right after one waits a frame or two first. The camera is the input script's (`camera`, `fly`, `camera-fov`;
 [docs/macos-c-input-script.md](../macos-c-input-script.md)). It lives in the engine, not the
 renderer: `BF2Render::render` (`Game/Main/BF2Render.cpp`) sets the script's pose through
 `IRenderView::setViewMatrix`, so both flavours fly the same path, and every `fly` step moves once
@@ -231,7 +236,8 @@ from that matrix. The script's `phase` lines name the frames.
 `BF2_REND_VK_TIMING=<file>` makes the graphics layer write one line per presented frame
 (`Gfx/Timing.h`): the interval from the last present, the CPU time (the interval less the time
 blocked in the device: the frame slot's wait, image acquisition and the present), the GPU time of
-the frame's commands and of each pass by name, from timestamp queries, the script's phase, and
+the frame's commands and of each pass by name, from timestamp queries (and of spans inside a pass,
+`CommandList::beginTiming`, written like passes: since M4.7 `ground draw`, inside `scene`), the script's phase, and
 the CPU time of parts the renderer times itself (`Device::addCpuTime`, written as `cpu:<name>`:
 `world`, the whole Vulkan world half, and within it `object drawer` (the engine adapter's
 deferred pass, with the `static mesh touch` inside it), `ground draw` and `gpu scene cull` (the
@@ -788,7 +794,8 @@ where no region of higher priority covers them; it draws after the terrain's sur
 
 Since M4.4 the native terrain's level of detail is a CDLOD quadtree over the heightfield's regions
 (`Ground/Ground.h`, decisions 2, 4 and 7 of M4), built on the CPU whenever the regions change
-(`heightfield::generation`). Each node is a square drawn with a grid of 32 by 32 squares, so its
+(`heightfield::generation`); the retail import's `terrainRelease` drops it with the heights
+(`ground::releaseTree`, M4.7), so no tree outlives its level. Each node is a square drawn with a grid of 32 by 32 squares, so its
 spacing halves with each level:
 
 - **The roots** are a uniform grid. The leaf is the finest region's spacing times 32 (64 m on

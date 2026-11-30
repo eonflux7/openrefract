@@ -51,6 +51,59 @@ fly -250 97 -150 53 -2 240
 wait-frames 300
 capture long-shallow
 
+# Added by M4.7: ground-level close-ups at eye height (1.8 m over the cluster's heights, sampled
+# every 4 m and merged where the ground is straight), walking and turning, for the full-resolution
+# near field, the ground against roads and objects, and level-of-detail popping: down the hillside
+# from (-400, -84) east over its 35 to 68 degree slopes to (-280, -84), a full turn there, then the
+# valley roads from (-55, 20) through (-78, 1) and (-48, -45) to (-12, -84). The road walks follow
+# the compiled roads' origins (CompiledRoads.con); roads draw from M5.
+phase slope-walk
+# A capture is taken at the next present: let the one above finish before the camera jumps.
+wait-frames 2
+camera -400 173.8 -84 90 -10
+wait-frames 30
+capture slope-start
+fly -396.0 174.7 -84.0 90 -10 12
+fly -392.0 175.1 -84.0 90 -10 12
+fly -388.0 174.8 -84.0 90 -10 12
+fly -376.0 171.4 -84.0 90 -10 36
+fly -368.0 170.4 -84.0 90 -10 24
+fly -364.0 170.3 -84.0 90 -10 12
+fly -356.0 168.3 -84.0 90 -10 24
+fly -348.0 167.1 -84.0 90 -10 24
+fly -344.0 164.3 -84.0 90 -10 12
+fly -332.0 151.6 -84.0 90 -10 36
+fly -328.0 147.0 -84.0 90 -10 12
+fly -324.0 141.8 -84.0 90 -10 12
+fly -320.0 135.7 -84.0 90 -10 12
+fly -316.0 130.5 -84.0 90 -10 12
+fly -308.0 127.2 -84.0 90 -10 24
+fly -304.0 122.3 -84.0 90 -10 12
+fly -300.0 114.4 -84.0 90 -10 12
+fly -296.0 107.8 -84.0 90 -10 12
+fly -292.0 103.5 -84.0 90 -10 12
+fly -288.0 100.1 -84.0 90 -10 12
+fly -280.0 94.6 -84.0 90 -10 24
+phase slope-turn
+fly -280.0 94.6 -84.0 270 5 120
+wait-frames 30
+capture slope-back
+fly -280.0 94.6 -84.0 630 5 480
+phase road-walk
+camera -55 75.6 20 -130 -5
+wait-frames 30
+capture road-start
+fly -71.4 80.8 6.4 -130 -5 64
+fly -78.0 81.1 1.0 -130 -5 26
+fly -78 81.1 1 147 -5 60
+fly -48.0 81.1 -45.0 147 -5 165
+fly -48 81.1 -45 137 -5 60
+fly -34.2 79.5 -60.0 137 -5 61
+fly -14.8 80.2 -81.0 137 -5 86
+fly -12.0 80.1 -84.0 137 -5 12
+wait-frames 30
+capture road-end
+
 # Into the statics east of the middle at eye height.
 phase descend
 fly -50 160 0 0 -5 240

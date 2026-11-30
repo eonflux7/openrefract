@@ -73,6 +73,11 @@ enum class ViewSlot : uint32_t
 // main view `view`, outside a pass. Called by the scene before its pass opens (scene::begin).
 void update(gfx::CommandList& cmd, const scene::View& view);
 
+// Destroys the quadtree and the views' node lists now, when the heightfield's regions were
+// released, instead of at the next update (which may be many frames later, after a level unload).
+// The next update builds a tree again if there are regions then (M4.7).
+void releaseTree();
+
 // The node table (Blocks.h, GroundNode), the node count, and a view's node list (Blocks.h), which
 // holds `capacity()` items of each kind. Null and 0 while there is no tree.
 gfx::Buffer nodeTable();

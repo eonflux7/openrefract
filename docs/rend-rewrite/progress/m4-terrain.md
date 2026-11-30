@@ -17,7 +17,7 @@ task can move as long as those come first.
 | M4.4 | [CDLOD traversal](m4/04-cdlod-traversal.md)      | done   | M4.2       |
 | M4.5 | [CDLOD draw](m4/05-cdlod-draw.md)                | done   | M4.3, M4.4 |
 | M4.6 | [Retail terrain out](m4/06-retail-terrain-out.md) | done   | M4.5       |
-| M4.7 | [Close](m4/07-close.md)                          | todo   | all        |
+| M4.7 | [Close](m4/07-close.md)                          | done   | all        |
 
 ## Decisions
 
@@ -75,7 +75,38 @@ Owner decisions of 2026-11-29. The full entries, dated, are in the
 
 ## Summary
 
-Written when the milestone closes.
+M4 is done. The terrain is drawn from the engine's heightmap cluster, the ground physics uses: the
+primary and the ring as two height regions at mixed resolution, joined without cracks by the edge
+rule. A CDLOD quadtree is walked on the GPU per view, and the ground is drawn with one multi-draw of
+a shared grid, at the heightmap's full resolution near the camera. Normals are computed from the
+heights on the GPU. The surface shades as M3.10 made it from whole-terrain textures sampled by world
+position, which the retail import stitches from the patches' maps, and its layers fade to far values
+of their own over distances of their own. Retail's patch geometry, LOD tables and culler are out of
+the Vulkan build. Dalian Plant, FuShe Pass and Strike at Karkand fly over and walk at eye height
+validation-clean with synchronization validation; the draw check found no drawn vertex or triangle
+off the physics ground and no crack in 22,500 frames; a reload leaves no terrain resource behind
+(M4.7).
+
+What was learned and what it changes:
+
+- **The physics ground, drawn.** Drawing the cluster's heights at their own spacing and split makes
+  the drawn ground the ground physics and AI use, checked vertex by vertex (M4.5), not a separate
+  mesh that approximates it. Where retail's ring drew nothing (Dalian Plant's west edge), the ground
+  now draws the cluster's ring.
+- **Retail behind one layer, again.** The native terrain knows height regions, world-space textures
+  and a surface; patches, ring slots, the lightmaps' layout and the quality setting's retail meaning
+  live in the import and the adapter (M4.6), which replaced the retail terrain's units rather than
+  gating them.
+- **Memory.** 43 MB on the 2048 m maps and 15 MB on Karkand, inside the 64 MB target; the normals'
+  mips make heights and normals twice M4.1's estimate.
+- **GPU cost.** The ground's draw is 0.5 to 0.7 ms at the median at 1280x800 on an RTX 2060, most of
+  the scene pass, and the median frame's GPU time is about twice M3.13's. It is the largest single
+  cost in the frame now, recorded for M6's frame budget with its own timing span.
+- **One-off frames.** M3.13's single slow frames in the world half's CPU side are still there and
+  longer (up to 26.6 ms in one run), outside the terrain; M6's frame budget is where they are
+  explained.
+- **Still missing**, all planned: roads, decals, vegetation and water on the ground (M5); far terrain
+  and the draw distance (M6, decision 9); shadow cascades reusing the per-view walk (M6, decision 7).
 
 ## Notes
 

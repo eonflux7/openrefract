@@ -300,6 +300,7 @@ void terrainRelease(const geom::Terrain& t)
     if (s.terrain != &t)
         return;
     terrainHeightsRelease();
+    ground::releaseTree();
     ground::setSurface(kPrimaryRegion, material::Instance());
     ground::setSurface(kRingRegion, material::Instance());
     material::destroy(s.materials.patches);

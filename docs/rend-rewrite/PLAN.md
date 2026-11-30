@@ -52,7 +52,7 @@ overgrowth (M5).
 
 Tasks: [progress/m3-native-base.md](progress/m3-native-base.md)
 
-## M4: Terrain (active)
+## M4: Terrain (done)
 
 Goal: our own GPU-driven heightfield renderer.
 

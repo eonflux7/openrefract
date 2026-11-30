@@ -270,6 +270,12 @@ public:
     void dispatch(Pipeline pipeline, const void* push, uint32_t pushSize, uint32_t x, uint32_t y = 1, uint32_t z = 1,
                   const char* name = nullptr);
 
+    // With timing on, the GPU time of the commands between these two is written under `name` like a
+    // pass's. Inside a pass or out of one, not around a pass's beginning or end, and not nested.
+    // Does nothing while timing is off (M4.7).
+    void beginTiming(const char* name);
+    void endTiming();
+
     // Sets `size` bytes of a buffer from `offset` (both multiples of 4) to the 32-bit `value`,
     // outside a pass, ordered after every earlier command and before every later one. Returns
     // false, after logging why, for a stale handle or a range outside the buffer (M3.9).

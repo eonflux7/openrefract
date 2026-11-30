@@ -87,6 +87,50 @@ fly -700 190 -300 90 -1 240
 wait-frames 300
 capture long-shallow
 
+# Added by M4.7: ground-level close-ups at eye height (1.8 m over the cluster's heights, sampled
+# every 4 m and merged where the ground is straight), walking and turning, for the full-resolution
+# near field, the ground against roads and objects, and level-of-detail popping: the west hillside
+# from the plant's edge (-370, -150) up the 50 to 65 degree bank and on up to (-480, -150), a full
+# turn there, then the roads from the reactor south of the plant (-157, -170) north to (-223, 108).
+# The road walks follow the compiled roads' origins (CompiledRoads.con); roads draw from M5.
+phase slope-walk
+# A capture is taken at the next present: let the one above finish before the camera jumps.
+wait-frames 2
+camera -370 159.0 -150 -90 -5
+wait-frames 30
+capture slope-start
+fly -381.8 159.8 -150.0 -90 -5 35
+fly -385.7 160.6 -150.0 -90 -5 12
+fly -389.6 162.6 -150.0 -90 -5 12
+fly -393.6 166.1 -150.0 -90 -5 12
+fly -401.4 175.5 -150.0 -90 -5 24
+fly -409.3 182.0 -150.0 -90 -5 24
+fly -413.2 184.5 -150.0 -90 -5 12
+fly -417.1 185.5 -150.0 -90 -5 12
+fly -428.9 186.2 -150.0 -90 -5 35
+fly -432.9 186.8 -150.0 -90 -5 12
+fly -456.4 196.0 -150.0 -90 -5 71
+fly -480.0 207.0 -150.0 -90 -5 71
+phase slope-turn
+fly -480.0 207.0 -150.0 90 -10 120
+wait-frames 30
+capture slope-back
+fly -480.0 207.0 -150.0 450 -10 480
+phase road-walk
+camera -157 155.0 -170 14 -5
+wait-frames 30
+capture road-start
+fly -142.0 155.0 -109.0 14 -5 188
+fly -142 155.0 -109 -20 -5 60
+fly -195.1 155.0 33.2 -20 -5 455
+fly -196.5 154.7 36.9 -20 -5 12
+fly -197.9 153.9 40.7 -20 -5 12
+fly -216.0 153.8 89.3 -20 -5 156
+fly -217.4 155.0 93.0 -20 -5 12
+fly -223.0 155.0 108.0 -20 -5 48
+wait-frames 30
+capture road-end
+
 # Added by M3.13: QUIT and YES from the in-game menu, so the renderer shuts down and logs its
 # validation count (M2.11 ended with the close button's quit).
 phase menu

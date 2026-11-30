@@ -128,9 +128,26 @@ void FrameTimer::beginPass(VkCommandBuffer cmd, uint32_t slot, const std::string
 void FrameTimer::endPass(VkCommandBuffer cmd, uint32_t slot)
 {
     Slot& s = slots_[slot];
-    // Only a pass whose beginning was marked gets an end.
-    if (!s.marks.empty() && s.marks.back().kind == MarkKind::passBegin)
+    // Only a pass whose beginning was marked gets an end; the spans inside it are passed over.
+    auto it = s.marks.rbegin();
+    while (it != s.marks.rend() && (it->kind == MarkKind::spanBegin || it->kind == MarkKind::spanEnd))
+        ++it;
+    if (it != s.marks.rend() && it->kind == MarkKind::passBegin)
         mark(cmd, s, MarkKind::passEnd, std::string(), 1);
+}
+
+void FrameTimer::beginSpan(VkCommandBuffer cmd, uint32_t slot, const std::string& name)
+{
+    // Room for the span's end and the end of the pass around it, besides the reserved ones.
+    mark(cmd, slots_[slot], MarkKind::spanBegin, name, 3 + kReservedQueries);
+}
+
+void FrameTimer::endSpan(VkCommandBuffer cmd, uint32_t slot)
+{
+    Slot& s = slots_[slot];
+    // Only a span whose beginning was marked gets an end; one query stays for the pass's end.
+    if (!s.marks.empty() && s.marks.back().kind == MarkKind::spanBegin)
+        mark(cmd, s, MarkKind::spanEnd, std::string(), 2);
 }
 
 void FrameTimer::waitBegin()
@@ -212,8 +229,19 @@ void FrameTimer::collect(VkDevice device, uint32_t slot)
     std::vector<std::string> order;
     if (gpu)
     {
-        uint64_t commandsStart = 0, passStart = 0;
+        uint64_t commandsStart = 0, passStart = 0, spanStart = 0;
         const std::string* passName = nullptr;
+        const std::string* spanName = nullptr;
+        const auto add = [&](const std::string& name, uint64_t start, uint64_t end) {
+            auto it = passes.find(name);
+            if (it == passes.end())
+            {
+                it = passes.emplace(name, std::make_pair(0.0, 0u)).first;
+                order.push_back(name);
+            }
+            it->second.first += ((end - start) & validMask_) * tickMs_;
+            ++it->second.second;
+        };
         for (const Mark& m : s.marks)
         {
             const uint64_t t = ticks[m.query];
@@ -227,17 +255,17 @@ void FrameTimer::collect(VkDevice device, uint32_t slot)
                 break;
             case MarkKind::passEnd:
                 if (passName)
-                {
-                    auto it = passes.find(*passName);
-                    if (it == passes.end())
-                    {
-                        it = passes.emplace(*passName, std::make_pair(0.0, 0u)).first;
-                        order.push_back(*passName);
-                    }
-                    it->second.first += ((t - passStart) & validMask_) * tickMs_;
-                    ++it->second.second;
-                }
+                    add(*passName, passStart, t);
                 passName = nullptr;
+                break;
+            case MarkKind::spanBegin:
+                spanStart = t;
+                spanName = &m.name;
+                break;
+            case MarkKind::spanEnd:
+                if (spanName)
+                    add(*spanName, spanStart, t);
+                spanName = nullptr;
                 break;
             }
         }

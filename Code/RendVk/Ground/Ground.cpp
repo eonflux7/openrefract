@@ -1070,6 +1070,15 @@ void prepare()
     }
 }
 
+void releaseTree()
+{
+    State& s = state();
+    if (s.nodes.empty())
+        return;
+    destroyTree(bridge::device());
+    logf("tree released");
+}
+
 void update(gfx::CommandList& cmd, const scene::View& view)
 {
     State& s = state();
@@ -1185,10 +1194,13 @@ void draw(gfx::CommandList& cmd, const scene::FrameRef& frame, float zoom)
     push.normalSampler = s.normalSampler;
     push.zoom = zoom > 0.0f ? zoom : 1.0f;
     push.capacity = static_cast<uint32_t>(s.nodes.size());
+    // Timed on its own inside the scene pass, whose time includes it.
+    cmd.beginTiming("ground draw");
     cmd.setPipeline(s.drawPipeline);
     cmd.setIndexBuffer(s.grid, 0, gfx::IndexType::uint16);
     cmd.pushConstants(&push, sizeof(push));
     cmd.drawIndexedIndirect(v.list, gpu::kGroundListArgs, v.list, gpu::kGroundListDrawCount, gpu::kGroundKinds);
+    cmd.endTiming();
 }
 
 void drawDebug(gfx::CommandList& cmd, const scene::FrameRef& frame)
