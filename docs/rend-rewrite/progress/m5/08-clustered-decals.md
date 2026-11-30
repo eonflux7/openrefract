@@ -1,4 +1,4 @@
-# M5.9 Clustered decals
+# M5.8 Clustered decals
 
 Status: see the [index](../m5-world.md). After M5.1.
 
@@ -15,7 +15,7 @@ Projected decals on any surface, and the froxel grid (decision 6).
   opaque surfaces) apply the decals at a pixel to their inputs before lighting, fading with the
   angle between the surface and the box's axis. A decal attached to an instance applies only to
   pixels of that instance (the shader knows its instance), which replaces retail's clipping to the
-  collision face; a world decal (the ground's) applies to the ground and the statics. The ground's overlay (M5.8) is separate: decals
+  collision face; a world decal (the ground's) applies to the ground and the statics. The ground's overlay (M5.7) is separate: decals
   also project onto the ground through the grid.
 - **The adapter.** `IDecalManager` and its templates implemented over native decals: the engine's
   calls create, attach and expire them with retail's settings (time to live, fade distance and the

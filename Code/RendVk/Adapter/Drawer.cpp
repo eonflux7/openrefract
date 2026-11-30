@@ -279,7 +279,7 @@ bool RD9_THUNK dr_isGeometryOccluded(void* RD9_THUNK_EDX, void*)
     std::abort();
 }
 
-// +0x3C (a box): not occluded, for the undergrowth until M5.7 replaces it.
+// +0x3C (a box): not occluded, for the undergrowth until M5.6 replaces it.
 
 bool RD9_THUNK dr_isBoundsOccluded(void* RD9_THUNK_EDX, void*)
 {

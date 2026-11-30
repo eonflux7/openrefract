@@ -81,7 +81,7 @@ Left for later tasks:
   trees' leaf materials whether they become foliage (they do, by its scope) and whether other
   cut-out content (fences, nets) should opt in, which would change the fly-overs' baselines.
 - The wind moves vertices out of their variant's box by up to about twice the bend weight; M5.5 and
-  M5.7 pad the bounds or the cull radius by the largest weight.
+  M5.6 pad the bounds or the cull radius by the largest weight.
 - Normals are not bent with the wind; the lighting of a leaning plant is that of an upright one.
 - Captures that include swaying content repeat only with `BF2_REND_VK_WIND_TIME` set; M5.5's
   baselines need it.

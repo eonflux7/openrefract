@@ -46,13 +46,13 @@ transparent draws one by one; only the CPU writes instances.
   with the same record and the same culling, levels, bins and shading. A producer reserves its
   range when it is set up and writes the instances and their count on the GPU; motion vectors read
   the previous transform the producer writes (for regenerated content, the same transform the frame
-  before). Checked with a test producer under a `BF2_REND_VK_*` flag; M5.7 and M5.10 use it.
+  before). Checked with a test producer under a `BF2_REND_VK_*` flag; M5.6 and M5.9 use it.
 - **One sort for blended draws.** Blended parts and the instances below full opacity are culled
   and keyed by depth on the GPU, sorted in one GPU sort (one radix sort, sized for M5.1's particle
   counts as well, and sorting only the keys the frame produced), and drawn in that order by one
   pipeline with one indirect draw: premultiplied blending (decision 7) needs one blend state, and
   each material model that can be blended registers a blended shading function that the pipeline
-  picks per draw. M5.10 adds the particles to the same keys. The fade is a dither, so a fading
+  picks per draw. M5.9 adds the particles to the same keys. The fade is a dither, so a fading
   instance is not blended. The overlay layer keeps its own order after the world.
 - **Views.** Culling and compaction take a list of views (the camera now; M6's shadow cascades
   later), each with its own bins and sort. Each view carries a range beyond which nothing draws,

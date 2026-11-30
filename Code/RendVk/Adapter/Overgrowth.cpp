@@ -26,7 +26,7 @@
 // them only when either changed. The instances leave at clear(), on the level's unload.
 //
 // What is not native: retail's camera cells, patches and generated overgrowth (the editor's),
-// its "_lod" cell meshes (the scene's generated levels stand in; M5.6 brings impostors), its atlas,
+// its "_lod" cell meshes (the scene's generated levels stand in; M5.12 brings impostors), its atlas,
 // its density map and its occlusion queries. The slots only retail's own cells and load reach stop
 // with a log line; the editor's console commands (painting, exports, save, regeneration) log and
 // change nothing. The shadow collection is M6's. Retail's helpers that are shared come from the

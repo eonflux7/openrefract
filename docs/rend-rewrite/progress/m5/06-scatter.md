@@ -1,4 +1,4 @@
-# M5.7 Scatter
+# M5.6 Scatter
 
 Status: see the [index](../m5-world.md). After M5.2 and M5.4.
 

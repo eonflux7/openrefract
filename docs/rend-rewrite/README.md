@@ -478,7 +478,7 @@ and the culling pass only removed those outside the view. Occlusion culling is M
   binned and shaded as registered instances, by a culling dispatch of their own. A stream reserves
   its capacity, which its bins count as that many instances. `BF2_REND_VK_TEST_STREAM=<n>` (and
   `BF2_REND_VK_TEST_STREAM_AT=<x>,<y>,<z>`) starts a test producer, a grid of turning copies of a
-  placed mesh, until M5.7's scatter replaces it. `BF2_REND_VK_CULL_IGNORE_ZOOM=1` culls as if
+  placed mesh, until M5.6's scatter replaces it. `BF2_REND_VK_CULL_IGNORE_ZOOM=1` culls as if
   unmagnified, for checking that a zoomed view draws further (until M5.14).
 The timing file's counts add `gpuscene prepass bins`, `gpuscene stream rows`, the blended draws and
 the dropped blended draws (past the list's capacity), and the walk's `scene walk roots` (synced
@@ -1012,7 +1012,7 @@ Every vanilla tree is a placed object with `Object.isOvergrowth 1` (M5 decision 
   removed`).
 
 Not native: retail's camera cells, patches and generated overgrowth (the editor's), its `_lod`
-cell meshes (the scene's generated levels stand in until M5.6), its atlas, density map and
+cell meshes (the scene's generated levels stand in until M5.12), its atlas, density map and
 occlusion queries. `Overgrowth.preLoad`, which every level's `Overgrowth.con` runs, logs what it
 skips (the cell atlas and the generated types). The slots only retail's cells and load reach stop
 with a log line; the editor's console commands (painting, exports, save, regeneration) log and
@@ -1676,3 +1676,7 @@ Newest last. A decision that replaces an earlier one says so.
   optional per-vertex weight, two layers (bend about the base, flutter) under a global wind and a
   travelling gust field, this frame's and last frame's in the frame constants; native wind settings
   only, retail's `WindManager` not read (owner decision, before M5.4).
+- 2026-11-30: Foliage levels and impostors move after water, as their scope allowed: M5.5's trees
+  cost at most 0.26 ms of the scene pass at the median, and the levels pay for M6's draw distance
+  and shadow views rather than M5's load. The tasks after the trees are renumbered in work order
+  (scatter M5.6 to water M5.11, foliage levels M5.12) (owner decision, after M5.5).

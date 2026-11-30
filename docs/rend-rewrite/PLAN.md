@@ -116,7 +116,7 @@ froxel grid), the retail layer's conversion of `Sky.con`'s fog and view distance
 retail distances, with a height falloff as the main change to the look), and the view's range
 where the haze leaves a few percent of contrast. The haze should hide moving objects by the
 full-update radius, so they are not seen to stop updating; statics show beyond it through the haze.
-M5.6's crossfade is retuned under the haze.
+M5.12's crossfade is retuned under the haze.
 Checked with moving objects, after finding out whether the server sends clients the state of far
 objects at all.
 

@@ -1,4 +1,4 @@
-# M5.6 Foliage levels and impostors
+# M5.12 Foliage levels and impostors
 
 Status: see the [index](../m5-world.md). After M5.5.
 
@@ -26,7 +26,8 @@ Far trees that stay full and cheap (decision 4).
 - Why: M5.1 counts at most about 1,440 trees within 500 m of one spot, at a median 745 triangles at
   lod 0, so the trees' triangles are not M5's load. The levels and impostors pay for M6's draw
   distance and shadow views. This task starts from M5.5's measured tree cost and records what it
-  saves against it; if M5.5's trees already fit M5's budget, it may move after M5.12.
+  saves against it. Moved after water (2026-11-30): M5.5's trees cost at most 0.26 ms of the scene
+  pass at the median, so the task waits until the rest of the world draws.
 
 ## Done when
 

@@ -63,7 +63,7 @@ surface, Engine adapter):
   volume shading and gives the needles a leaf's view-dependent terms. Transmission 0.35, colour
   (1, 1, 0.6), roughness 0.8, by eye.
 - **Drawer `+0x38`** (geometry occlusion) had only retail's overgrowth cells as callers; it now logs
-  `[FRONTIER]` and aborts. `+0x3C` still answers "not occluded" for the undergrowth until M5.7.
+  `[FRONTIER]` and aborts. `+0x3C` still answers "not occluded" for the undergrowth until M5.6.
 - **Fly-overs** now draw swaying trees, so their headers hold the wind's time
   (`BF2_REND_VK_WIND_TIME=100`, M5.4's left-over).
 
@@ -108,7 +108,7 @@ Scene counts (p50 / max per frame, trees / none): instances 1,372 / 1,372 on Dal
 
 Left for later tasks:
 
-- M5.6 starts from these numbers: on FuShe Pass the trees roughly double the scene's triangles at
+- M5.12 starts from these numbers: on FuShe Pass the trees roughly double the scene's triangles at
   the median and are its largest share; the scene's generated levels stand in for retail's `_lod`
   templates until then.
 - Normals are not bent with the wind (M5.4).
