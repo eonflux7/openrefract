@@ -36,6 +36,7 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Import/TerrainHeights.cpp"
         "${BF2_REND_VK_DIR}/Import/TerrainMaps.cpp"
         "${BF2_REND_VK_DIR}/Heightfield/Heightfield.cpp"
+        "${BF2_REND_VK_DIR}/Ground/Ground.cpp"
         "${BF2_REND_VK_DIR}/GpuScene/GpuScene.cpp"
         "${BF2_REND_VK_DIR}/Lod/Lod.cpp"
         "${BF2_REND_VK_DIR}/Material/Material.cpp"
@@ -145,7 +146,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     # bindless.slang) are found through -I and tracked by the depfile, and so are the headers shared
     # with C++ that material.slang and lighting.slang include (Material/Blocks.h, Light/Blocks.h), through -I on Code/RendVk.
     set(BF2_REND_VK_SHADERS check ui scene standardscene staticlayersscene terrain sky materialcheck
-        terrainsurfacecheck environment cull lightcheck spheres heightfieldpasses compose)
+        terrainsurfacecheck environment cull lightcheck spheres heightfieldpasses compose groundpasses)
     set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/rendvk_shaders")
     get_target_property(client_dir bf2_client RUNTIME_OUTPUT_DIRECTORY)
     set(shader_pack "${client_dir}/rendvk/shaders.pak")
@@ -160,7 +161,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     # buffer binding writable (a RWByteAddressBuffer array at binding 5, the same descriptors), to
     # write results through it from compute. Vulkan allows the aliasing, which is of one descriptor
     # type; for them alone warning 39001 ("explicit binding overlap") is off.
-    set(BF2_REND_VK_WRITABLE_BUFFERS heightfieldpasses compose)
+    set(BF2_REND_VK_WRITABLE_BUFFERS heightfieldpasses compose groundpasses)
     foreach(name IN LISTS BF2_REND_VK_SHADERS)
         set(src "${BF2_REND_VK_DIR}/Shaders/${name}.slang")
         set(spv "${shader_dir}/${name}.spv")

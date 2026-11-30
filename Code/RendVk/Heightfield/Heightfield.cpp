@@ -94,6 +94,7 @@ struct State
     gfx::Pipeline queryPipeline;
     gfx::Pipeline debugPipeline;
     bool debug = false;
+    uint64_t generation = 0;
 };
 
 State& state()
@@ -130,6 +131,8 @@ void destroyRegions(gfx::Device* device)
         }
         device->destroy(s.table);
     }
+    if (!s.regions.empty() || s.table)
+        ++s.generation;
     s.regions.clear();
     s.names.clear();
     s.table = gfx::Buffer();
@@ -280,6 +283,7 @@ bool load(const RegionDesc* regions, uint32_t count)
         r.desc = d;
         r.desc.heights = nullptr;
         r.desc.name = s.names[i].c_str();
+        r.samples.assign(d.heights, d.heights + size_t(d.columns) * d.rows);
 
         gfx::TextureDesc td;
         td.format = gfx::Format::r16Unorm;
@@ -326,6 +330,7 @@ bool load(const RegionDesc* regions, uint32_t count)
         destroyRegions(device);
         return false;
     }
+    ++s.generation;
     logf("%u regions loaded, %.1f MB of heights and normals", count, bytes / (1024.0 * 1024.0));
     return true;
 }
@@ -343,6 +348,11 @@ void release()
 uint32_t regionCount()
 {
     return static_cast<uint32_t>(state().regions.size());
+}
+
+uint64_t generation()
+{
+    return state().generation;
 }
 
 const Region* region(uint32_t index)

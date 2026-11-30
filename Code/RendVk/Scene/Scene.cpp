@@ -5,6 +5,7 @@
 #include "../Light/Light.h"
 #include "../Material/Material.h"
 #include "../GpuScene/GpuScene.h"
+#include "../Ground/Ground.h"
 #include "../Heightfield/Heightfield.h"
 #include "../Texture/Compose.h"
 #include "../Sky/Sky.h"
@@ -257,6 +258,34 @@ void checkProjection(const View& v, const float* original)
 
 } // namespace
 
+void viewPlanes(const View& view, float planes[6][4])
+{
+    float column[4][4];
+    for (int j = 0; j < 4; ++j)
+        for (int i = 0; i < 4; ++i)
+            column[j][i] = view.viewProjection[i * 4 + j];
+    for (int i = 0; i < 4; ++i)
+    {
+        planes[0][i] = column[3][i] + column[0][i];
+        planes[1][i] = column[3][i] - column[0][i];
+        planes[2][i] = column[3][i] + column[1][i];
+        planes[3][i] = column[3][i] - column[1][i];
+        planes[4][i] = column[3][i] - column[2][i];
+        planes[5][i] = column[2][i];
+    }
+}
+
+float pixelScale(const View& view, bool* perspective)
+{
+    uint32_t width = 0, height = 0;
+    if (gfx::Device* const device = bridge::device())
+        device->swapchainExtent(width, height);
+    // Row vectors: the y scale is row 1, column 1; a perspective projection puts view z into w.
+    if (perspective)
+        *perspective = view.projection[11] != 0.0f;
+    return std::fabs(view.projection[5]) * 0.5f * float(height);
+}
+
 View makeView(const float* worldToView, const float* projection, const float* cameraPosition,
               float nearPlane, float farPlane, bool orthographic)
 {
@@ -351,6 +380,11 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     }
     // The heightfield's work after a load (its normals, M4.2), outside the pass too.
     heightfield::update(*cmd);
+    // The ground's quadtree after a load, and the main view's node list (M4.4).
+    {
+        const CpuTimer groundTimer("ground select");
+        ground::update(*cmd, view);
+    }
     // Textures composed since the last frame (the terrain's world-space maps, M4.3).
     compose::update(*cmd);
 
@@ -412,6 +446,12 @@ const light::gpu::LightFrame& light()
 const View& view()
 {
     return state().view;
+}
+
+void drawDebugViews(gfx::CommandList& cmd)
+{
+    heightfield::drawDebug(cmd, frame(), state().view.position);
+    ground::drawDebug(cmd, frame());
 }
 
 gfx::CommandList* commands()
@@ -477,6 +517,7 @@ void prepare()
     spheres::prepare();
     gpuscene::prepare();
     heightfield::prepare();
+    ground::prepare();
     compose::prepare();
     terrain::prepare();
     sky::prepare();
@@ -492,6 +533,7 @@ void release()
 {
     spheres::release();
     gpuscene::release();
+    ground::release();
     heightfield::release();
     compose::release();
     material::release();

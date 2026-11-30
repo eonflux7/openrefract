@@ -95,7 +95,6 @@
 #if defined(BF2_REND_VK)
 #include "../../RendVk/Scene/Scene.h"     // rend-rewrite: the scene frame (RendVk/Scene/BF2RenderWorld.inc)
 #include "../../RendVk/GpuScene/GpuScene.h"   // rend-rewrite: the GPU scene (M3.6)
-#include "../../RendVk/Heightfield/Heightfield.h"   // rend-rewrite: the heightfield's debug view (M4.2)
 #endif
 
 #include <cstdlib>

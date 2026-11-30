@@ -765,6 +765,55 @@ the seams (within a ring cell of a boundary between tiles, where the tiles disag
 camera, at the samples' heights lifted 0.15 m and coloured by their normals (the ring's darker),
 where no region of higher priority covers them; it draws after the terrain's surrounding ring.
 
+### Ground
+
+Since M4.4 the native terrain's level of detail is a CDLOD quadtree over the heightfield's regions
+(`Ground/Ground.h`, decisions 2, 4 and 7 of M4), built on the CPU whenever the regions change
+(`heightfield::generation`). Each node is a square drawn with a grid of 32 by 32 squares, so its
+spacing halves with each level:
+
+- **The roots** are a uniform grid. The leaf is the finest region's spacing times 32 (64 m on
+  vanilla); the root is the largest power-of-two multiple of it that tiles the regions' bounding
+  rectangle exactly (or failing that the largest no wider than it, the grid reaching past). The
+  retail regions give 3 by 3 roots of a sector (2048 m, or 1024 m on Karkand), so the primary is
+  the centre root. A region whose edges are not on the leaves' boundaries is logged.
+- **A node reads the finest region that covers it whole**, and none when none does: such a node is
+  never drawn, only split. It splits while its spacing is coarser than the finest region that
+  overlaps it, so a node straddling a region edge still reaches the finer region, and a coarse
+  region is not tessellated past its data (the ring stops at 8 m, the primary at 2 m).
+- **Its height range** covers the samples of its region and of every region at least as fine that
+  touches it (the finer side's heights where regions meet, M4.5's edge rule), one sample wider each
+  way, and its children's. The heightfield keeps a CPU copy of each region's samples for this.
+
+The node table (`Ground/Blocks.h`, `GroundNode`, 48 bytes) lists roots first and every node after
+its parent. Each frame the scene runs the selection for the main view before its pass opens
+(`ground::update`, after the heightfield's work): `csSelect` (`Shaders/groundpasses.slang`) runs one
+thread per node. A node is drawn when its box is in the view, every ancestor splits and it does not;
+a node splits when its box comes nearer than the next level's range. A child that stays outside its
+own level's range is drawn by its parent as a *quarter*: the child's square at the parent's level,
+with the half grid. Each view has a node list: a header with two indexed indirect draws (full nodes
+and quarters, the instance count being the item count, with a draw count of 1 each), the items
+dropped past the capacity and the nodes in view, then the items, 8 bytes each (the node, and the
+level whose grid draws it with a quarter flag). The capacity is the node count, so nothing is
+dropped. `Shaders/ground.slang` reads the table and the lists for later passes; the grids' index
+ranges in the draws are M4.5's.
+
+**Ranges.** The finest level's range is the larger of the distance at which its squares cover 4
+pixels (the view's pixels per unit at distance 1, so a zoom adds detail) and 4 times its node's
+side, which keeps neighbouring nodes within one level; each coarser level's range is twice the one
+below. A level's vertices morph to the coarser grid from 66 % of the way between the finer level's
+range and its own, up to its own (`GroundView.levels`, for M4.5). Where a coarse region stops
+splitting next to a finer one, neighbours can differ by more than a level; the edge rule (decision
+4, M4.5) joins them.
+
+`BF2_REND_VK_GROUND_CHECK=1` reads every frame's node list back and compares it with the same
+selection on the CPU (`cpuSelect`); items whose node or an ancestor had a test within 1e-4 of its
+threshold are counted apart, as the GPU's rounding may decide those either way. It logs a summary
+every 600 frames and when the device is destroyed. `BF2_REND_VK_GROUND_DEBUG=1` draws the selected
+nodes' outlines on the ground over everything, coloured by level (quarters darker). The timing
+file's counts add `ground nodes`, `ground visible nodes`, `ground full nodes`, `ground quarters`,
+`ground dropped` and `ground triangles`, and its `cpu:ground select` item times the CPU side.
+
 ### Sky
 
 Since M2.10 the sky dome draws into the scene where retail draws it, after the world queues and the
@@ -1005,6 +1054,9 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   textures and table, the normals pass, the query and the debug view (`Heightfield.{h,cpp}`) and the
   table shared with Slang (`Blocks.h`); its shaders are `Shaders/heightfield.slang` (no entry points)
   and `heightfieldpasses.slang`. The cluster's import is `Import/TerrainHeights.{h,cpp}`.
+- `Code/RendVk/Ground/` is the ground's quadtree and selection (M4.4, Ground above): `Ground.{h,cpp}`
+  and the records shared with Slang (`Blocks.h`); its shaders are `Shaders/ground.slang` (no entry
+  points) and `groundpasses.slang`.
 - `Code/RendVk/Sky/` is the sky dome (M2.10, Sky above): the Vulkan
   `SkyDome::onRenderPathNotification` (`SkyDomeDraw.inc`, included by `Geom/SkyDome.cpp`) and the
   record, pipelines and draw (`Sky.{h,cpp}`), drawn with `Shaders/sky.slang`.
@@ -1092,8 +1144,9 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   (the technique name handed to the import in `readMaterials`, the buffers' include in place of the
   D3D9 `finalizeMaterials`, kept in its `#else`, and `skinnedRelease` at the start of
   `destroyMembers`), `Geom/SkinnedMesh.h` (`m_scene`) and `Geom/SkinnedMesh.cpp` (`~SkinnedMesh`
-  removes the scene instance; the draw's include, the D3D9 draw kept in its `#else`). Since M4.2:
-  `RendDX9/BF2Render.cpp` (the heightfield's header, for its debug view in the world half).
+  removes the scene instance; the draw's include, the D3D9 draw kept in its `#else`). M4.2 added the
+  heightfield's header to `RendDX9/BF2Render.cpp` for its debug view; M4.4 took it out again, the
+  world half calling `scene::drawDebugViews`.
 
 ## How this is tracked
 
@@ -1290,3 +1343,11 @@ Newest last. A decision that replaces an earlier one says so.
   the sector size. The terrain quality setting is a native quality setting; the retail import does
   not drop layers for it. Each world-space texture carries its own origin and texel spacing. These
   replace the M4.1 entry's weights and budget wording (owner decision, M4.1 review).
+- 2026-11-30: The ground's selection runs one thread per quadtree node in a single dispatch per
+  view: a node is drawn when it is in the view, every ancestor splits and it does not. Chosen over a
+  top-down walk of one dispatch per level, which scales with the visited nodes but needs indirect
+  dispatches and 6 to 8 passes per view; the flat pass costs about 0.1 ms even at 350k nodes, and
+  the node table would serve the top-down walk unchanged. A child that stays outside its own level's
+  range is drawn by its parent as a quarter with a half grid (Strugar's CDLOD), not at its own level
+  fully morphed, which would cost 1.5 to 2 times the triangles in each outer ring (owner decision,
+  M4.4).

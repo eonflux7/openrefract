@@ -63,6 +63,7 @@ struct Region
     RegionDesc desc;
     gfx::Texture heights;  // r16 unorm, columns x rows
     gfx::Texture normals;  // rg16 float: the unit normal's x and z, y positive
+    std::vector<uint16_t> samples;  // the heights as loaded, columns * rows, rows along z
 };
 
 // Replaces the regions with `count` new ones: makes their textures, uploads the heights and queues
@@ -75,6 +76,8 @@ bool load(const RegionDesc* regions, uint32_t count);
 void release();
 
 uint32_t regionCount();
+// Counts the loads and releases, so a reader of the regions (the ground's quadtree) sees a change.
+uint64_t generation();
 const Region* region(uint32_t index);  // null past regionCount
 
 // The region table's bindless buffer index (Blocks.h; Shaders/heightfield.slang), 0 while the

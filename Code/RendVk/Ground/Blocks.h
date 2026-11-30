@@ -1,0 +1,86 @@
+// rend-rewrite M4.4: the ground's quadtree and node lists, written once for C++ and Slang
+// (Gfx/ShaderShared.h gives the rules).
+//
+// The node table is one storage buffer, made when the heightfield loads: one GroundNode per node,
+// roots first, every node after its parent. Each view's selection (Shaders/groundpasses.slang,
+// csSelect) reads it with a GroundView block and writes a node list: a header with two indexed
+// indirect draws (full nodes and quarters) and their items. Shaders/ground.slang reads both.
+// Native (README, Rules). Design: docs/rend-rewrite/ (M4.4).
+#ifndef RENDVK_GROUND_BLOCKS_H
+#define RENDVK_GROUND_BLOCKS_H
+
+#include "../Gfx/ShaderShared.h"
+
+#ifdef __cplusplus
+namespace rendvk {
+namespace ground {
+namespace gpu {
+using ::rendvk::gpu::float4;
+using ::rendvk::gpu::int4;
+using ::rendvk::gpu::uint;
+using ::rendvk::gpu::uint4;
+#endif
+
+// The most levels a quadtree has, its roots' level 0 included.
+RVK_PUBLIC static const uint kGroundMaxLevels = 16;
+// GroundNode.links.x of a root.
+RVK_PUBLIC static const uint kGroundNoNode = 0xFFFFFFFF;
+// GroundNode.links.z of a node that no height region covers whole: it is never drawn.
+RVK_PUBLIC static const uint kGroundNoRegion = 0xFFFFFFFF;
+// GroundNode.links.w: the node has children (it may split).
+RVK_PUBLIC static const uint kGroundNodeSplits = 1;
+
+// A node list item's second word: the level whose grid it is drawn with in bits 0 to 7, and
+// kGroundItemQuarter for a quarter (a child drawn at its parent's level, with the half grid).
+RVK_PUBLIC static const uint kGroundItemQuarter = 0x100;
+
+// A node list's layout, in bytes: the full nodes' draw (a DrawIndexedArgs, whose instance count is
+// the number of full items), the quarters' draw, a count of 1 for each, the items dropped past the
+// list's capacity, the nodes inside the view, then the full items from kGroundListItems and the
+// quarters after `capacity` full items. An item is 8 bytes: the node and the level word.
+RVK_PUBLIC static const uint kGroundListFullArgs = 0;
+RVK_PUBLIC static const uint kGroundListQuarterArgs = 20;
+RVK_PUBLIC static const uint kGroundListDrawCount = 40;
+RVK_PUBLIC static const uint kGroundListDropped = 44;
+RVK_PUBLIC static const uint kGroundListVisible = 48;
+RVK_PUBLIC static const uint kGroundListItems = 64;
+RVK_PUBLIC static const uint kGroundItemBytes = 8;
+
+// One node: a square of the ground.
+RVK_PUBLIC struct GroundNode
+{
+    // x, y: the world x and z of its minimum corner; z: its side, metres; w: its grid spacing (the
+    // side over the grid's squares)
+    RVK_PUBLIC float4 rect;
+    // x, y: the lowest and highest ground its subtree draws, metres; z, w unused
+    RVK_PUBLIC float4 heights;
+    // x: its parent (kGroundNoNode for a root); y: its level; z: the region it reads, the finest
+    // that covers it whole (kGroundNoRegion for none); w: kGroundNode* flags
+    RVK_PUBLIC uint4 links;
+};
+
+// What a view's selection takes.
+RVK_PUBLIC struct GroundView
+{
+    // world space; a point p is inside where dot(p, xyz) + w >= 0 for all six
+    RVK_PUBLIC float4 planes[6];
+    // xyz: the viewer's position; w unused
+    RVK_PUBLIC float4 camera;
+    // per level: x the range (a node of the level is drawn only where its box comes nearer than
+    // it), y and z the distances over which its vertices morph to the coarser level's grid, w its
+    // grid spacing
+    RVK_PUBLIC float4 levels[kGroundMaxLevels];
+    // x: the node count; y: each list's capacity in items; z: the level count; w: the grid's squares
+    // per side
+    RVK_PUBLIC uint4 counts;
+};
+
+#ifdef __cplusplus
+static_assert(sizeof(GroundNode) == 3 * 16, "GroundNode is 3 rows");
+static_assert(sizeof(GroundView) == (6 + 1 + kGroundMaxLevels + 1) * 16, "GroundView is 24 rows");
+} // namespace gpu
+} // namespace ground
+} // namespace rendvk
+#endif
+
+#endif // RENDVK_GROUND_BLOCKS_H

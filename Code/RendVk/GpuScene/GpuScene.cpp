@@ -610,13 +610,7 @@ struct Projection
 Projection projection(const scene::View& view)
 {
     Projection p;
-    uint32_t width = 0, height = 0;
-    gfx::Device* const device = bridge::device();
-    if (device)
-        device->swapchainExtent(width, height);
-    // Row vectors: the y scale is row 1, column 1; a perspective projection puts view z into w.
-    p.scale = std::fabs(view.projection[5]) * 0.5f * float(height);
-    p.perspective = view.projection[11] != 0.0f;
+    p.scale = scene::pixelScale(view, &p.perspective);
     p.nearPlane = view.nearPlane > 0.0f ? view.nearPlane : 0.01f;
     return p;
 }
@@ -752,26 +746,6 @@ void binParts(Mesh& m)
             countForm(level.firstPart, level.partCount);
         }
         m.variantBins[v].assign(most.begin(), most.end());
-    }
-}
-
-// The view's six planes in world space, as cull.slang reads them: a point p is inside where
-// dot(p, xyz) + w >= 0 for all of them. From the columns of the view-projection (row vectors): clip
-// x, y within w either way, and depth from 0 (reverse-Z far) to w (near).
-void viewPlanes(const scene::View& view, float planes[6][4])
-{
-    float column[4][4];
-    for (int j = 0; j < 4; ++j)
-        for (int i = 0; i < 4; ++i)
-            column[j][i] = view.viewProjection[i * 4 + j];
-    for (int i = 0; i < 4; ++i)
-    {
-        planes[0][i] = column[3][i] + column[0][i];
-        planes[1][i] = column[3][i] - column[0][i];
-        planes[2][i] = column[3][i] + column[1][i];
-        planes[3][i] = column[3][i] - column[1][i];
-        planes[4][i] = column[3][i] - column[2][i];
-        planes[5][i] = column[2][i];
     }
 }
 
@@ -1358,7 +1332,7 @@ void cull(gfx::CommandList& cmd)
     const scene::View& view = scene::view();
     const Projection proj = projection(view);
     CullConstants constants{};
-    viewPlanes(view, constants.planes);
+    scene::viewPlanes(view, constants.planes);
     for (Bin& b : s.bins)
         b.capacity = 0;
     for (uint32_t index : s.touched)

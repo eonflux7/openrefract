@@ -47,6 +47,15 @@ struct View
 View makeView(const float* worldToView, const float* projection, const float* cameraPosition,
               float nearPlane, float farPlane, bool orthographic);
 
+// The view's six planes in world space: a point p is inside where dot(p, xyz) + w >= 0 for all of
+// them (the GPU scene's and the ground's culling). From the columns of the view-projection (row
+// vectors): clip x, y within w either way, and depth from 0 (reverse-Z far) to w (near).
+void viewPlanes(const View& view, float planes[6][4]);
+
+// The view's pixels per unit at distance 1 along the swapchain's height (for an orthographic view,
+// per unit), and whether it is a perspective view.
+float pixelScale(const View& view, bool* perspective = nullptr);
+
 // The frame's native light (M3.4): one directional sun and the environment's intensity
 // (Light/Light.h). The retail layer converts the engine's light into it (readLighting).
 struct Light
@@ -103,6 +112,10 @@ const light::gpu::LightFrame& light();
 // The camera of the scene begun last, for a pass that builds its own matrices from the scene's
 // projection (the sky dome, M2.10).
 const View& view();
+
+// Draws the debug views that are on (BF2_REND_VK_HEIGHTFIELD_DEBUG, BF2_REND_VK_GROUND_DEBUG) into
+// the open scene pass, after the terrain.
+void drawDebugViews(gfx::CommandList& cmd);
 
 // The frame's command list with the scene pass open, for a pass drawn from inside a geometry
 // renderer (the terrain's world pass, M2.9); null when begin() did not open the scene this frame.
