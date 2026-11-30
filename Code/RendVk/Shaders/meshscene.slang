@@ -1,11 +1,12 @@
-// rend-rewrite M3.5, M3.6, M3.11, M5.2: meshes in the scene pass (GpuScene/GpuScene.h), the part every shading
+// rend-rewrite M3.5, M3.6, M3.11, M5.2, M5.4: meshes in the scene pass (GpuScene/GpuScene.h), the part every shading
 // model's scene entry shares. Imported by those entries; no entry points of its own.
 //
 // It reads the GPU scene's records (their layouts must match GpuScene/GpuScene.cpp): the draw's
 // instance and part, the instance's transforms and baked inputs, the part's material and the mesh's
 // geometry. A draw's index arrives as its first instance (SV_VulkanInstanceID in the vertex stage;
 // entries hand it to the fragment stage). It pulls a vertex through the bindless table and places
-// it in the world (by the instance's transform, or by its joints for a jointed geometry, M3.11),
+// it in the world (by the instance's transform, or by its joints for a jointed geometry, M3.11,
+// and bent by the wind for a geometry with wind weights, M5.4),
 // reads the instance's baked inputs and texture transforms, keeps the pixels of the draw's dither
 // window (meshDithered, M5.2: the fade by size on screen and the crossfade between levels), and
 // lights and blends a surface the model has evaluated (meshShade). A model's entry does the rest: it reads its own block, picks the texture
@@ -16,6 +17,7 @@ import bindless;
 import frame;
 import material;
 import lighting;
+import wind;
 
 // Each entry declares `[[vk::push_constant]] ConstantBuffer<MeshPush> push;`.
 public struct MeshPush
@@ -56,9 +58,12 @@ public struct MeshGeometry
     public MeshAttribute joints;            // up to four joint indices; stride 0: not jointed
     public MeshAttribute jointWeights;      // stride 0: the first joint alone
     public MeshAttribute textureTransform;  // x: the texture transform's index
+    // x: the wind's bend weight, y: its flutter weight (metres per unit of strength), z: the
+    // vertex's occlusion (M5.4, mesh::Usage::foliage); stride 0: no wind, occlusion 1
+    public MeshAttribute foliage;
 };
 
-static const uint kMeshBytes = 256;
+static const uint kMeshBytes = 272;
 
 public struct MeshTransform
 {
@@ -240,6 +245,7 @@ public struct MeshVertex
     public float3 world;
     public float3 normal;
     public float4 tangent;
+    public float occlusion;  // the geometry's per-vertex occlusion (M5.4), 1 for none
 };
 
 // Joint `j` of the draw's instance; its transform when the instance has no such joint.
@@ -301,6 +307,17 @@ public MeshVertex meshVertex(MeshPush push, MeshDraw d, MeshGeometry g, MeshTran
         const float3 tangent = rotate(t, direction(g.tangent, raw));
         if (dot(tangent, tangent) > 0.0)
             v.tangent = float4(normalize(tangent), raw.w < 0.0 ? -1.0 : 1.0);
+    }
+    v.occlusion = 1.0;
+    if (g.foliage.stride != 0)
+    {
+        // The wind (M5.4, wind.slang) bends the vertex about the instance's origin; its normal and
+        // tangent are left as they were.
+        const float4 foliage = loadAttribute(g.header.x, g.foliage, vertex);
+        v.occlusion = foliage.z;
+        const WindState w = loadFrame(push.frameBuffer, push.frameOffset).wind;
+        const float3 origin = float3(instance.column[0].w, instance.column[1].w, instance.column[2].w);
+        v.world = windDisplace(w, v.world, origin, v.normal, foliage.x, foliage.y, windPhase(d.instance));
     }
     return v;
 }

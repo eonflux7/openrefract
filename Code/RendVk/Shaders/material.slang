@@ -29,6 +29,11 @@ public struct SurfaceInputs
     public float roughness;    // perceptual, 0..1
     public float metalness;
     public float occlusion;    // ambient occlusion, 1 for none
+    // Diffuse transmission (M5.4), linear RGB: the share of the light arriving at the back face that
+    // leaves the front as a Lambert term, for thin surfaces such as leaves. 0 for every surface
+    // that is not thin; a model that transmits takes it from what it reflects, so the reflected
+    // diffuse colour (baseColour times one less metalness) plus this stays within 1.
+    public float3 transmission;
     public bool clipped;       // cut out: the pixel is discarded
 };
 

@@ -142,6 +142,10 @@ public:
     Texture createTexture(const TextureDesc& desc);
     void destroy(Texture texture);
 
+    // The description a live texture was created with, its name cleared (M5.4). False for a stale
+    // or null handle.
+    bool describe(Texture texture, TextureDesc& out) const;
+
     // The CPU address of an upload or readback buffer, mapped for its whole life. Null for a gpu
     // buffer or a stale handle. The caller must not write memory that a submitted frame still reads.
     void* mapped(Buffer buffer) const;

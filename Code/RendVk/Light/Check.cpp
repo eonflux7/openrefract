@@ -140,6 +140,7 @@ struct Surface
     V3 n, v;
     double base[3];
     double metalness, roughness, occlusion, shadow;
+    double transmission;  // grey (M5.4)
 };
 
 // The shading of Shaders/lighting.slang, shade(), with an environment whose prefiltered radiance
@@ -177,6 +178,13 @@ void reference(const Surface& s, double env, const V3* sunDirection, double sun,
                 colour += (kd / kPi + spec) * sun * noL * s.shadow;
             }
         }
+        if (s.transmission > 0.0)
+        {
+            // Diffuse transmission: the back face lit as a Lambert term about the reversed normal.
+            if (sunDirection && s.shadow > 0.0)
+                colour += s.transmission / kPi * sun * clampd(dot(s.n, *sunDirection), 0.0, 1.0) * s.shadow;
+            colour += s.transmission * env * s.occlusion;
+        }
         if (env > 0.0)
         {
             const double so =
@@ -203,7 +211,7 @@ float halfToFloat(uint16_t h)
 }
 
 Case makeCase(V3 n, V3 v, double base, double metalness, double roughness, double occlusion, double shadow,
-              bool irradiance = false)
+              bool irradiance = false, double transmission = 0.0)
 {
     Case c{};
     n = normalise(n);
@@ -211,7 +219,7 @@ Case makeCase(V3 n, V3 v, double base, double metalness, double roughness, doubl
     const float nn[4] = {float(n.x), float(n.y), float(n.z), irradiance ? 1.0f : 0.0f};
     const float vv[4] = {float(v.x), float(v.y), float(v.z), 0.0f};
     const float bb[4] = {float(base), float(base), float(base), float(metalness)};
-    const float ss[4] = {float(roughness), float(occlusion), float(shadow), 0.0f};
+    const float ss[4] = {float(roughness), float(occlusion), float(shadow), float(transmission)};
     std::memcpy(c.normal, nn, sizeof(nn));
     std::memcpy(c.view, vv, sizeof(vv));
     std::memcpy(c.base, bb, sizeof(bb));
@@ -230,6 +238,7 @@ Surface surfaceOf(const Case& c)
     s.roughness = c.surface[0];
     s.occlusion = c.surface[1];
     s.shadow = c.surface[2];
+    s.transmission = c.surface[3];
     return s;
 }
 
@@ -274,6 +283,10 @@ void runCheck()
         f.cases.push_back(makeCase(up, {0.0, 0.4, 0.9}, 0.8, 1.0, 0.3, 1.0, 1.0));
         f.cases.push_back(makeCase(up, {0.0, 0.7, 0.7}, 1.0, 0.0, 0.5, 0.5, 1.0));  // occluded
         f.cases.push_back(makeCase(up, {0.0, 0.2, 0.9}, 0.7, 1.0, 0.2, 0.3, 1.0));
+        // Thin surfaces (M5.4): what they transmit adds to what they reflect; reflection plus
+        // transmission within 1 stays below the furnace's 1.
+        f.cases.push_back(makeCase(up, {0.0, 0.7, 0.7}, 0.45, 0.0, 0.6, 1.0, 1.0, false, 0.4));
+        f.cases.push_back(makeCase(up, {0.0, 0.4, 0.9}, 0.3, 0.0, 0.8, 0.6, 1.0, false, 0.5));
         for (const Case& c : f.cases)
         {
             double out[3];
@@ -321,6 +334,11 @@ void runCheck()
         f.cases.push_back(makeCase(up, {-0.5, 0.5, 0.2}, 0.6, 0.5, 0.7, 1.0, 0.5));  // half shadowed
         f.cases.push_back(makeCase(up, {0.2, 0.9, 0.1}, 0.5, 0.0, 0.5, 1.0, 0.0));   // in shadow
         f.cases.push_back(makeCase({0, -1, 0}, {0, -1, 0}, 1.0, 0.0, 0.5, 1.0, 1.0));  // turned away
+        // Thin surfaces (M5.4): lit from the front, the transmission adds nothing; lit from behind,
+        // only it does, halved in half shadow.
+        f.cases.push_back(makeCase(l, l, 0.4, 0.0, 0.7, 1.0, 1.0, false, 0.5));
+        f.cases.push_back(makeCase(sunDirection, sunDirection, 0.4, 0.0, 0.7, 1.0, 1.0, false, 0.5));
+        f.cases.push_back(makeCase(normalise({0.3, -0.2, 0.9}), {0.1, -0.1, 0.9}, 0.4, 0.0, 0.7, 1.0, 0.5, false, 0.6));
         for (const Case& c : f.cases)
         {
             double out[3];
@@ -501,7 +519,7 @@ void runCheck()
     {
         std::fprintf(stderr,
                      "[rend-vk] light: check: the white furnace, a sky over a black ground, the sun on %zu "
-                     "materials and the DFG table match their references\n",
+                     "materials (thin ones lit from behind among them) and the DFG table match their references\n",
                      frames[2].cases.size());
         std::fflush(stderr);
         return;

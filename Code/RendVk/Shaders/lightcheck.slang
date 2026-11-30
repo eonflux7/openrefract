@@ -12,7 +12,7 @@ struct Case
     float4 normal;   // xyz: the surface normal; w: 0 shade, 1 the irradiance at the normal
     float4 view;     // xyz: towards the camera
     float4 base;     // rgb: base colour; a: metalness
-    float4 surface;  // x: roughness, y: occlusion, z: shadow
+    float4 surface;  // x: roughness, y: occlusion, z: shadow, w: transmission (grey)
 };
 
 // Light/Check.cpp, Push.
@@ -42,6 +42,7 @@ float4 psMain(float4 position : SV_Position) : SV_Target0
     if (c.normal.w != 0.0)
         return float4(environmentIrradiance(L, n), 1.0);
     SurfaceInputs s;
+    s.transmission = c.surface.www;
     s.baseColour = c.base.rgb;
     s.alpha = 1.0;
     s.normal = n;

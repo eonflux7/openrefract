@@ -9,7 +9,9 @@
 // - the environment: diffuse from its nine SH coefficients, specular from its prefiltered cube
 //   with the split-sum approximation, both with the occlusion input (specular occlusion derived
 //   from it), and the multiple-scattering energy that a single GGX lobe loses added back
-//   (Fdez-Aguera 2019), so a white furnace reflects all its light at any roughness.
+//   (Fdez-Aguera 2019), so a white furnace reflects all its light at any roughness;
+// - and, for thin surfaces, diffuse transmission: the sun and the environment on the back face, a
+//   Lambert term about the reversed normal times the surface's transmission (M5.4).
 // Everything is linear; the result is pre-exposed (Light/Blocks.h).
 module lighting;
 
@@ -161,6 +163,17 @@ public float3 shade(LightFrame L, SurfaceInputs s, float3 position, float3 camer
         const float3 diffuse = diffuseColour * (1.0 - fssEss - fmsEms) * irradiance;
         const float so = specularOcclusion(noV, s.occlusion, a);
         colour += (diffuse * s.occlusion + specular * so) * L.exposure.z;
+    }
+
+    // Diffuse transmission (M5.4): the light arriving at the back face, a Lambert term about the
+    // reversed normal, leaves the front times the transmission. Baked light is not transmitted.
+    if (any(s.transmission > 0.0))
+    {
+        const float3 back = -n;
+        if (L.sunDirection.w > 0.0 && li.shadow > 0.0)
+            colour += s.transmission / kPi * L.sunIlluminance.rgb * (saturate(dot(back, -L.sunDirection.xyz)) * li.shadow);
+        if (L.params.y == kEnvironmentReady)
+            colour += s.transmission * environmentIrradiance(L, back) * (s.occlusion * L.exposure.z);
     }
 
     // Light computed ahead of time, diffuse only.

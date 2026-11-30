@@ -65,6 +65,7 @@ public SurfaceInputs evaluateStaticLayers(StaticLayers m, SurfacePoint p, Static
     }
 
     SurfaceInputs s;
+    s.transmission = float3(0.0, 0.0, 0.0);
     s.baseColour = colour.rgb;
     s.normal = toWorld(frame, n);
     s.roughness = m.surface.x;

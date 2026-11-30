@@ -8,6 +8,8 @@
 #include "../Ground/Ground.h"
 #include "../Heightfield/Heightfield.h"
 #include "../Texture/Compose.h"
+#include "../Texture/Coverage.h"
+#include "../Wind/Wind.h"
 #include "../Sky/Sky.h"
 #include "Spheres.h"
 
@@ -32,8 +34,10 @@ struct FrameConstants
     float depth[4];              // near, far
     float target[4];             // width, height, 1 / width, 1 / height
     light::gpu::LightFrame light;
+    wind::gpu::WindState wind;
+    wind::gpu::WindState previousWind;
 };
-static_assert(sizeof(FrameConstants) == 256, "FrameConstants matches frame.slang");
+static_assert(sizeof(FrameConstants) == 352, "FrameConstants matches frame.slang");
 
 // Shaders/scene.slang, Push.
 struct Push
@@ -62,6 +66,8 @@ struct State
     FrameRef frame;
     View view;
     light::gpu::LightFrame light{};
+    wind::gpu::WindState wind{};          // this frame's (M5.4), for the overlay's constants
+    wind::gpu::WindState previousWind{};
     float ev100 = 15.0f;
 };
 
@@ -362,6 +368,10 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     lf.exposure = {exposure, 1.0f / exposure, l.environmentIntensity, 0.0f};
     light::describe(lf);
     s.light = lf;
+    // The wind (M5.4): this frame's and the last frame's.
+    wind::frame(f.wind, f.previousWind);
+    s.wind = f.wind;
+    s.previousWind = f.previousWind;
     // The clear colour is a display value: its 1 becomes the luminance of a white diffuser facing
     // the sun.
     const float sunLuminance =
@@ -375,6 +385,8 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     // The GPU scene's culling pass runs outside the scene pass, with this frame's camera (M3.9). Its
     // CPU side (the uploads of the frame's changes and the transparent and overlay lists) is the
     // timing file's "cpu:gpu scene cull" item.
+    // The material spheres' test plant follows the camera (BF2_REND_VK_SPHERES, M5.4).
+    spheres::update(view);
     {
         const CpuTimer cullTimer("gpu scene cull");
         gpuscene::cull(*cmd);
@@ -388,6 +400,8 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     }
     // Textures composed since the last frame (the terrain's world-space maps, M4.3).
     compose::update(*cmd);
+    // Cut-out textures queued for coverage-preserving mips since the last frame (M5.4).
+    coverage::update(*cmd);
 
     gfx::PassDesc pass;
     pass.name = "scene";
@@ -429,6 +443,8 @@ bool overlay(const View& view, FrameRef& out)
     FrameConstants f;
     writeCamera(f, view, s.width, s.height);
     f.light = s.light;
+    f.wind = s.wind;
+    f.previousWind = s.previousWind;
     std::memcpy(constants.data, &f, sizeof(f));
     out.buffer = device->descriptor(constants.buffer);
     out.offset = static_cast<uint32_t>(constants.offset);
@@ -521,6 +537,7 @@ void prepare()
         pass.depthCompare = gfx::CompareOp::equal;
         material::registerPass(pass);
     }
+    coverage::prepare();
     material::prepare();
     light::prepare();
     spheres::prepare();
@@ -544,6 +561,7 @@ void release()
     ground::release();
     heightfield::release();
     compose::release();
+    coverage::release();
     material::release();
     light::release();
     State& s = state();

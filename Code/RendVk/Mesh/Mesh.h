@@ -27,6 +27,10 @@ enum class Usage : uint8_t
     joints,            // up to four joint indices (GpuScene/GpuScene.h, setJoints)
     jointWeights,      // their weights; without them a vertex follows its first joint alone
     textureTransform,  // the index of the instance's texture transform the vertex uses (x)
+    // M5.4: x, y the wind's bend and flutter weights in metres per unit of strength (Wind/Wind.h;
+    // 0 at a plant's root), z the vertex's occlusion (1 open); the scene bends such a vertex by the
+    // wind in every pass that draws it (Shaders/meshscene.slang, meshVertex).
+    foliage,
 };
 
 // One element of a stream's vertex: what it holds (`usage`, `index` telling sets of the same

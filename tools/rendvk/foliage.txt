@@ -1,0 +1,74 @@
+# rend-rewrite foliage surface (M5.4): Dalian Plant single player, the material spheres' scene
+# (BF2_REND_VK_SPHERES=1) with its two test plants, held from the spawn screen with the HUD off:
+# - four turns a quarter apart over the plant, so the sun lights the plants from the front, the
+#   side and behind (the transmission);
+# - two captures half a second apart in one view, to see the wind move the leaves;
+# - the same view at 60 and 120 degrees of field of view, the plants smaller on screen at 120, so a
+#   coarser mip draws them (their coverage kept by Texture/Coverage.h).
+# The material and coverage checks log at start-up; the plants log when they are made. Run with
+# --skip-intros and --singleplayer-map Dalian_plant. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ env BF2_REND_VK_SPHERES=1
+#@ expect material: check: 4 standard-surface and 4 foliage-surface cases
+#@ expect coverage: check: BC3 and RGBA8 mips keep
+#@ expect light: check: the white furnace
+#@ expect scene: test plants on
+#@ expect-count 1 device destroyed after
+timeout 300
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME (Escape sometimes goes to the main menu instead).
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+exec renderer.drawHud 0
+camera-fov 60
+
+phase turns
+camera -160 175 -160 0 -5
+wait-frames 60
+capture yaw-0
+wait-frames 2
+camera -160 175 -160 90 -5
+wait-frames 60
+capture yaw-90
+wait-frames 2
+camera -160 175 -160 180 -5
+wait-frames 60
+capture yaw-180
+wait-frames 2
+camera -160 175 -160 270 -5
+wait-frames 60
+capture yaw-270
+wait-frames 2
+
+phase wind
+wait-ms 500
+capture wind-a
+wait-frames 2
+wait-ms 500
+capture wind-b
+wait-frames 2
+
+phase wide
+camera-fov 120
+wait-frames 60
+capture fov-120
+wait-frames 2
+camera-fov 60
+
+phase menu
+key escape
+wait-ms 3000
+phase quit
+camera-off
+click 1083 19
+wait-ms 2000
+log foliage: confirming the quit
+click 693 407
+wait-ms 30000
+end

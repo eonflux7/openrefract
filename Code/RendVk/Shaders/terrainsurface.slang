@@ -264,6 +264,7 @@ public SurfaceInputs evaluateTerrain(uint buffer, uint address, TerrainPoint p, 
     shadow = shadowChannel < 4 ? channel(baked, shadowChannel) : 1.0;
 
     SurfaceInputs o;
+    o.transmission = float3(0.0, 0.0, 0.0);
     o.baseColour = colour;
     o.alpha = 1.0;
     o.normal = normal;

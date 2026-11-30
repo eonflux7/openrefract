@@ -277,7 +277,7 @@ tools/rendvk/frametimes.py timing.txt --skip loading,loaded
 The client runs in the content directory, so the script's path must be absolute. Captures cost
 about 90 ms in their frame; a frame-time run leaves them out and turns the frame cap off:
 `sed -e 's/^exec renderer.drawHud 0$/&\nexec game.lockFps 0/' -e '/^capture /d'
-tools/rendvk/flyover.txt` (M2.11). `tools/rendvk/spawn.txt` spawns a Special Forces soldier on Dalian Plant through the spawn screen (kit, a press on the map, DONE), with captures of the first-person rifle and pistol with the HUD off, and quits through the menu; the spawn point inside the group is random. `tools/rendvk/soldiers.txt` (M3.12) spawns the same way, then turns twice through eight captures, right after the spawn and 15 s later, to catch teammate bots in third person. `tools/rendvk/reload.txt` checks a map unload and reload: it
+tools/rendvk/flyover.txt` (M2.11). `tools/rendvk/spawn.txt` spawns a Special Forces soldier on Dalian Plant through the spawn screen (kit, a press on the map, DONE), with captures of the first-person rifle and pistol with the HUD off, and quits through the menu; the spawn point inside the group is random. `tools/rendvk/soldiers.txt` (M3.12) spawns the same way, then turns twice through eight captures, right after the spawn and 15 s later, to catch teammate bots in third person. `tools/rendvk/foliage.txt` (M5.4) holds the material spheres' scene (`BF2_REND_VK_SPHERES=1`) with its test plants over Dalian Plant from four headings, twice half a second apart for the wind, and at 120 degrees of field of view, and expects the material, light and coverage checks' lines. `tools/rendvk/reload.txt` checks a map unload and reload: it
 holds a view, opens the in-game menu over the scene, disconnects, starts the selected single-player
 map again, holds the same view and quits through the menu, so the device is destroyed and logs its
 validation count.
@@ -304,6 +304,21 @@ file's D3D9 format; a lock packs the level back into it and the unlock widens it
 a texture gets counts (`texture::images`): textures usually get their images after the templates
 that name them have loaded, and a reload replaces an image in place, so holders of bindless indices
 (the imported material instances) rebuild when the count changes.
+
+**Coverage-preserving mips** (`Texture/Coverage.{h,cpp}`, `Shaders/coverage.slang`, M5.4). A
+cut-out material queues its base colour texture with its cutoff (`coverage::preserve`; the foliage
+surface does, the standard surface not yet). Before the next scene pass the texture's mips are
+copied into a buffer as stored, each mip's alpha counted into a histogram, and each mip below the
+top scaled by cutoff / a_m, a_m the alpha above which the top level's share of its texels lies (or
+the next bin up where that comes closer), clamped to 1; BC3 alpha blocks are re-encoded (endpoints
+the largest and smallest value, eight-value mode), BC2 alpha quantised again and the alpha byte of
+8-bit RGBA and BGRA replaced, colour kept bit for bit, and the mips copied back. BC1 and other
+formats are left as they are and logged. A texture is done once per image, the first cutoff
+winning; at most 32 textures a frame. At start-up a check rewrites a soft-blob texture stored as
+BC3 and RGBA8, reads it back and decodes it, and aborts the client unless each mip of 256 texels
+or more covers the top level's share within 0.03 with colour kept; it logs `[rend-vk] coverage:
+check: BC3 and RGBA8 mips keep the top level's coverage at 0.50 (up to ... lost without the step),
+colour kept`. `Device::describe` gives a texture's description for it.
 
 **Texture composition** (`Texture/Compose.{h,cpp}`, `Shaders/compose.slang`, M4.3) makes a BC1
 texture on the GPU from a grid of source textures, for maps that content ships in pieces. Each
@@ -374,7 +389,11 @@ before the frame's first draw (a table that outgrows its buffer moves into one t
   instance each) and its variants (the parts drawn together with their local bounds: an authored
   form), each with an optional chain of coarser levels (since M3.8, below);
 - an **instance** is a mesh placed in the world: its variant, its world transform and the one before
-  it (for motion vectors, M6), its opacity and its baked inputs. The baked inputs are a texture over
+  it (for motion vectors, M6), its opacity and its baked inputs.
+- since M5.4 a geometry may carry the `foliage` attribute (`mesh::Usage::foliage`): per vertex the
+  wind's bend and flutter weights, in metres per unit of the wind's strength (0 at a plant's root),
+  and an occlusion. `meshVertex` bends such a vertex by the frame's wind (Lighting below, Wind) and hands the
+  occlusion on as `MeshVertex.occlusion`, 1 for a geometry without it; the mesh record is 272 bytes. The baked inputs are a texture over
   the instance's surface on a texture coordinate set and atlas transform of its own, with a channel
   each for ambient occlusion (multiplying the material's), the sun's visibility (scaling the sun) and
   baked diffuse light (times a colour in lux, added as a Lambert term).
@@ -1033,6 +1052,22 @@ materials, Retail import above), as do the material spheres (M3.4).
   the alpha from the base colour's brightness (`alphaFromBrightness`, for content whose alpha holds
   something else) and animated main texture coordinates (`animationSet`, GPU scene above). They
   live in the block's `params.z`.
+- Since M5.4 the **foliage surface** (`Material/Foliage.h`, `Shaders/foliage.slang`) is the third
+  native model, for leaves, scattered vegetation and other thin, cut-out plant content (M5 decision
+  13): base colour, a normal map, roughness and occlusion from an ORM texture (blue not read: a
+  dielectric), an alpha mode (cut out by default), and diffuse transmission: a colour (times the
+  base colour, at most 1) and a strength (times an optional mask in red), the share of the diffuse
+  light transmitted rather than reflected, so reflected plus transmitted never exceeds the base
+  colour. It is two-sided by default, the back face shading with its normal reversed. Its occlusion
+  is the ORM texture's times the vertex's (the geometry's `foliage` attribute, GPU scene above)
+  by strengths of their own. The block keeps a forward-scattering lobe's strength and exponent for
+  M6, unread. A cut-out instance with a base colour texture queues it for coverage-preserving
+  mips at its cutoff (Textures above). Its scene entries are `Shaders/foliagescene.slang` (scene,
+  cut-out prepass and shading after it) and `foliageblended.slang` (the blended pipeline's
+  function), registered by `gpuscene::prepare`. The check draws four foliage cases after the
+  standard ones (every texture with a vertex occlusion, cut out, blended with a clamped strength, a
+  back face) and logs `[rend-vk] material: check: 4 standard-surface and 4 foliage-surface cases
+  evaluate on the GPU as expected`.
 - New content's material file format is not decided (M3.3 notes); `standard::Desc` is what one would
   fill.
 
@@ -1055,7 +1090,10 @@ material spheres show it, and static meshes draw through it since M3.5.
   prefiltered cube with Karis's split sum, with the multiple-scattering energy a single lobe loses
   added back (Fdez-Aguera), times the occlusion input and the specular occlusion derived from it;
   and, since M3.5, diffuse irradiance computed ahead of time (`LightInputs.irradiance`, lux), added
-  as a Lambert term (a mesh's baked light).
+  as a Lambert term (a mesh's baked light). Since M5.4 a thin surface transmits
+  (`SurfaceInputs.transmission`, 0 for every other model): the sun times the shadow input and the
+  environment's diffuse light times the occlusion, both about the reversed normal, leave the front
+  as a Lambert term times the transmission. Baked light is not transmitted.
 - **The environment** is a cube of the sky captured when what draws the sky changes. The source
   (today the dome, `Sky/Sky.cpp`) offers itself every frame with a key (`light::offer`); a new key
   is captured at the end of that frame's scene (`light::update`, from `scene::end`): the source
@@ -1073,11 +1111,27 @@ material spheres show it, and static meshes draw through it since M3.5.
   that carried them are gone.
 - **The check.** At every start `Light/Check.cpp` shades known cases on the GPU (white furnace, a
   sky over a black ground, the sun on known materials, the DFG table) against references in C++ and
-  aborts the client on a difference. It logs `[rend-vk] light: check: the white furnace, a sky over a
-  black ground, the sun on 7 materials and the DFG table match their references`.
+  aborts the client on a difference; since M5.4 thin surfaces are among the furnace's and the sun's
+  cases, lit from the front and from behind. It logs `[rend-vk] light: check: the white furnace, a
+  sky over a black ground, the sun on 10 materials (thin ones lit from behind among them) and the
+  DFG table match their references`.
 - **Material spheres.** `BF2_REND_VK_SPHERES=1` draws two rows of standard-surface spheres five
   metres in front of the camera, a white dielectric and gold at roughness 0 to 1, lit by the frame's
-  light.
+  light. Since M5.4 a test plant stands on either side, following the camera: three crossed cut-out
+  leaf cards with the foliage surface, drawn through the GPU scene with wind weights rising with
+  height and a vertex occlusion darker at the root, its leaf texture's box-filtered mips kept
+  covered by the coverage step (`tools/rendvk/foliage.txt` captures it).
+- **Wind** (M5.4, `Wind/Wind.h`, `Shaders/wind.slang`). One wind over the world from native
+  settings (retail's `WindManager` is not read): a direction, a strength that multiplies the vertex
+  weights, gusts (a smooth value noise over x and z, some tens of metres across, travelling with the
+  wind), a sway and a flutter. The frame constants carry this frame's state and the last frame's,
+  for motion vectors. A geometry with the `foliage` attribute bends in the shared vertex pull, so
+  every pass that draws it sways alike: the vertex leans along the wind about its instance's origin
+  by its bend weight, pulled back to its distance from the origin so it does not stretch, and
+  flutters along its normal by its flutter weight; the phase is a hash of the instance. Normals are
+  not bent. The time runs on the steady clock, wrapped every 4096 s. `BF2_REND_VK_WIND=off` or
+  `<strength>,<degrees>,<gusts>,<sway>` overrides the settings; `BF2_REND_VK_WIND_TIME=<s>` holds the
+  time still, for captures that must repeat.
 
 ### Texture bridge
 
@@ -1153,8 +1207,9 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
 - `Code/RendVk/Texture/` is the renderer's own texture loading (M2.5, Textures above):
   `TextureManagerLoad.inc` (the Vulkan file load, included by `RendDX9/TextureManager.cpp`),
   `Texture.{h,cpp}` (the DDS reader, `texture::of`, the GPU arm of `textureLock`, `EngineTexture`'s
-  GPU texture), `Formats.h`, the D3D9-to-GPU format table the stand-in shares, and since M4.3
-  texture composition (`Compose.{h,cpp}`, `Shaders/compose.slang`).
+  GPU texture), `Formats.h`, the D3D9-to-GPU format table the stand-in shares, since M4.3
+  texture composition (`Compose.{h,cpp}`, `Shaders/compose.slang`) and since M5.4
+  coverage-preserving mips (`Coverage.{h,cpp}`, `Shaders/coverage.slang`).
 - `Code/RendVk/Mesh/` is mesh geometry in the pool (M2.6, Mesh geometry above):
   `StaticMeshBuffers.inc` (the Vulkan `StaticMeshTemplate::buildVertexBuffers` and
   `buildIndexBuffer`, included by `Geom/StaticMeshMaterial.cpp`) and `Mesh.{h,cpp}` (the template's
@@ -1195,9 +1250,13 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
 - `Code/RendVk/Material/` is the native material system (M3.3, Material system above): the
   registry, instances, material buffer and pipelines (`Material.{h,cpp}`), the parameter blocks
   shared with Slang (`Blocks.h`), the standard surface (`Standard.{h,cpp}`), the terrain surface
-  (`TerrainSurface.{h,cpp}`, M3.10) and the start-up checks (`Check.{h,cpp}`, `TerrainCheck.cpp`);
-  its shaders are `Shaders/material.slang`, `standard.slang`, `terrainsurface.slang`,
-  `materialcheck.slang` and `terrainsurfacecheck.slang`.
+  (`TerrainSurface.{h,cpp}`, M3.10), the foliage surface (`Foliage.{h,cpp}`, M5.4) and the start-up
+  checks (`Check.{h,cpp}`, `TerrainCheck.cpp`); its shaders are `Shaders/material.slang`,
+  `standard.slang`, `terrainsurface.slang`, `foliage.slang`, `foliagescene.slang`,
+  `foliageblended.slang`, `materialcheck.slang` and `terrainsurfacecheck.slang`.
+- `Code/RendVk/Wind/` is the wind (M5.4, Lighting's Wind above): the settings and the frame's state
+  (`Wind.{h,cpp}`) and the block shared with Slang (`Blocks.h`); its shader module is
+  `Shaders/wind.slang`.
 - `Code/RendVk/Light/` is the native lighting's CPU side (M3.4, Lighting above): the light block
   shared with Slang (`Blocks.h`), exposure and the environment's capture and filtering
   (`Light.h`, `Environment.cpp`) and the start-up check (`Check.{h,cpp}`); its shaders are

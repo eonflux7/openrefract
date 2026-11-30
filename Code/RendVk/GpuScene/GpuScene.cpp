@@ -2,6 +2,7 @@
 #include "GpuScene.h"
 
 #include "../D3D9Off/Bridge.h"
+#include "../Material/Foliage.h"
 #include "../Material/Standard.h"
 #include "../Scene/Scene.h"
 
@@ -49,8 +50,9 @@ struct MeshRecord
     AttributeRecord joints;
     AttributeRecord jointWeights;
     AttributeRecord textureTransform;
+    AttributeRecord foliage;  // M5.4: wind weights and the vertex's occlusion
 };
-static_assert(sizeof(MeshRecord) == 256, "MeshRecord matches meshscene.slang");
+static_assert(sizeof(MeshRecord) == 272, "MeshRecord matches meshscene.slang");
 
 struct PartRecord
 {
@@ -709,6 +711,7 @@ MeshRecord meshRecord(const mesh::Geometry& g)
     r.joints = attribute(g, mesh::Usage::joints, 0);
     r.jointWeights = attribute(g, mesh::Usage::jointWeights, 0);
     r.textureTransform = attribute(g, mesh::Usage::textureTransform, 0);
+    r.foliage = attribute(g, mesh::Usage::foliage, 0);
     return r;
 }
 
@@ -2432,6 +2435,18 @@ void prepare()
     entry.fragmentEntry = "psShade";
     material::addEntry(material::standard::model(), entry);
     addBlendedModel(material::standard::model(), "standardblended");
+    // The foliage surface (M5.4) likewise.
+    entry.pass = scene::kMaterialPass;
+    entry.module = "foliagescene";
+    entry.fragmentEntry = "psMain";
+    material::addEntry(material::foliage::model(), entry);
+    entry.pass = scene::kCutoutDepthPass;
+    entry.fragmentEntry = "psDepth";
+    material::addEntry(material::foliage::model(), entry);
+    entry.pass = scene::kCutoutShadePass;
+    entry.fragmentEntry = "psShade";
+    material::addEntry(material::foliage::model(), entry);
+    addBlendedModel(material::foliage::model(), "foliageblended");
 }
 
 void release()

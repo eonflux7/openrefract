@@ -27,6 +27,8 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Scene/SceneLight.cpp"
         "${BF2_REND_VK_DIR}/Texture/Texture.cpp"
         "${BF2_REND_VK_DIR}/Texture/Compose.cpp"
+        "${BF2_REND_VK_DIR}/Texture/Coverage.cpp"
+        "${BF2_REND_VK_DIR}/Wind/Wind.cpp"
         "${BF2_REND_VK_DIR}/Mesh/Mesh.cpp"
         "${BF2_REND_VK_DIR}/Mesh/StaticMeshScene.cpp"
         "${BF2_REND_VK_DIR}/Mesh/BundledMeshScene.cpp"
@@ -49,6 +51,7 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Lod/Lod.cpp"
         "${BF2_REND_VK_DIR}/Material/Material.cpp"
         "${BF2_REND_VK_DIR}/Material/Standard.cpp"
+        "${BF2_REND_VK_DIR}/Material/Foliage.cpp"
         "${BF2_REND_VK_DIR}/Material/Check.cpp"
         "${BF2_REND_VK_DIR}/Material/TerrainSurface.cpp"
         "${BF2_REND_VK_DIR}/Material/TerrainCheck.cpp"
@@ -71,7 +74,7 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
     # and <module>Surface. A model's function is its module's index here: the client stage
     # generates the shader's switch (blendedmodels.slang) from this list, and GpuScene.cpp gets the
     # same names in the same order.
-    set(BF2_REND_VK_BLENDED_MODELS standardblended staticlayersblended)
+    set(BF2_REND_VK_BLENDED_MODELS standardblended staticlayersblended foliageblended)
     set(blended_names)
     foreach(module IN LISTS BF2_REND_VK_BLENDED_MODELS)
         list(APPEND blended_names "\"${module}\"")
@@ -167,7 +170,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     # with C++ that material.slang and lighting.slang include (Material/Blocks.h, Light/Blocks.h), through -I on Code/RendVk.
     set(BF2_REND_VK_SHADERS check ui scene standardscene staticlayersscene sky materialcheck
         terrainsurfacecheck environment cull lightcheck spheres heightfieldpasses compose groundpasses grounddraw
-        sort blended streamtest)
+        sort blended streamtest foliagescene coverage)
     set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/rendvk_shaders")
 
     # The blended pipeline's switch over the models' functions (sources stage,
@@ -234,7 +237,7 @@ public SurfaceInputs blendedSurface(uint model, MeshPush push, MeshDraw d, Surfa
     # buffer binding writable (a RWByteAddressBuffer array at binding 5, the same descriptors), to
     # write results through it from compute. Vulkan allows the aliasing, which is of one descriptor
     # type; for them alone warning 39001 ("explicit binding overlap") is off.
-    set(BF2_REND_VK_WRITABLE_BUFFERS heightfieldpasses compose groundpasses grounddraw)
+    set(BF2_REND_VK_WRITABLE_BUFFERS heightfieldpasses compose groundpasses grounddraw coverage)
     foreach(name IN LISTS BF2_REND_VK_SHADERS)
         set(src "${BF2_REND_VK_DIR}/Shaders/${name}.slang")
         set(spv "${shader_dir}/${name}.spv")

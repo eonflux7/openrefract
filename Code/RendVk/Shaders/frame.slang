@@ -1,11 +1,12 @@
 // rend-rewrite M2.3, M3.4, M5.2: the 3D scene's frame constants (Scene/Scene.cpp, FrameConstants), imported by
 // the shaders that draw into the scene. They live in the frame's transient memory and are read
 // through the bindless table: a pass gets the buffer index and byte offset (scene::frame()) in its
-// push constants. Since M5.2 it holds the air hook too (air).
+// push constants. Since M5.2 it holds the air hook too (air); since M5.4 the wind.
 module frame;
 
 import bindless;
 import lighting;
+import wind;
 
 public struct FrameConstants
 {
@@ -19,6 +20,10 @@ public struct FrameConstants
 
     // The native light (M3.4, Light/Blocks.h): sun, exposure, environment.
     public LightFrame light;
+
+    // The wind (M5.4, Wind/Blocks.h): this frame's, and the last frame's for motion.
+    public WindState wind;
+    public WindState previousWind;
 };
 
 public FrameConstants loadFrame(uint buffer, uint offset)

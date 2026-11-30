@@ -72,6 +72,7 @@ public SurfaceInputs evaluateStandard(StandardSurface m, SurfacePoint p)
     const float4 orm = sampleOr(m.textures.z, sampler, uv, duvx, duvy, one);
 
     SurfaceInputs s;
+    s.transmission = float3(0.0, 0.0, 0.0);
     s.baseColour = base.rgb;
     if (m.textures.w != 0)
         s.baseColour *= m.detailColour.rgb * sampleOr(m.textures.w, sampler, detailUv, ddetailx, ddetaily, one).rgb;

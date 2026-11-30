@@ -835,6 +835,16 @@ bool Device::upload(Buffer buffer, uint64_t offset, const void* data, uint64_t s
     return true;
 }
 
+bool Device::describe(Texture texture, TextureDesc& out) const
+{
+    const TextureRecord* r = impl_->textures.get(texture);
+    if (!r)
+        return false;
+    out = r->desc;
+    out.name = nullptr;
+    return true;
+}
+
 bool Device::upload(Texture texture, uint32_t mip, uint32_t layer, const void* data, uint32_t rowPitch)
 {
     Impl& d = *impl_;

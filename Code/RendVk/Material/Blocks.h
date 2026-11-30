@@ -69,6 +69,31 @@ RVK_PUBLIC static const uint kStandardRoughnessFromBaseAlpha = 0x1000000;
 // base colour alpha holds something else.
 RVK_PUBLIC static const uint kStandardAlphaFromBrightness = 0x2000000;
 
+// The foliage surface (Material/Foliage.h, M5.4): a thin, two-sided surface for leaves and other
+// plants: base colour, a normal map, roughness and occlusion from an ORM texture, an alpha mode,
+// and diffuse transmission (SurfaceInputs.transmission). Texture indices and their neutral values
+// as for the standard surface; the transmission mask (red) is 1 when absent. The ORM texture's
+// blue (metalness) is not read: foliage is a dielectric.
+RVK_PUBLIC struct FoliageSurface
+{
+    RVK_PUBLIC float4 baseColour;    // linear RGB and alpha, times the base colour texture
+    // rgb: the transmission colour (linear, at most 1), times the base colour; w: the strength, the
+    // share of the diffuse light transmitted rather than reflected (0..1), times the mask
+    RVK_PUBLIC float4 transmission;
+    // x, y: the roughness at ORM green 0 and 1; z: occlusion strength (ORM red); w: the strength of
+    // the vertex's occlusion (MeshVertex.occlusion)
+    RVK_PUBLIC float4 surface;
+    // x: normal scale; y: alpha cutoff (kAlphaCutout); z, w: a forward-scattering lobe's strength
+    // and exponent, kept for M6 and not read yet
+    RVK_PUBLIC float4 shape;
+    RVK_PUBLIC float4 uvTransform;   // uv * xy + zw
+    // x: base colour, y: normal map, z: ORM, w: transmission mask
+    RVK_PUBLIC uint4 textures;
+    // x: sampler (bindless table index); y: the texture coordinate set; z unused; w: alpha mode
+    // (kAlpha*)
+    RVK_PUBLIC uint4 params;
+};
+
 // The terrain surface (Material/TerrainSurface.h): up to kTerrainLayers layers blended by weights
 // over a macro colour, each faded with distance to far values of its own, times up to
 // kTerrainVariations variation terms, with baked shadow and occlusion. Its maps are world-space
@@ -146,6 +171,7 @@ RVK_PUBLIC struct TerrainLayer
 
 #ifdef __cplusplus
 static_assert(sizeof(StandardSurface) == 8 * kRowBytes, "StandardSurface is 8 rows");
+static_assert(sizeof(FoliageSurface) == 7 * kRowBytes, "FoliageSurface is 7 rows");
 static_assert(sizeof(TerrainSurface) == kTerrainSurfaceRows * kRowBytes, "TerrainSurface rows");
 static_assert(sizeof(TerrainLayer) == kTerrainLayerRows * kRowBytes, "TerrainLayer rows");
 static_assert(kTerrainBlockRows == kTerrainSurfaceRows + kTerrainLayers * kTerrainLayerRows, "terrain block rows");
