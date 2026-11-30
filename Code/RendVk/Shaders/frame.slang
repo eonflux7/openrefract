@@ -1,7 +1,7 @@
-// rend-rewrite M2.3, M3.4: the 3D scene's frame constants (Scene/Scene.cpp, FrameConstants), imported by
+// rend-rewrite M2.3, M3.4, M5.2: the 3D scene's frame constants (Scene/Scene.cpp, FrameConstants), imported by
 // the shaders that draw into the scene. They live in the frame's transient memory and are read
 // through the bindless table: a pass gets the buffer index and byte offset (scene::frame()) in its
-// push constants.
+// push constants. Since M5.2 it holds the air hook too (air).
 module frame;
 
 import bindless;
@@ -14,7 +14,7 @@ public struct FrameConstants
     public float4 viewProjection[4];
     public float4 worldToView[4];   // columns, likewise
     public float4 cameraPosition;   // world space; w is 1
-    public float4 depth;            // near and far distance
+    public float4 depth;            // near and far distance, the view's range (Scene.h, View)
     public float4 target;           // the scene target's width, height and their reciprocals
 
     // The native light (M3.4, Light/Blocks.h): sun, exposure, environment.
@@ -31,4 +31,15 @@ public float4 worldToClip(FrameConstants f, float3 world)
     const float4 p = float4(world, 1.0);
     return float4(dot(p, f.viewProjection[0]), dot(p, f.viewProjection[1]), dot(p, f.viewProjection[2]),
                   dot(p, f.viewProjection[3]));
+}
+
+// The air between the viewer and a surface (decision 12): every native forward surface hands its lit
+// colour, premultiplied, through this before it writes it. An opaque surface passes alpha 1; a
+// blended one its premultiplied colour and alpha, so that once the air exists it is applied as
+// colour times the transmittance plus the inscattered light times alpha, and additive and blended
+// draws take it alike. `world` is the surface's point. Returns its input unchanged until M6 brings
+// the fog and the haze.
+public float4 air(FrameConstants f, float3 world, float4 premultiplied)
+{
+    return premultiplied;
 }

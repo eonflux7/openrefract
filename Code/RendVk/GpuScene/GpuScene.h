@@ -1,4 +1,4 @@
-// rend-rewrite M3.6, M3.9: the GPU scene.
+// rend-rewrite M3.6, M3.9, M5.2: the GPU scene.
 //
 // The world's meshes and their instances, kept in GPU buffers for as long as the content lives:
 // - a mesh is a geometry in the geometry pool (Mesh/Mesh.h), its parts (a triangle-list range and a
@@ -6,19 +6,22 @@
 //   their bounds; an alternative form of the mesh), each with an optional chain of coarser levels
 //   of detail (Lod/Lod.h) that the scene picks from by the instance's projected size;
 // - an instance is a mesh placed in the world: the variant it draws, its world transform and the
-//   one before it, its opacity and its baked inputs; for a jointed mesh its joints (since M3.11),
-//   for an animated texture its texture transforms, and the layer it draws in.
+//   one before it, its opacity, its baked inputs and how it is culled by its size on screen; for a
+//   jointed mesh its joints (since M3.11), for an animated texture its texture transforms, the
+//   layer it draws in, and whether it is hidden.
 // Both are registered once and changed only when something about them changes; setters compare
 // with what the scene holds, so a caller can hand over its current values every frame and only real
-// changes travel to the GPU. Each frame the instances to draw are touched (the frame's live list);
-// before the scene pass opens, a compute pass (Shaders/cull.slang) culls the live list against the
-// view, picks each instance's level and writes the opaque draws, and the world half draws the
-// opaque bucket with indirect draws and the transparent one from the CPU in their places in the
-// scene pass (Scene/Scene.h). Every shading model's scene entry reads the records through
+// changes travel to the GPU. Since M5.2 an instance is drawn from the moment it is added until it is
+// hidden or removed, with no work per frame on the CPU (GPU-resident, decision 10): before the scene
+// pass opens, a compute pass (Shaders/cull.slang) runs over every instance, culls it against the
+// view and by its size on screen, fades it, picks its level and writes the opaque draws into bins
+// whose space is kept with the scene's changes, and the blended draws into one list that the GPU
+// sorts back to front; the world half draws each bin with one indirect draw, and the blended list
+// with one, in their places in the scene pass (Scene/Scene.h). Every shading model's scene entry reads the records through
 // Shaders/meshscene.slang, the draw's index arriving as its first instance.
 //
 // No D3D or engine type appears here, and nothing here knows retail content (README, Rules): the
-// retail layer registers, changes and touches what it imports. Design: docs/rend-rewrite/ (M3.6).
+// retail layer registers and changes what it imports. Design: docs/rend-rewrite/ (M3.6, M5.2).
 #ifndef RENDVK_GPUSCENE_GPUSCENE_H
 #define RENDVK_GPUSCENE_GPUSCENE_H
 
@@ -148,6 +151,22 @@ struct Visibility
     float sky = 1.0f;
 };
 
+// How an instance is culled by its size on screen, in each view (since M5.2). Its sphere is
+// centred on the origin of its transform with `radius`; its distance d is that of the sphere's
+// surface, sqrt(max(|centre - viewer|^2 - radius^2, 0)). With the view's zoom z (1 unmagnified),
+// the instance draws fully while d^2 stays within (1 - fadeBand) t and is culled beyond
+// (1 + fadeBand) t, where t = max(radius^2 z / size^2, z keepDistance^2): culled when its projected
+// size, radius sqrt(z) / d, falls below `size`, unless it is within keepDistance sqrt(z). Between
+// the two it fades, by a dither, without blending. A size of 0 culls nothing by size. Every view
+// also culls what lies beyond its range plus the radius.
+struct Cull
+{
+    float radius = 0.0f;
+    float size = 0.0f;
+    float keepDistance = 0.0f;
+    float fadeBand = 0.2f;  // of t on either side of it; 0 for no fade
+};
+
 struct InstanceDesc
 {
     MeshId mesh;
@@ -157,9 +176,13 @@ struct InstanceDesc
     Baked baked;
     Layer layer = Layer::world;
     Visibility visibility;
+    Cull cull;
+    bool hidden = false;               // registered but not drawn
+    bool castsShadow = true;           // for the shadow views (M6)
 };
 
-// Registers an instance of a live mesh. Its previous transform starts as its transform. Returns the
+// Registers an instance of a live mesh; unless hidden, it draws from the next frame on, every
+// frame, until it is hidden or removed. Its previous transform starts as its transform. Returns the
 // null handle for a stale mesh, a variant the mesh does not have or no transform.
 InstanceId addInstance(const InstanceDesc& desc);
 
@@ -176,6 +199,10 @@ void setVariant(InstanceId instance, uint32_t variant);
 void setOpacity(InstanceId instance, float opacity);
 void setBaked(InstanceId instance, const Baked& baked);
 void setLayer(InstanceId instance, Layer layer);
+void setCull(InstanceId instance, const Cull& cull);
+// A hidden instance keeps everything it holds and draws again when shown.
+void setHidden(InstanceId instance, bool hidden);
+void setCastsShadow(InstanceId instance, bool castsShadow);
 
 // World bounds (since M3.11): for an instance whose surface moves on its own (a jointed one), a box
 // in world space around everything it draws, which culling and the level of detail then use in
@@ -200,15 +227,63 @@ void setJoints(InstanceId instance, const float* const* joints, uint32_t count);
 // instance does not have reads the identity.
 void setTextureTransforms(InstanceId instance, const float* transforms, uint32_t count);
 
-// Draws the instance in the frame being built. Every instance drawn needs a touch each frame;
-// touching twice in a frame draws it once.
-void touch(InstanceId instance);
+// A transient instance stream (since M5.2): a run of the instance table that a producer on the GPU
+// writes each frame, for content regenerated every frame (the scatter, mesh particles). Its
+// instances are culled, levelled, binned and shaded as registered ones are, for the frame they are
+// written in only. A stream draws one variant of one mesh, and reserves `capacity` rows: its bound
+// on what it can draw, which the bins' space counts as that many instances. Each frame, after the
+// scene's changes are uploaded and before the culling pass, the scene zeroes the stream's count and
+// calls its writer, which records compute work on `cmd` that writes the instances (Shaders/
+// streamrecord.slang, storeStreamInstance) to rows firstRow to firstRow + count - 1 and the count
+// itself; rows past the count are not read. A writer sets each instance's previous transform, the
+// one it had the frame before (the same transform for content that does not move), for motion.
+struct StreamId
+{
+    uint32_t index = 0;
+    uint32_t generation = 0;
+    explicit operator bool() const { return generation != 0; }
+};
+
+// Where a writer writes, as bindless buffer indices and offsets.
+struct StreamTarget
+{
+    uint32_t instanceBuffer = 0;  // the instance table, StreamInstance records
+    uint32_t firstRow = 0;
+    uint32_t capacity = 0;
+    uint32_t countBuffer = 0;  // the stream's count: a word at countOffset, zero when the writer runs
+    uint32_t countOffset = 0;
+    uint32_t mesh = 0;  // the values of StreamInstance::mesh and variant
+    uint32_t variant = 0;
+    uint64_t frame = 0;  // the scene's frame number
+};
+
+using StreamWriter = void (*)(gfx::CommandList& cmd, const StreamTarget& target, void* user);
+
+struct StreamDesc
+{
+    MeshId mesh;
+    uint32_t variant = 0;
+    uint32_t capacity = 0;
+    StreamWriter writer = nullptr;
+    void* user = nullptr;        // handed to the writer
+    const char* name = nullptr;  // for logs; copied
+};
+
+// Reserves a stream's rows. Returns the null handle, after logging why, for a stale mesh, a variant
+// it does not have, no capacity or no writer. Removing the mesh removes its streams.
+StreamId addStream(const StreamDesc& desc);
+void removeStream(StreamId stream);
 
 // Opaque parts are culled and drawn on the GPU: one indirect draw for each pipeline and index buffer
-// in use, its draws in the order the culling pass wrote them. Transparent ones (an instance whose
-// opacity is below 1, or a blended material) are culled on the CPU and drawn back to front by their
-// instance's position, with the blended form of their pipeline, so they blend over what is drawn and
-// test depth without writing it.
+// in use, its draws in the order the culling pass wrote them; the parts whose material cuts out
+// first write their depth alone in a prepass (Scene.h, kCutoutDepthPass), so that every opaque part
+// is then shaded only where it is seen. Transparent ones (an instance whose
+// opacity is below 1, or a blended material) are culled on the GPU too, sorted back to front by the
+// distance of their instance's origin in one GPU sort, and drawn in that order by the one blended
+// pipeline (Shaders/blended.slang), which picks each draw's model by the function its model
+// registered (addBlendedModel); they blend premultiplied over what is drawn and test depth without
+// writing it. An instance that fades by its size on screen (Cull) or between two levels is
+// dithered, in either bucket.
 //
 // Overlay instances (Layer::overlay, overlayView) are their own bucket: opaque parts first, then
 // transparent ones back to front, drawn with the scene's frame constants or, for overlayView, the
@@ -220,13 +295,19 @@ enum class Bucket : uint8_t
     overlay,
 };
 
-// Starts the frame's live list empty.
+// Gives `model` its function in the one blended pipeline: `module`, a module the build lists in
+// BF2_REND_VK_BLENDED_MODELS (RendVk.cmake), which defines <module>Texcoords and <module>Surface
+// (Shaders/standardblended.slang is the pattern). A blended draw of a model without one is not
+// drawn, logged once per model. Called when the model registers its scene entry.
+void addBlendedModel(material::ModelId model, const char* module);
+
+// Starts the frame: the changes made from here on are the frame's.
 void beginFrame();
 
-// Prepares the frame's draws from the instances touched so far, outside a pass on `cmd`, with the
-// camera scene::begin set (it calls this before it opens the scene pass): uploads the changes,
-// builds the transparent bucket and runs the culling pass over the opaque instances. Touches after
-// it are drawn the next frame; later calls in the frame do nothing.
+// Prepares the frame's draws, outside a pass on `cmd`, with the camera scene::begin set (it calls
+// this before it opens the scene pass): uploads the changes, builds the overlay bucket, runs the
+// culling pass over every instance and sorts the blended list. Changes after it are drawn the next
+// frame; later calls in the frame do nothing.
 void cull(gfx::CommandList& cmd);
 
 // Draws the bucket into the scene pass open on `cmd`, with its frame constants (the overlay bucket
@@ -249,24 +330,30 @@ void prepare();
 // when the device goes (scene::release).
 void release();
 
-// The counts of the last frame drawn. The culling pass's counts (visible to droppedDraws) cover
+// The counts of the last frame drawn. The culling pass's counts (visible to crossfades) cover
 // the opaque draws and are read back from the GPU without waiting, so they are those of a frame up
 // to three frames earlier.
 struct Stats
 {
     uint32_t meshes = 0;
     uint32_t instances = 0;
-    uint32_t live = 0;               // instances touched
+    uint32_t shown = 0;              // instances not hidden
     uint32_t changedTransforms = 0;  // transforms set to a different value
-    uint32_t visible = 0;            // opaque instances in the view
+    uint32_t visible = 0;            // opaque instances in the view, not culled by size
     uint32_t draws = 0;              // opaque draws
     uint32_t levelDraws = 0;         // of them, draws of a coarser level's parts
     uint64_t triangles = 0;          // in the opaque draws
-    uint32_t droppedDraws = 0;       // past their bin's capacity; 0 unless the capacities are wrong
-    uint32_t transparentDraws = 0;
+    uint32_t fading = 0;             // visible instances drawn dithered by their size on screen
+    uint32_t crossfades = 0;         // visible instances drawn in two levels
+    uint32_t binDraws = 0;           // the space of the bins drawn: the most draws they can hold
+    uint32_t transparentDraws = 0;   // blended draws (read back, like the culling pass's counts)
+    uint32_t blendedDropped = 0;     // past the blended list's capacity
     uint32_t overlayDraws = 0;
     uint32_t joints = 0;             // joints set to a different value
     uint32_t bins = 0;               // indirect draws
+    uint32_t prepassBins = 0;        // of those, in the cut-out prepass
+    uint32_t streams = 0;            // live transient streams
+    uint32_t streamRows = 0;         // the rows they reserve
     uint64_t uploadedBytes = 0;      // records uploaded
 };
 Stats stats();

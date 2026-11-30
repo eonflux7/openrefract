@@ -1,4 +1,4 @@
-// rend-rewrite M3.5, M3.6, M3.11: meshes in the scene pass (GpuScene/GpuScene.h), the part every shading
+// rend-rewrite M3.5, M3.6, M3.11, M5.2: meshes in the scene pass (GpuScene/GpuScene.h), the part every shading
 // model's scene entry shares. Imported by those entries; no entry points of its own.
 //
 // It reads the GPU scene's records (their layouts must match GpuScene/GpuScene.cpp): the draw's
@@ -6,8 +6,9 @@
 // geometry. A draw's index arrives as its first instance (SV_VulkanInstanceID in the vertex stage;
 // entries hand it to the fragment stage). It pulls a vertex through the bindless table and places
 // it in the world (by the instance's transform, or by its joints for a jointed geometry, M3.11),
-// reads the instance's baked inputs and texture transforms, and lights and blends a surface the
-// model has evaluated (meshShade). A model's entry does the rest: it reads its own block, picks the texture
+// reads the instance's baked inputs and texture transforms, keeps the pixels of the draw's dither
+// window (meshDithered, M5.2: the fade by size on screen and the crossfade between levels), and
+// lights and blends a surface the model has evaluated (meshShade). A model's entry does the rest: it reads its own block, picks the texture
 // coordinate sets the block names and evaluates its surface. Native (README, Rules).
 module meshscene;
 
@@ -45,7 +46,8 @@ public struct MeshAttribute
 
 public struct MeshGeometry
 {
-    public uint4 header;  // x: the vertex buffer's bindless index
+    public uint4 header;  // x: the vertex buffer's bindless index; z: the first index of the mesh's
+                          // range in its index block; w: that block's bindless index
     public float4 scale;  // position x, y, z; texture coordinates
     public MeshAttribute position;
     public MeshAttribute normal;
@@ -84,6 +86,12 @@ public struct MeshDraw
     public uint textureTransformCount;
     public float sunVisibility;
     public float skyVisibility;
+    public float ditherLo;  // the pixels kept: dither values in [ditherLo, ditherHi)
+    public float ditherHi;
+    public uint firstIndex;    // the part's indices, from the mesh's first index
+    public int vertexOffset;
+    public uint blendedModel;  // the model's blended function (blendedmodels.slang)
+    public uint partFlags;     // kPart*
 };
 
 struct PartRecord
@@ -93,7 +101,21 @@ struct PartRecord
     uint firstIndex;
     uint indexCount;
     int vertexOffset;
-    uint pad[3];
+    uint bin;
+    uint blendedModel;
+    uint flags;
+};
+
+// PartRecord::flags (GpuScene.cpp).
+public static const uint kPartBlended = 1;
+public static const uint kPartTwoSided = 2;
+
+// The texture coordinates a model's blended function hands from the vertex stage to the fragment
+// stage (blended.slang): up to four sets, two to a row.
+public struct BlendedTexcoords
+{
+    public float4 uv01;
+    public float4 uv23;
 };
 
 // The instance record past its two transforms (byte 96).
@@ -117,7 +139,8 @@ struct InstanceTail
     float4 boundsMax;
 };
 
-static const uint kInstanceBytes = 208;
+static const uint kInstanceBytes = 240;
+static const uint kDrawRecordBytes = 16;
 // Rows of the data buffer: a joint's transform and previous transform (columns), a texture
 // transform's two rows.
 static const uint kJointRows = 6;
@@ -125,7 +148,7 @@ static const uint kTextureTransformRows = 2;
 
 public MeshDraw loadMeshDraw(MeshPush p, uint draw)
 {
-    const uint2 record = g_buffers[p.drawBuffer].Load<uint2>(p.drawOffset + draw * 8);
+    const uint4 record = g_buffers[p.drawBuffer].Load<uint4>(p.drawOffset + draw * kDrawRecordBytes);
     const PartRecord part = g_buffers[p.partBuffer].Load<PartRecord>(record.y * 32);
     const InstanceTail tail = g_buffers[p.instanceBuffer].Load<InstanceTail>(record.x * kInstanceBytes + 96);
     MeshDraw d;
@@ -144,7 +167,39 @@ public MeshDraw loadMeshDraw(MeshPush p, uint draw)
     d.textureTransformCount = tail.textureTransformCount;
     d.sunVisibility = tail.sunVisibility;
     d.skyVisibility = tail.skyVisibility;
+    d.ditherLo = asfloat(record.z);
+    d.ditherHi = asfloat(record.w);
+    d.firstIndex = part.firstIndex;
+    d.vertexOffset = part.vertexOffset;
+    d.blendedModel = part.blendedModel;
+    d.partFlags = part.flags;
     return d;
+}
+
+public bool meshTwoSided(MeshDraw d)
+{
+    return (d.partFlags & kPartTwoSided) != 0;
+}
+
+// The vertex of corner `corner` of a draw without an index buffer (blended.slang): the part's index
+// read through the bindless table from the mesh's index block (16-bit indices), plus its vertex
+// offset.
+public uint meshIndexedVertex(MeshDraw d, MeshGeometry g, uint corner)
+{
+    const uint at = (g.header.z + d.firstIndex + corner) * 2;
+    const uint word = g_buffers[g.header.w].Load(at & ~3u);
+    return uint(int((at & 2) != 0 ? word >> 16 : word & 0xFFFF) + d.vertexOffset);
+}
+
+// Whether the pixel at `position` (SV_Position) is outside the draw's dither window, so the entry
+// discards it. The dither value is interleaved gradient noise over the pixel grid (Jimenez 2014):
+// two draws with neighbouring windows cover each pixel once between them.
+public bool meshDithered(MeshDraw d, float4 position)
+{
+    if (d.ditherLo <= 0.0 && d.ditherHi >= 1.0)
+        return false;
+    const float v = frac(52.9829189 * frac(dot(floor(position.xy), float2(0.06711056, 0.00583715))));
+    return v < d.ditherLo || v >= d.ditherHi;
 }
 
 public MeshGeometry loadMeshGeometry(MeshPush p, uint mesh)
@@ -348,7 +403,7 @@ public MeshBaked meshBaked(FrameConstants f, MeshDraw d, bool present, float2 uv
 
 // The pixel's colour for the scene pass: `s` lit by the frame's light with the baked inputs, alpha
 // times the draw's opacity, premultiplied (what the blended pipelines expect; the others ignore
-// alpha).
+// alpha), through the air (frame.slang).
 public float4 meshShade(FrameConstants f, MeshDraw d, SurfaceInputs s, float3 world, MeshBaked b)
 {
     SurfaceInputs lit = s;
@@ -357,5 +412,5 @@ public float4 meshShade(FrameConstants f, MeshDraw d, SurfaceInputs s, float3 wo
     li.shadow = b.shadow * d.sunVisibility;
     li.irradiance = b.irradiance;
     const float alpha = saturate(s.alpha * d.opacity);
-    return float4(shade(f.light, lit, world, f.cameraPosition.xyz, li) * alpha, alpha);
+    return air(f, world, float4(shade(f.light, lit, world, f.cameraPosition.xyz, li) * alpha, alpha));
 }

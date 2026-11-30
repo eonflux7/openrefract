@@ -46,10 +46,13 @@ VsOut vsMain(uint vertex : SV_VulkanVertexID, uint draw : SV_VulkanInstanceID)
     return o;
 }
 
-[shader("fragment")]
-float4 psMain(VsOut i, bool front : SV_IsFrontFace) : SV_Target0
+// The lit colour at `i`; `clip` discards the points the dither or the alpha test leave out (no
+// discard after the cut-out prepass, whose depth already left them out).
+float4 shadeStandard(VsOut i, bool front, bool clip)
 {
     const MeshDraw d = loadMeshDraw(push, i.draw);
+    if (clip && meshDithered(d, i.position))
+        discard;
     const MeshGeometry g = loadMeshGeometry(push, d.mesh);
     const FrameConstants f = loadFrame(push.frameBuffer, push.frameOffset);
     SurfacePoint p;
@@ -59,8 +62,30 @@ float4 psMain(VsOut i, bool front : SV_IsFrontFace) : SV_Target0
     p.uv = i.uv;
     p.detailUv = i.detailUv;
     const SurfaceInputs s = evaluateStandard(loadStandard(push.materialBuffer, d.material), p);
-    if (s.clipped)
+    if (clip && s.clipped)
         discard;
     const MeshBaked b = meshBaked(f, d, meshHasBaked(d, g), i.bakedUv);
     return meshShade(f, d, s, i.world, b);
+}
+
+[shader("fragment")]
+float4 psMain(VsOut i, bool front : SV_IsFrontFace) : SV_Target0
+{
+    return shadeStandard(i, front, true);
+}
+
+// The cut-out prepass (Scene.h, kCutoutDepthPass): depth only, with the dither and the alpha test.
+[shader("fragment")]
+void psDepth(VsOut i)
+{
+    const MeshDraw d = loadMeshDraw(push, i.draw);
+    if (meshDithered(d, i.position) || standardClipped(loadStandard(push.materialBuffer, d.material), i.uv))
+        discard;
+}
+
+// The shading after the prepass (Scene.h, kCutoutShadePass): depth tested equal, nothing discarded.
+[shader("fragment")]
+float4 psShade(VsOut i, bool front : SV_IsFrontFace) : SV_Target0
+{
+    return shadeStandard(i, front, false);
 }

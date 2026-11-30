@@ -1,4 +1,4 @@
-// rend-rewrite M4.5: the ground drawn from a view's node list (Ground/Ground.cpp, draw), and the
+// rend-rewrite M4.5, M5.2 (the air hook): the ground drawn from a view's node list (Ground/Ground.cpp, draw), and the
 // check that reads its vertices back (BF2_REND_VK_GROUND_CHECK).
 //
 // One shared grid mesh: the index buffer names vertices column + row * (kGridSquares + 1), and
@@ -78,7 +78,7 @@ float4 psGround(VsOut i) : SV_Target0
     LightInputs li;
     li.shadow = shadow;
     li.irradiance = float3(0.0, 0.0, 0.0);
-    return float4(shade(f.light, s, i.world, f.cameraPosition.xyz, li), 1.0);
+    return air(f, i.world, float4(shade(f.light, s, i.world, f.cameraPosition.xyz, li), 1.0));
 }
 
 // The check: every vertex of the first checkItems items of each kind, placed as vsGround places

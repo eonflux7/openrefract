@@ -32,6 +32,28 @@ float4 sampleOr(uint texture, uint sampler, float2 uv, float2 dx, float2 dy, flo
     return g_textures2D[texture].SampleGrad(g_samplers[sampler], uv, dx, dy);
 }
 
+// The surface's alpha from its base colour sample `base` (Material/Standard.h): the base colour's
+// alpha, or its brightness (kStandardAlphaFromBrightness), or the block's alpha when the texture's
+// alpha holds the roughness instead.
+float standardAlpha(StandardSurface m, float4 base)
+{
+    if ((m.params.z & kStandardAlphaFromBrightness) != 0)
+        return min(base.r + base.g + base.b, 1.0);
+    return (m.params.z & kStandardRoughnessFromBaseAlpha) != 0 ? m.baseColour.a : base.a;
+}
+
+// Whether a cut-out surface discards the point with main texture coordinates `uv` (SurfacePoint.uv):
+// evaluateStandard's `clipped` with only the base colour sampled, for the cut-out prepass.
+public bool standardClipped(StandardSurface m, float2 pointUv)
+{
+    if (m.params.w != kAlphaCutout)
+        return false;
+    const float2 uv = pointUv * m.uvTransform.xy + m.uvTransform.zw;
+    const float4 one = float4(1.0, 1.0, 1.0, 1.0);
+    const float4 base = m.baseColour * sampleOr(m.textures.x, m.params.y, uv, ddx(uv), ddy(uv), one);
+    return standardAlpha(m, base) < m.scales.z;
+}
+
 // The surface's inputs at `p` (Material/Standard.h gives the formulas). Textures are sampled with
 // explicit gradients, so a call in divergent control flow is defined.
 public SurfaceInputs evaluateStandard(StandardSurface m, SurfacePoint p)
@@ -66,11 +88,7 @@ public SurfaceInputs evaluateStandard(StandardSurface m, SurfacePoint p)
     s.metalness = m.surface.z * orm.b;
     s.occlusion = lerp(1.0, orm.r, m.surface.w);
 
-    // The alpha: the base colour's, or its brightness (kStandardAlphaFromBrightness), or 1 when its
-    // alpha holds the roughness instead.
-    float alpha = roughnessFromAlpha ? m.baseColour.a : base.a;
-    if ((m.params.z & kStandardAlphaFromBrightness) != 0)
-        alpha = min(base.r + base.g + base.b, 1.0);
+    const float alpha = standardAlpha(m, base);
     s.alpha = 1.0;
     s.clipped = false;
     if (m.params.w == kAlphaCutout)

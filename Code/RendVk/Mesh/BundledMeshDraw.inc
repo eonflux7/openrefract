@@ -1,13 +1,14 @@
-// rend-rewrite M3.11: the Vulkan BundledMesh::draw. Included by Code/BF2/Geom/BundledMeshDraw.cpp in
-// place of its D3D9 body; not a translation unit of its own, so it uses that file's helpers.
+// rend-rewrite M3.11, M5.2: the Vulkan BundledMesh::draw and the bundled mesh's scene sync. Included
+// by Code/BF2/Geom/BundledMeshDraw.cpp in place of its D3D9 body; not a translation unit of its own,
+// so it uses that file's helpers.
 //
-// The draw is a touch: the instance joins the frame's live list of the GPU scene
-// (GpuScene/GpuScene.h) with its current state in the scene's terms (Mesh/BundledMeshScene.cpp).
-// What decides whether and how retail draws it stays, in retail's order: the early outs (the state
-// manager's switch, the template's load, the part transforms, the fade), the height probe every
-// other frame, the zero-matrix marker (part 1 holding it points every part at part 0, as the D3D9
-// body does to the instance's pointers), the sun factor from the light manager's simple shadow map
-// and the first-person decision. Retail's per-frame work for drawing is gone: no LOD choice (the
+// Since M5.2 the draw keeps only what the engine sees of it, and the GPU scene
+// (GpuScene/GpuScene.h) is handed the instance by bundledMeshSync, which the scene walk calls for
+// every bundled mesh of an object in the world, seen or not (Adapter/SceneWalk.h), with its state in
+// the scene's terms (Mesh/BundledMeshScene.cpp). What decides whether and how retail draws it stays,
+// in retail's order: the early outs (the state manager's switch, the template's load, the part
+// transforms, the base opacity), the zero-matrix marker, the sun factor from the light manager's
+// simple shadow map and the first-person decision. Retail's per-frame work for drawing is gone: no LOD choice (the
 // scene draws lod 0 with its generated levels, or the lod the engine set; decision 10), no light
 // gather or shadow fade (M6), no Ra parameters or queue entries, no cockpit static sun, and no
 // additive glows (M6). Design: docs/rend-rewrite/ (M3.11).
@@ -23,11 +24,14 @@ struct BundledMeshFrame
     bool underRoof = false;
 };
 
-// Hands the instance's current state to the GPU scene and touches it; registers it there first if
-// it has no live scene instance.
-void bundledMeshTouch(BundledMesh* mesh, const BundledMeshFrame& frame);
+// Hands the instance's current state to the GPU scene, shown, registering it first if it has no
+// live scene instance; returns it, or the null handle when it cannot be registered.
+::rendvk::gpuscene::InstanceId bundledMeshHandOver(BundledMesh* mesh, const BundledMeshFrame& frame,
+                                                   const ::rendvk::gpuscene::Cull& cull);
 
-// PE 0x10104F70: the draw. Its three stack arguments are unused (`retn 0xC`).
+// PE 0x10104F70: the draw, for what the engine sees of it: the early outs, the height probe every
+// other frame, the distance to the camera, the zero-matrix marker and the frame stamp. Its three
+// stack arguments are unused (`retn 0xC`).
 void BundledMesh::draw(void*, void*, void*)
 {
     if (!g_bundledMeshStateManager->getEnabled())
@@ -53,19 +57,36 @@ void BundledMesh::draw(void*, void*, void*)
     if (m_template->m_maxPartCount > 1 && m_partTransforms[1] == &bundledMeshZeroMatrix())
         for (unsigned int i = 1; i < m_template->m_maxPartCount; ++i)
             m_partTransforms[i] = m_partTransforms[0];
+    m_drawFrame = frameOrdinal();
+}
+
+// The scene sync (Adapter/SceneWalk.h): the draw's early outs but the fade (the scene's; the base
+// opacity stands in for the faded transparency), the zero-matrix marker (part 1 holding it points
+// every part at part 0, as the D3D9 body does to the instance's pointers), the sun factor from the
+// light manager's simple shadow map and the first-person decision, made every frame as the D3D9
+// body makes them, for every bundled mesh in the world.
+::rendvk::gpuscene::InstanceId bundledMeshSync(BundledMesh* mesh, const ::rendvk::gpuscene::Cull& cull)
+{
+    if (!g_bundledMeshStateManager->getEnabled() || !mesh->m_template->m_loaded || !mesh->m_partTransforms)
+        return ::rendvk::gpuscene::InstanceId();
+    if (static_cast<GeometryInstanceData*>(mesh)->m_float28 < 1.0e-5f)
+        return ::rendvk::gpuscene::InstanceId();
+    if (mesh->m_template->m_maxPartCount > 1 && mesh->m_partTransforms[1] == &bundledMeshZeroMatrix())
+        for (unsigned int i = 1; i < mesh->m_template->m_maxPartCount; ++i)
+            mesh->m_partTransforms[i] = mesh->m_partTransforms[0];
 
     // The sun's factor, as the D3D9 body computes it for its sun colour (hemiFactor): on the
     // expansion pack's path 1; otherwise the simple shadow map at part 0, faded by the height above
     // the ground outside, and raised to the light manager's power.
     BundledMeshFrame f;
-    f.underRoof = m_underRoof != 0;
+    f.underRoof = mesh->m_underRoof != 0;
     if (!slot<bool>(dx9rend::g_rendererBase, 0xAC))
     {
-        const Vec3& p = position(*m_partTransforms[0]);
+        const Vec3& p = position(*mesh->m_partTransforms[0]);
         const float sample = g_LightManager->sampleSimpleShadowMap(p.x, p.z);
         const float io = g_LightManager->sampleSimpleShadowMapIO(p.x, p.z);
         float factor = 1.0f;
-        if (m_underRoof)
+        if (mesh->m_underRoof)
         {
             if (io < 0.5f)
                 factor = sample;
@@ -73,7 +94,7 @@ void BundledMesh::draw(void*, void*, void*)
         else if (!(io < 0.5f))
         {
             const Vec2& range = g_LightManager->getShadowSunHeightOverFade();
-            float u = (m_shadowSunHeight - range.x) / (range.y - range.x);
+            float u = (mesh->m_shadowSunHeight - range.x) / (range.y - range.x);
             if (u >= 1.0f)
                 u = 1.0f;
             if (!(u >= 0.0f))
@@ -87,7 +108,7 @@ void BundledMesh::draw(void*, void*, void*)
     // First person: the FOV override, or a mesh of the local player's vehicle in first-person view
     // without the top-down camera (the D3D9 body's decision, made every frame).
     unsigned int fovBits;
-    std::memcpy(&fovBits, &m_fov, 4);
+    std::memcpy(&fovBits, &mesh->m_fov, 4);
     f.ownView = fovBits != 0xBF800000u;
     f.firstPerson = f.ownView;
     if (!f.firstPerson)
@@ -98,18 +119,16 @@ void BundledMesh::draw(void*, void*, void*)
             world::IPlayerControlObject* const local = controlObject(player->getVehicle());
             if (local && !local->getNeverDrawAs1p() && !local->isChildSoldierActive())
             {
-                world::IPlayerControlObject* const mine = controlObject(m_ownerObject);
-                if (m_ownerObject && mine && !mine->getNeverDrawAs1p())
+                world::IPlayerControlObject* const mine = controlObject(mesh->m_ownerObject);
+                if (mesh->m_ownerObject && mine && !mine->getNeverDrawAs1p())
                 {
                     void* const localRoot = staticMeshRootParent(player->getVehicle());
-                    f.firstPerson = localRoot == staticMeshRootParent(m_ownerObject);
+                    f.firstPerson = localRoot == staticMeshRootParent(mesh->m_ownerObject);
                 }
                 if (player->getOverheadCameraTopDownView())
                     f.firstPerson = false;
             }
         }
     }
-
-    bundledMeshTouch(this, f);
-    m_drawFrame = frameOrdinal();
+    return bundledMeshHandOver(mesh, f, cull);
 }

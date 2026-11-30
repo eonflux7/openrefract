@@ -74,6 +74,7 @@
                     &cameraMatrix[12], nearPlane, nearPlane + view->getFarPlane(),
                     view->getProjectionMode() == 1);
                 sceneView.zoom = view->getZoom();
+                sceneView.range = view->getFarPlane();  // retail's distance cull (radiusBias) until M6
                 sceneCommands = ::rendvk::scene::begin(sceneView, ::rendvk::scene::readLighting());
             }
             if (!sceneCommands)

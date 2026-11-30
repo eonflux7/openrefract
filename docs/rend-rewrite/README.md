@@ -162,7 +162,8 @@ start. A client built this way logs
 `[rend-vk] renderer flavour: ...` to stderr and the renderer log when the renderer image starts.
 
 The Vulkan validation layers (`vulkan-validation-layers`) are on in every build type except
-Release and MinSizeRel; `BF2_REND_VK_VALIDATION=0` or `1` overrides that at run time. Validation
+Release and MinSizeRel; `BF2_REND_VK_VALIDATION=0` or `1` overrides that at run time, and `sync`
+turns them on with synchronization validation as well (slow; M5.2). Validation
 messages go to stderr as `[rend-vk] validation ...`, and the device logs their count when it is
 destroyed. The device is destroyed only when the game quits through the menu's Quit button: the
 window's close button, and the launcher's `--seconds` limit, end the process before the
@@ -381,9 +382,10 @@ before the frame's first draw (a table that outgrows its buffer moves into one t
 Setters compare with what the scene holds, so the retail layer hands over its current values every
 frame and only real changes travel. A transform set in a frame makes the one held before it the
 previous transform; an instance that did not move has its previous transform caught up the frame
-after. Each frame the instances to draw are touched (the live list), and the culling pass runs
-before the scene pass opens (since M3.9; `scene::begin` calls `gpuscene::cull`, so the world half
-runs the engine adapter's walk before it opens the scene):
+after. Until M5.2 each frame the instances to draw were touched (the live list); since M5.2 an
+instance draws from the moment it is added until it is hidden or removed (GPU-resident, below).
+The culling pass runs before the scene pass opens (since M3.9; `scene::begin` calls
+`gpuscene::cull`, so the world half runs the engine adapter's walk before it opens the scene):
 
 - **Opaque draws are culled and written on the GPU.** Each part's material and the mesh's index
   buffer put the part in a *bin*: the draws that share a pipeline and an index buffer. The CPU sums,
@@ -395,17 +397,61 @@ runs the engine adapter's walk before it opens the scene):
   world half draws each bin with one indirect count draw (`CommandList::drawIndexedIndirect`),
   bins ordered by pipeline; the draws inside a bin are in the order the threads wrote them. A
   draw's first instance is its record's index.
-- **Transparent draws stay on the CPU** (an instance whose opacity is below 1, and a blended
-  material's parts): the same box test, the same level choice, sorted back to front, written as draw
-  records into transient memory and drawn one by one.
+- **Transparent draws stayed on the CPU until M5.2** (an instance whose opacity is below 1, and a
+  blended material's parts): the same box test, the same level choice, sorted back to front, written
+  as draw records into transient memory and drawn one by one. M5.2 sorts them on the GPU (below).
  Every model's scene entry reads the records through `Shaders/meshscene.slang` (the draw,
 part, instance and mesh records, the vertex pulled through the bindless table and placed in the
 world, the baked inputs, and the lit, premultiplied result `meshShade` with `shade()` from Lighting
 below); the standard surface's entry is `Shaders/standardscene.slang`, registered by
 `gpuscene::prepare`. The world half draws the opaque bucket where retail flushes its world queues
-and the transparent bucket where it flushes its transparency queue. The engine's walk still decides
-which instances are live (its distance cull and fade, and the object flags only it sees); the
-culling pass only removes those outside the view. Occlusion culling is M6 (decisions).
+and the transparent bucket where it flushes its transparency queue. Until M5.2 the engine's walk
+decided which instances were live (its distance cull and fade, and the object flags only it sees)
+and the culling pass only removed those outside the view. Occlusion culling is M6 (decisions).
+
+**GPU-resident (M5.2).** The CPU hands the scene changes only (decision 10 of M5):
+- *Changes come from the objects* (`Adapter/SceneWalk.cpp`). At the end of the adapter's deferred
+  pass the walk visits every object the object manager holds in its grids (one sphere query per
+  grid around the whole map), down their trees, and hands each geometry over through its type's
+  sync (`staticMeshSync`, `bundledMeshSync`, `skinnedMeshSync`, beside each type's draw); setters
+  compare, so only changes travel. An object is drawn while it and every object above it are
+  enabled and visible; an instance no sync showed this frame is hidden. Objects the engine's frustum
+  walk did not visit get the transform push that walk would have made, without the decal call. The
+  engine does not animate soldiers it does not draw: their joints and transforms stay as last drawn
+  while out of view, and are current again the frame they come back, since the walk runs before the
+  culling pass (`tools/rendvk/scene-views.txt`). M6's shadow views will see them as last drawn.
+- *Culling by projected size* (`gpuscene::Cull`): each instance carries a radius, a cull size, a
+  keep distance and a fade band; each view gives its zoom and its range. Retail's distance cull is
+  converted into it per object (`SceneWalk.cpp`), and the fade is a stateless dither around the
+  threshold.
+- *Bins with an upper bound*: each bin's space is the most draws its instances (and streams) can
+  write there in a frame, kept with the scene's changes and laid out when a bin outgrows its space;
+  the culling pass fills it with atomics, so the CPU does no per-frame work for it and no draw is
+  dropped. A part's bin is chosen when the mesh is binned, not per frame.
+- *One sort for blended draws*: the culling pass writes blended parts (and every part of an instance
+  below full opacity) as draw records with a depth key into one list, `Shaders/sort.slang` sorts it
+  back to front on the GPU (a radix sort, four 8-bit passes over the keys) and writes one draw
+  each, and the one blended pipeline (`Shaders/blended.slang`) draws them with one indirect draw,
+  picking the material model per draw through the function its model registered
+  (`gpuscene::addBlendedModel`, `BF2_REND_VK_BLENDED_MODELS`, a switch generated into
+  `blendedmodels.slang`): premultiplied, depth tested, not written.
+- *Views*: the culling pass writes each view's outputs (draws, counts, blended list) into its own
+  block; the camera is the only view until M6's shadow cascades join.
+- *The cut-out prepass*: a bin whose material cuts out draws twice, first its depth alone with the
+  alpha test and the dither (`Scene.h`, `kCutoutDepthPass`, the models' `psDepth`), then shaded
+  with the depth tested equal and nothing discarded (`kCutoutShadePass`, `psShade`); every other
+  opaque bin is shaded after that depth too. Material passes can turn colour or depth writes off
+  (`material::PassDesc`).
+- *Transient instance streams* (`gpuscene::addStream`): a run of the instance table that a producer
+  on the GPU writes each frame (`Shaders/streamrecord.slang`), with a count; culled, levelled,
+  binned and shaded as registered instances, by a culling dispatch of their own. A stream reserves
+  its capacity, which its bins count as that many instances. `BF2_REND_VK_TEST_STREAM=<n>` (and
+  `BF2_REND_VK_TEST_STREAM_AT=<x>,<y>,<z>`) starts a test producer, a grid of turning copies of a
+  placed mesh, until M5.6's scatter replaces it. `BF2_REND_VK_CULL_IGNORE_ZOOM=1` culls as if
+  unmagnified, for checking that a zoomed view draws further (until M5.13).
+The timing file's counts add `gpuscene prepass bins`, `gpuscene stream rows`, the blended draws and
+the dropped blended draws (past the list's capacity), and the walk's `scene walk objects`,
+`geometries`, `shown` and `pushes`.
 
 **Levels of detail (M3.8).** A variant may carry a chain of coarser levels, each a set of parts and
 its error: the largest distance of its surface from the variant's, in the mesh's units. Each frame
@@ -1480,3 +1526,10 @@ Newest last. A decision that replaces an earlier one says so.
   physical sky. M5 leaves two hooks: one air function every native forward surface calls on its lit
   colour (premultiplied for blended draws), unchanged colour until M6, and a range per view, from
   retail's far plane until M6 (owner decision, M5.1 review).
+- 2026-11-30: M5.2's draws (progress/m5/02-gpu-resident-scene.md). An indirect draw's argument
+  offset and pipeline are recorded by the CPU, so the bins are not laid out by a GPU prefix sum:
+  each bin's space is an upper bound kept with the scene's changes and filled by the GPU, and the
+  CPU does no per-frame work for it. Blended draws, sorted once on the GPU, are drawn by one
+  pipeline that picks the material model per draw, which premultiplied blending allows. The retail
+  layer finds the scene's changes by comparing every registered geometry each frame (owner
+  decision, M5.2).

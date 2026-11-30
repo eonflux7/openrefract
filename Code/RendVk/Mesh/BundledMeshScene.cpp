@@ -1,10 +1,11 @@
-// rend-rewrite M3.11: bundled meshes in the GPU scene (GpuScene/GpuScene.h). The Vulkan
-// BundledMesh::draw (Mesh/BundledMeshDraw.inc, included by Geom/BundledMeshDraw.cpp) keeps retail's
-// early outs and decisions and calls bundledMeshTouch for an instance retail would draw; this file
-// hands the instance's state to the scene in the scene's terms: the template's scene mesh
+// rend-rewrite M3.11, M5.2: bundled meshes in the GPU scene (GpuScene/GpuScene.h). The bundled mesh's
+// sync (Mesh/BundledMeshDraw.inc, included by Geom/BundledMeshDraw.cpp) keeps retail's early outs
+// and decisions and calls bundledMeshHandOver for an instance retail would draw; this file hands the
+// instance's state to the scene in the scene's terms: the template's scene mesh
 // (Import/BundledMesh.h), the variant of its geom and lod, its part matrices as joints (part 0's as
-// its transform), their world bounds, the fade as the opacity, the UV matrices as texture
-// transforms, first person as the overlay layer, and the sun factor and the roof as its visibility.
+// its transform), their world bounds, the base opacity, the UV matrices as texture transforms,
+// first person as the overlay layer, the sun factor and the roof as its visibility, and its
+// object's cull.
 // Built into the renderer image, where the template types live. Retail layer (README, Rules).
 // Design: docs/rend-rewrite/ (M3.11).
 #include "../../RendDX9Abi/ThunkAbi.h"
@@ -95,7 +96,7 @@ bool worldBounds(const ::rendvk::retail::BundledTemplate& t, const float* const*
 
 } // namespace
 
-void bundledMeshTouch(BundledMesh* mesh, const BundledMeshFrame& frame)
+::rendvk::gpuscene::InstanceId bundledMeshHandOver(BundledMesh* mesh, const BundledMeshFrame& frame, const ::rendvk::gpuscene::Cull& cull)
 {
     namespace gs = ::rendvk::gpuscene;
     namespace retail = ::rendvk::retail;
@@ -110,10 +111,10 @@ void bundledMeshTouch(BundledMesh* mesh, const BundledMeshFrame& frame)
     BundledMeshTemplate* const t = mesh->m_template;
     const gs::MeshId sceneMesh = t->m_import.mesh;
     if (!gs::alive(sceneMesh))
-        return;
+        return gs::InstanceId();
     const uint32_t variant = retail::bundledVariant(*t, mesh->m_geomIndex, mesh->m_lodIndex, mesh->m_lodExplicit != 0);
     if (variant == ~0u)
-        return;
+        return gs::InstanceId();
 
     retail::BundledInstance& instance = mesh->m_scene;
     const uint32_t count = std::max<uint32_t>(t->m_maxPartCount, 1u);
@@ -124,7 +125,7 @@ void bundledMeshTouch(BundledMesh* mesh, const BundledMeshFrame& frame)
         instance.joints[p] = (m ? *m : zeroMatrix()).m;
     }
     const float* const transform = instance.joints[0];
-    const float opacity = mesh->m_parameters.transparency.value;
+    const float opacity = mesh->m_float28;  // the base opacity; the fade is the scene's
     gs::Visibility visibility;
     visibility.sun = frame.sunFactor;
     visibility.sky = frame.underRoof ? kRoofSky : 1.0f;
@@ -141,9 +142,10 @@ void bundledMeshTouch(BundledMesh* mesh, const BundledMeshFrame& frame)
         desc.opacity = opacity;
         desc.layer = layer;
         desc.visibility = visibility;
+        desc.cull = cull;
         instance.id = gs::addInstance(desc);
         if (!gs::alive(instance.id))
-            return;
+            return gs::InstanceId();
     }
     else
     {
@@ -152,6 +154,8 @@ void bundledMeshTouch(BundledMesh* mesh, const BundledMeshFrame& frame)
         gs::setOpacity(instance.id, opacity);
         gs::setLayer(instance.id, layer);
         gs::setVisibility(instance.id, visibility);
+        gs::setCull(instance.id, cull);
+        gs::setHidden(instance.id, false);
     }
     gs::setJoints(instance.id, instance.joints.data(), count);
     float lo[3], hi[3];
@@ -171,7 +175,7 @@ void bundledMeshTouch(BundledMesh* mesh, const BundledMeshFrame& frame)
             textureTransform(mesh->m_uvMatrices ? mesh->m_uvMatrices[i] : Mat4::getIdentity(), &transforms[i * 6]);
         gs::setTextureTransforms(instance.id, transforms, n);
     }
-    gs::touch(instance.id);
+    return instance.id;
 }
 
 } // namespace geom

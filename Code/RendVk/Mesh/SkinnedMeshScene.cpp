@@ -1,11 +1,11 @@
-// rend-rewrite M3.12: skinned meshes in the GPU scene (GpuScene/GpuScene.h). The Vulkan
-// SkinnedMesh::draw (Mesh/SkinnedMeshDraw.inc, included by Geom/SkinnedMesh.cpp) keeps retail's early
-// outs and decisions and calls skinnedMeshTouch for an instance retail would draw; this file hands
-// the instance's state to the scene in the scene's terms: the template's scene mesh
+// rend-rewrite M3.12, M5.2: skinned meshes in the GPU scene (GpuScene/GpuScene.h). The skinned
+// mesh's sync (Mesh/SkinnedMeshDraw.inc, included by Geom/SkinnedMesh.cpp) keeps retail's early outs
+// and decisions and calls skinnedMeshHandOver for an instance retail would draw; this file hands the
+// instance's state to the scene in the scene's terms: the template's scene mesh
 // (Import/SkinnedMesh.h), the variant of its geom and lod, the joints of that lod (each palette
-// entry's matrix times the engine's bone matrix times the transform), their world bounds, the fade
-// as the opacity, first person as the overlay layer, and the sun factor and the roof as its
-// visibility. Built into the renderer image, where the template types live. Retail layer (README,
+// entry's matrix times the engine's bone matrix times the transform), their world bounds, the base
+// opacity, first person as the overlay layer, the sun factor and the roof as its visibility, and its
+// object's cull. Built into the renderer image, where the template types live. Retail layer (README,
 // Rules). Design: docs/rend-rewrite/ (M3.12).
 #include "../../RendDX9Abi/ThunkAbi.h"
 #include "../../BF2/Geom/SkinnedMesh.h"
@@ -89,7 +89,7 @@ bool worldBounds(const std::vector<::rendvk::retail::SkinnedJoint>& joints, cons
 
 } // namespace
 
-void skinnedMeshTouch(SkinnedMesh* mesh, const SkinnedMeshFrame& frame)
+::rendvk::gpuscene::InstanceId skinnedMeshHandOver(SkinnedMesh* mesh, const SkinnedMeshFrame& frame, const ::rendvk::gpuscene::Cull& cull)
 {
     namespace gs = ::rendvk::gpuscene;
     namespace retail = ::rendvk::retail;
@@ -104,7 +104,7 @@ void skinnedMeshTouch(SkinnedMesh* mesh, const SkinnedMeshFrame& frame)
     SkinnedMeshTemplate* const t = mesh->m_template;
     const retail::SkinnedTemplate& imported = t->m_import;
     if (!gs::alive(imported.mesh))
-        return;
+        return gs::InstanceId();
     // Lod 0 with its generated levels unless the engine chose a lod (decision 10); the joints are
     // that lod's.
     const bool chosen = mesh->m_lodExplicit != 0;
@@ -113,7 +113,7 @@ void skinnedMeshTouch(SkinnedMesh* mesh, const SkinnedMeshFrame& frame)
     const uint32_t variant = retail::skinnedVariant(*t, geomIndex, lodIndex, chosen);
     if (variant == ~0u || geomIndex >= imported.joints.size() || lodIndex >= imported.joints[geomIndex].size() ||
         geomIndex >= t->m_geoms.size() || lodIndex >= t->m_geoms[geomIndex].lods.size())
-        return;
+        return gs::InstanceId();
     const std::vector<retail::SkinnedJoint>& joints = imported.joints[geomIndex][lodIndex];
     const SkinnedMeshLod& lod = t->m_geoms[geomIndex].lods[lodIndex];
     const float* const transform = mesh->getGeometryTransformation()->m;
@@ -150,7 +150,7 @@ void skinnedMeshTouch(SkinnedMesh* mesh, const SkinnedMeshFrame& frame)
         affine(palette, transform, out);
     }
 
-    const float opacity = mesh->m_objectParameters.transparency.value;
+    const float opacity = mesh->m_float28;  // the base opacity; the fade is the scene's
     gs::Visibility visibility;
     visibility.sun = frame.sunFactor;
     visibility.sky = frame.underRoof ? kRoofSky : 1.0f;
@@ -166,9 +166,10 @@ void skinnedMeshTouch(SkinnedMesh* mesh, const SkinnedMeshFrame& frame)
         desc.opacity = opacity;
         desc.layer = layer;
         desc.visibility = visibility;
+        desc.cull = cull;
         instance.id = gs::addInstance(desc);
         if (!gs::alive(instance.id))
-            return;
+            return gs::InstanceId();
     }
     else
     {
@@ -177,6 +178,8 @@ void skinnedMeshTouch(SkinnedMesh* mesh, const SkinnedMeshFrame& frame)
         gs::setOpacity(instance.id, opacity);
         gs::setLayer(instance.id, layer);
         gs::setVisibility(instance.id, visibility);
+        gs::setCull(instance.id, cull);
+        gs::setHidden(instance.id, false);
     }
     gs::setJoints(instance.id, instance.joints.data(), count);
     float lo[3], hi[3];
@@ -184,7 +187,7 @@ void skinnedMeshTouch(SkinnedMesh* mesh, const SkinnedMeshFrame& frame)
         gs::setWorldBounds(instance.id, lo, hi);
     else
         gs::setWorldBounds(instance.id, nullptr, nullptr);
-    gs::touch(instance.id);
+    return instance.id;
 }
 
 } // namespace geom

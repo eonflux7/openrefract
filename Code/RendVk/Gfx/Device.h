@@ -263,6 +263,9 @@ public:
     // pipeline are the ones set. Inside a pass (M3.9).
     void drawIndexedIndirect(Buffer args, uint64_t argsOffset, Buffer count, uint64_t countOffset, uint32_t maxDraws);
 
+    // As drawIndexedIndirect, for draws without indices (DrawArgs); no index buffer is read (M5.2).
+    void drawIndirect(Buffer args, uint64_t argsOffset, Buffer count, uint64_t countOffset, uint32_t maxDraws);
+
     // Runs a compute pipeline over `x` by `y` by `z` workgroups with `pushSize` bytes of push
     // constants (up to 128), outside a pass. Barriers make everything written before it visible
     // to it, and what it writes visible to every later command (draws, indirect arguments, copies,

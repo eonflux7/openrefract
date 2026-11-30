@@ -134,6 +134,13 @@ material::ModelId layersModel()
             entry.pass = scene::kMaterialPass;
             entry.module = "staticlayersscene";
             material::addEntry(id, entry);
+            entry.pass = scene::kCutoutDepthPass;
+            entry.fragmentEntry = "psDepth";
+            material::addEntry(id, entry);
+            entry.pass = scene::kCutoutShadePass;
+            entry.fragmentEntry = "psShade";
+            material::addEntry(id, entry);
+            gpuscene::addBlendedModel(id, "staticlayersblended");
         }
     }
     return id;

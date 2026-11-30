@@ -317,6 +317,17 @@ struct DrawIndexedArgs
 };
 static_assert(sizeof(DrawIndexedArgs) == 20, "DrawIndexedArgs is VkDrawIndexedIndirectCommand");
 
+// One draw without indices read by CommandList::drawIndirect, as a shader writes it: 16 bytes, the
+// fields of draw in Vulkan's order (M5.2).
+struct DrawArgs
+{
+    uint32_t vertexCount;
+    uint32_t instanceCount;
+    uint32_t firstVertex;
+    uint32_t firstInstance;
+};
+static_assert(sizeof(DrawArgs) == 16, "DrawArgs is VkDrawIndirectCommand");
+
 } // namespace gfx
 } // namespace rendvk
 

@@ -1,9 +1,9 @@
-// rend-rewrite M2.7, M3.5, M3.6: static meshes in the GPU scene (GpuScene/GpuScene.h). The Vulkan
-// StaticMesh::draw (Mesh/StaticMeshDraw.inc, included by Geom/StaticMesh.cpp) keeps retail's early
-// outs and calls staticMeshTouch for an instance retail would draw; this file hands the instance's
-// state to the scene in the scene's terms: the template's scene mesh (Import/StaticMesh.h), the
-// variant of its geom and lod, the world matrix copied from the transform the object pushed, the
-// fade as the opacity, and the lightmap as its baked inputs. Built into the renderer image, where
+// rend-rewrite M2.7, M3.5, M3.6, M5.2: static meshes in the GPU scene (GpuScene/GpuScene.h). The
+// static mesh's sync (Mesh/StaticMeshDraw.inc, included by Geom/StaticMesh.cpp) keeps retail's
+// switches and calls staticMeshHandOver for an instance retail would draw; this file hands the
+// instance's state to the scene in the scene's terms: the template's scene mesh
+// (Import/StaticMesh.h), the variant of its geom and lod, the world matrix copied from the transform
+// the object pushed, the base opacity, the lightmap as its baked inputs and its object's cull. Built into the renderer image, where
 // the template types live. Retail layer (README, Rules). Design: docs/rend-rewrite/ (M2.7, M3.5,
 // M3.6).
 #include "../../RendDX9Abi/ThunkAbi.h"
@@ -17,7 +17,6 @@
 #include "../Scene/Scene.h"
 #include "../Texture/Texture.h"
 
-#include <chrono>
 #include <cstring>
 
 namespace dice {
@@ -62,7 +61,7 @@ namespace {
 
 } // namespace
 
-void staticMeshTouch(StaticMesh* mesh)
+::rendvk::gpuscene::InstanceId staticMeshHandOver(StaticMesh* mesh, const ::rendvk::gpuscene::Cull& cull)
 {
     namespace gs = ::rendvk::gpuscene;
     namespace retail = ::rendvk::retail;
@@ -77,14 +76,14 @@ void staticMeshTouch(StaticMesh* mesh)
     const StaticMeshTemplate* const t = static_cast<const StaticMeshTemplate*>(mesh->m_template);
     const gs::MeshId sceneMesh = t->m_import.mesh;
     if (!gs::alive(sceneMesh))
-        return;
+        return gs::InstanceId();
     // The geom and the lod setGeom and setLod hold: lod 0 with its generated levels unless the
     // engine chose a lod (setLod's flag), which is drawn as authored (M3.8).
     const uint32_t variant = retail::staticVariant(*t, mesh->m_dword314, mesh->m_dword318, mesh->m_byte357 != 0);
     if (variant == ~0u)
-        return;
+        return gs::InstanceId();
     const float* const transform = mesh->m_transform->m;
-    const float opacity = mesh->objectParameters().transparency.value;
+    const float opacity = mesh->m_float28;
     const gs::Baked baked = lightmapInputs(*mesh, *t);
 
     retail::StaticInstance& instance = mesh->m_scene;
@@ -96,31 +95,22 @@ void staticMeshTouch(StaticMesh* mesh)
         desc.transform = transform;
         desc.opacity = opacity;
         desc.baked = baked;
+        desc.cull = cull;
         instance.id = gs::addInstance(desc);
+        return instance.id;
     }
-    else
-    {
-        gs::setTransform(instance.id, transform);
-        gs::setVariant(instance.id, variant);
-        gs::setOpacity(instance.id, opacity);
-        gs::setBaked(instance.id, baked);
-    }
-    gs::touch(instance.id);
+    gs::setTransform(instance.id, transform);
+    gs::setVariant(instance.id, variant);
+    gs::setOpacity(instance.id, opacity);
+    gs::setBaked(instance.id, baked);
+    gs::setCull(instance.id, cull);
+    gs::setHidden(instance.id, false);
+    return instance.id;
 }
 
 void staticMeshSkip(const char* path, const char* task)
 {
     ::rendvk::scene::skip(path, task);
-}
-
-double staticMeshWalkClock()
-{
-    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-
-void staticMeshWalkDone(double start)
-{
-    ::rendvk::scene::addCpuTime("static mesh touch", staticMeshWalkClock() - start);
 }
 
 } // namespace geom

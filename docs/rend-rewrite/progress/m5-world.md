@@ -12,7 +12,7 @@ task can move as long as those come first.
 | ID    | Task                                                    | Status | After         |
 | ----- | ------------------------------------------------------- | ------ | ------------- |
 | M5.1  | [World census](m5/01-world-census.md)                   | done   |               |
-| M5.2  | [GPU-resident scene](m5/02-gpu-resident-scene.md)       | todo   | M5.1          |
+| M5.2  | [GPU-resident scene](m5/02-gpu-resident-scene.md)       | done   | M5.1          |
 | M5.3  | [Foliage surface](m5/03-foliage-surface.md)             | todo   | M5.1          |
 | M5.4  | [Trees](m5/04-trees.md)                                 | todo   | M5.2, M5.3    |
 | M5.5  | [Foliage levels and impostors](m5/05-foliage-levels.md) | todo   | M5.4          |
@@ -84,10 +84,12 @@ same day). The full entries, dated, are in the
     flags). Instances stay live until hidden or removed, with no touch per frame; what the engine's
     walk still decides each frame is handed over as changes. The GPU decides each frame what draws:
     view and distance culling, the fade, the level and its crossfade, and the draws are compacted
-    by a count pass and a prefix sum, so the CPU sizes no bin. Producers on the GPU (the scatter,
+    into bins whose space is an upper bound kept with the scene's changes, so the CPU does no per-frame
+    work for them. Producers on the GPU (the scatter,
     mesh particles) write ranges of a transient instance stream read by the same culling, levels,
     bins and shading. Blended draws, transparent mesh parts and particles alike, are sorted by depth
-    in one GPU sort and drawn in that order. Culling takes a list of views, so M6's shadow cascades
+    in one GPU sort and drawn in that order by one pipeline that picks the material model per draw.
+    Culling takes a list of views, so M6's shadow cascades
     reuse it. Per-cluster culling, a visibility buffer and occlusion stay M6's, decided with its
     two-phase occlusion. A depth prepass for cut-out surfaces comes with the scene (M5.1 measured
     7 to 17 shaded fragments per covered pixel in grass).

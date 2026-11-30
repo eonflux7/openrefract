@@ -1,4 +1,4 @@
-// rend-rewrite M3.6, M3.9: the GPU scene; see GpuScene.h.
+// rend-rewrite M3.6, M3.9, M5.2: the GPU scene; see GpuScene.h.
 #include "GpuScene.h"
 
 #include "../D3D9Off/Bridge.h"
@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <string>
@@ -39,7 +40,7 @@ struct MeshRecord
     uint32_t buffer;        // the vertex range's block, as a bindless buffer index
     uint32_t firstVariant;  // the mesh's first row in the variant table
     uint32_t indexBase;     // the first index of the mesh's index range in its block
-    uint32_t pad;
+    uint32_t indexBuffer;   // that block, as a bindless buffer index (blended.slang reads it)
     float scale[4];     // position x, y, z, texture coordinates
     AttributeRecord position;
     AttributeRecord normal;
@@ -59,7 +60,8 @@ struct PartRecord
     uint32_t indexCount;
     int32_t vertexOffset;
     uint32_t bin;       // the opaque draws' bin (State::bins), or kNoBin
-    uint32_t pad[2];
+    uint32_t blendedModel;  // the model's function in the blended pipeline (addBlendedModel), or kNoBlended
+    uint32_t flags;     // kPart*
 };
 static_assert(sizeof(PartRecord) == 32, "PartRecord matches meshscene.slang");
 
@@ -86,6 +88,11 @@ static_assert(sizeof(LevelRecord) == 16, "LevelRecord matches cull.slang");
 
 // A part drawn in no opaque bin: blended, not ready or empty.
 constexpr uint32_t kNoBin = 0xFFFFFFFFu;
+// A part whose model has no function in the blended pipeline.
+constexpr uint32_t kNoBlended = 0xFFFFFFFFu;
+// PartRecord::flags (meshscene.slang).
+constexpr uint32_t kPartBlended = 1u << 0;
+constexpr uint32_t kPartTwoSided = 1u << 1;
 // A mesh's bins after a release: different from every bin, so the next frame writes them again.
 constexpr uint32_t kStaleBin = 0xFFFFFFFEu;
 
@@ -111,8 +118,20 @@ struct InstanceRecord
     float skyVisibility;
     float boundsMin[4];  // world bounds (setWorldBounds); w is 1 when they are set
     float boundsMax[4];
+    float cull[4];       // Cull: radius, size, keep distance, fade band
+    uint32_t flags;      // kFlag*
+    uint32_t pad[3];
 };
-static_assert(sizeof(InstanceRecord) == 208, "InstanceRecord matches meshscene.slang and cull.slang");
+static_assert(sizeof(InstanceRecord) == 240, "InstanceRecord matches meshscene.slang and cull.slang");
+
+// InstanceRecord::flags. The culling pass takes only the instances with kFlagCulled: shown and in the
+// world layer; the others are free slots, hidden, or drawn from the CPU's overlay bucket.
+constexpr uint32_t kFlagCulled = 1u << 0;
+constexpr uint32_t kFlagCastsShadow = 1u << 1;
+constexpr uint32_t kFlagHidden = 1u << 2;
+// A row of a transient stream, written by its producer (Shaders/streamrecord.slang); culled only by
+// its stream's dispatch.
+constexpr uint32_t kFlagStream = 1u << 3;
 
 // The data table holds the instances' joints and texture transforms, in runs of 16-byte rows.
 struct DataRow
@@ -125,12 +144,17 @@ constexpr uint32_t kJointRows = 6;
 // A texture transform: its two rows.
 constexpr uint32_t kTextureTransformRows = 2;
 
-// A draw: the instance and the part, read through the draw's first instance.
+// A draw: the instance and the part, read through the draw's first instance, and its dither
+// window: the draw keeps the pixels whose dither value lies in [lo, hi) (Shaders/meshscene.slang,
+// meshDithered); [0, 1) keeps them all.
 struct DrawRecord
 {
     uint32_t instance;
     uint32_t part;
+    float lo;
+    float hi;
 };
+static_assert(sizeof(DrawRecord) == 16, "DrawRecord matches meshscene.slang and cull.slang");
 
 // Shaders/meshscene.slang, MeshPush.
 struct Push
@@ -153,11 +177,11 @@ struct CullPush
 {
     uint32_t constantsBuffer;
     uint32_t constantsOffset;
-    uint32_t liveBuffer;
-    uint32_t liveOffset;
-    uint32_t liveCount;
+    uint32_t instanceCount;  // rows from firstRow, or a stream's capacity
+    uint32_t firstRow;
+    uint32_t streamCounts;   // a stream's dispatch: its count's buffer and offset; 0 for the registered rows
     uint32_t binBuffer;
-    uint32_t binOffset;
+    uint32_t streamCountOffset;
     uint32_t meshBuffer;
     uint32_t partBuffer;
     uint32_t instanceBuffer;
@@ -167,16 +191,53 @@ struct CullPush
     uint32_t drawBuffer;
     uint32_t countBuffer;
     uint32_t statsOffset;
+    uint32_t blendedRecords;
+    uint32_t blendedKeys;
+    uint32_t blendedValues;
+    uint32_t blendedCapacity;
 };
-static_assert(sizeof(CullPush) == 64, "CullPush matches cull.slang");
+static_assert(sizeof(CullPush) == 80, "CullPush matches cull.slang");
+
+// Shaders/sort.slang, SortPush.
+struct SortPush
+{
+    uint32_t keysIn;
+    uint32_t valuesIn;
+    uint32_t keysOut;
+    uint32_t valuesOut;
+    uint32_t histogram;
+    uint32_t countBuffer;
+    uint32_t countOffset;
+    uint32_t shift;
+    uint32_t tiles;
+    uint32_t records;
+    uint32_t parts;
+    uint32_t args;
+};
+static_assert(sizeof(SortPush) == 48, "SortPush matches sort.slang");
+
+// The blended list's capacity: the transparent parts M5.1 counted (17 a frame at most) and the
+// particles M5.9 adds (decision 7; M5.1 sized the sort for 64k keys). sort.slang sorts it in tiles
+// of 1024 keys.
+constexpr uint32_t kBlendedCapacity = 65536;
+constexpr uint32_t kSortTileKeys = 1024;
+constexpr uint32_t kSortTiles = kBlendedCapacity / kSortTileKeys;
 
 struct CullConstants
 {
     float planes[6][4];
     float camera[4];
     float lod[4];
+    float view[4];  // the zoom, the range, unused, unused
 };
-static_assert(sizeof(CullConstants) == 128, "CullConstants matches cull.slang");
+static_assert(sizeof(CullConstants) == 144, "CullConstants matches cull.slang");
+
+// A bin's run of the draw buffers: its first draw and its space.
+struct BinRecord
+{
+    uint32_t first;
+    uint32_t space;
+};
 
 // The culling pass's statistics, as cull.slang writes them after the bins' counts.
 struct GpuStats
@@ -185,9 +246,13 @@ struct GpuStats
     uint32_t draws;
     uint32_t levelDraws;
     uint32_t triangles;
-    uint32_t dropped;
-    uint32_t pad[3];
+    uint32_t fading;
+    uint32_t crossfades;
+    uint32_t blended;         // blended draws written; the blended list's length (sort.slang)
+    uint32_t blendedDropped;  // past the list's capacity
 };
+// Where the blended list's length lies in the statistics.
+constexpr uint32_t kBlendedCountOffset = 24;
 static_assert(sizeof(GpuStats) == 32, "GpuStats matches cull.slang");
 
 // The statistics are copied into one of these readback buffers each frame and read when it comes
@@ -338,18 +403,35 @@ struct Mesh
     uint32_t partCount = 0;
     uint32_t firstVariant = 0;  // rows of the variant and level tables
     uint32_t firstLevel = 0;
-    // The opaque bin of each part, and for each variant the most parts any of its forms (its own
-    // parts, each level) draws in each bin: what an instance can add to a bin's draws.
+    // The opaque bin of each part, and for each variant the most parts it can draw in each bin in
+    // one frame: any of its forms (its own parts, each level), or two neighbouring forms while it
+    // crosses from one to the other. What an instance of it adds to a bin's space.
     std::vector<uint32_t> bins;
     std::vector<std::vector<std::pair<uint32_t, uint32_t>>> variantBins;
-    bool hasBlended = false;  // a part with a blended material, drawn in the transparent bucket
-    uint64_t binnedFrame = 0;
+    bool binQueued = false;   // in State::rebin
     std::vector<Part> parts;  // the parts' materials as handed over
     std::vector<Variant> variants;
     std::vector<Level> levels;
     std::vector<uint32_t> instances;  // live instances of the mesh
+    std::vector<uint32_t> streams;    // its live streams (State::streams)
     std::string name;
 };
+
+// A transient stream (GpuScene.h): its rows of the instance table and its writer.
+struct Stream
+{
+    uint32_t generation = 0;  // odd while alive
+    uint32_t mesh = 0;
+    uint32_t variant = 0;
+    uint32_t firstRow = 0;
+    uint32_t capacity = 0;
+    StreamWriter writer = nullptr;
+    void* user = nullptr;
+    bool binned = false;  // its capacity counts in the bins' capacities
+    std::string name;
+};
+
+constexpr uint32_t kNoSlot = 0xFFFFFFFFu;
 
 struct Instance
 {
@@ -360,18 +442,27 @@ struct Instance
     float opacity = 1.0f;
     Baked baked;
     Layer layer = Layer::world;
-    uint64_t touchedFrame = 0;
+    bool hidden = false;
+    bool shown = false;             // alive and not hidden, as State::shownInstances counts it
+    bool binned = false;            // its variant's bins count in the bins' capacities
+    uint32_t overlaySlot = kNoSlot;      // index in State::overlaySet
     uint64_t movedFrame = 0;  // the frame its transform or a joint was last set to a new value
 };
 
 // The opaque draws that share a pipeline and an index buffer, drawn with one indirect draw. Bins
-// are made as pipelines and index buffers are met and kept until the device's release.
+// are made as pipelines and index buffers are met and kept until the device's release. A bin's
+// capacity is the most draws its instances can write in a frame, kept with the scene's changes;
+// its space, a run of the draw buffers at least that long, changes only when the bins are laid out
+// again (layoutBins). A bin of cut-out surfaces draws twice: depth only in the cut-out prepass
+// (`prepass`), then shaded against that depth (`pipeline`, Scene.h, kCutoutShadePass).
 struct Bin
 {
     gfx::Pipeline pipeline;
+    gfx::Pipeline prepass;  // null for a bin without a prepass
     gfx::Buffer indices;
-    uint32_t capacity = 0;  // this frame: the most draws its live instances can add
-    uint32_t first = 0;     // this frame: its first draw in the draw buffers
+    uint32_t capacity = 0;
+    uint32_t first = 0;
+    uint32_t space = 0;
 };
 
 // A GPU buffer the culling pass writes, grown to twice its size when a frame needs more.
@@ -422,6 +513,49 @@ struct Item
     uint32_t part;
     float distance;
     bool ownView = false;  // an overlayView instance's: drawn with the overlay's frame constants
+    float lo = 0.0f;       // the dither window (DrawRecord)
+    float hi = 1.0f;
+};
+
+// What the culling pass writes for one view (cullView): its opaque draws, laid out as the scene's bins
+// (their space, shared by every view, kept with the scene's changes), their counts and the
+// statistics, and its blended list with its sort and draws.
+struct ViewOutput
+{
+    GrowBuffer commands{"gpuscene draws", gfx::BufferUsage::storage | gfx::BufferUsage::indirect};
+    GrowBuffer drawRecords{"gpuscene draw records", gfx::BufferUsage::storage};
+    GrowBuffer counts{"gpuscene counts", gfx::BufferUsage::storage | gfx::BufferUsage::indirect};
+    gfx::Buffer statsReadback[kStatsRing];
+    uint64_t statsFrame[kStatsRing] = {};  // the frame each readback holds; 0 for none
+    uint64_t statsOffset = 0;              // of the statistics in the count buffer
+    gfx::Buffer blendedRecords;
+    gfx::Buffer blendedKeys[2];
+    gfx::Buffer blendedValues[2];
+    gfx::Buffer sortHistogram;
+    gfx::Buffer blendedArgs;
+    bool culled = false;        // the culling pass ran for it this frame
+    bool blendedReady = false;  // its blended list is sorted and its draws written
+    GpuStats gpu{};             // read back, a frame up to three frames old
+
+    void release(gfx::Device* device)
+    {
+        commands.release(device);
+        drawRecords.release(device);
+        counts.release(device);
+        gfx::Buffer* const buffers[] = {&statsReadback[0], &statsReadback[1], &statsReadback[2], &blendedRecords,
+                                        &blendedKeys[0], &blendedKeys[1], &blendedValues[0], &blendedValues[1],
+                                        &sortHistogram, &blendedArgs};
+        static_assert(kStatsRing == 3, "ViewOutput::release lists the readbacks");
+        for (gfx::Buffer* b : buffers)
+        {
+            if (device)
+                device->destroy(*b);
+            *b = gfx::Buffer();
+        }
+        for (uint64_t& f : statsFrame)
+            f = 0;
+        culled = blendedReady = false;
+    }
 };
 
 struct State
@@ -443,34 +577,52 @@ struct State
     uint32_t liveMeshes = 0;
     uint32_t liveInstances = 0;
 
+    uint32_t shownInstances = 0;
+    std::vector<Stream> streams;
+    std::vector<uint32_t> freeStreams;
+    uint32_t liveStreams = 0;
+    uint32_t streamRows = 0;
+    gfx::Buffer streamCounts;  // a word per stream, zeroed each frame before the writers run
+    uint32_t streamCountsCapacity = 0;
+
     uint64_t frame = 1;
     bool built = false;  // the frame's buckets are built
-    std::vector<uint32_t> touched;
     std::vector<uint32_t> moved;      // instances whose transform changed this frame
     std::vector<uint32_t> movedLast;  // and last frame
-    std::vector<uint32_t> gpuLive;    // the touched instances the culling pass reads
-    std::vector<Item> transparent;    // the transparent bucket, sorted back to front
+    // The shown instances the CPU draws: the overlay instances.
+    std::vector<uint32_t> overlaySet;
     std::vector<Item> overlay;        // the overlay bucket: opaque, then transparent back to front
 
-    // The opaque bins, by the pipeline and index buffer they draw with, and those with draws this
-    // frame, in pipeline order.
+    // The sort's pipelines (sort.slang) and the one blended pipeline (blended.slang); each model's
+    // function in it (addBlendedModel).
+    gfx::Pipeline sortCount, sortScan, sortScatter, sortEmit;
+    gfx::Pipeline blendedPipeline;
+    std::map<material::ModelId, uint32_t> blendedModels;
+    std::vector<material::ModelId> blendedLogged;  // models without one, logged once
+
+    // The opaque bins, by the pipeline and index buffer they draw with; the bin records the culling
+    // pass reads; the bins with a capacity, in pipeline order (drawOrder). Meshes whose parts need
+    // binning (State::rebin), and the bins' capacities rebuilt from every instance after a release.
     std::vector<Bin> bins;
     std::map<std::pair<uint32_t, std::pair<uint32_t, uint32_t>>, uint32_t> binIndex;
-    std::vector<uint32_t> frameBins;
+    Table<BinRecord> binRecords{"gpuscene bins"};
+    std::vector<uint32_t> drawOrder;
+    std::vector<uint32_t> rebin;
+    bool rebuildBins = false;
+    bool binsChanged = true;  // capacities changed since drawOrder and the layout were checked
+    uint32_t binSpace = 0;    // the draw buffers' length in draws
     gfx::Pipeline cullPipeline;
-    GrowBuffer commands{"gpuscene draws", gfx::BufferUsage::storage | gfx::BufferUsage::indirect};
-    GrowBuffer drawRecords{"gpuscene draw records", gfx::BufferUsage::storage};
-    GrowBuffer counts{"gpuscene counts", gfx::BufferUsage::storage | gfx::BufferUsage::indirect};
-    gfx::Buffer statsReadback[kStatsRing];
-    uint64_t statsFrame[kStatsRing] = {};  // the frame each readback holds; 0 for none
+    // What the culling pass writes for each view: the camera's now, M6's shadow views later.
+    std::vector<ViewOutput> views = std::vector<ViewOutput>(1);
 
     uint32_t changedTransforms = 0;
     uint32_t changedJoints = 0;
     uint64_t uploadedBytes = 0;
-    uint32_t transparentDraws = 0;
+    uint32_t transparentDraws = 0;  // blended pipeline draws issued this frame
     uint32_t overlayDraws = 0;
-    uint32_t indirectDraws = 0;  // bins drawn this frame
-    GpuStats gpu{};
+    uint32_t indirectDraws = 0;  // bins drawn this frame, the prepass's included
+    uint32_t prepassBins = 0;    // bins drawn in the cut-out prepass this frame
+    uint32_t binDraws = 0;
     Stats last;
 };
 
@@ -578,11 +730,18 @@ void dropData(uint32_t index)
     r.firstTextureTransform = r.textureTransformCount = 0;
 }
 
+void refresh(uint32_t index);
+
 void dropInstance(uint32_t index)
 {
     State& s = state();
     dropData(index);
     Instance& inst = s.instances[index];
+    inst.hidden = true;  // leaves the bins and the CPU's sets
+    refresh(index);
+    InstanceRecord& r = s.instanceRecords.rows[index];
+    r.flags = 0;
+    s.instanceRecords.mark(index);
     Mesh& m = s.meshes[inst.mesh];
     const uint32_t last = m.instances.back();
     m.instances[inst.slotInMesh] = last;
@@ -595,8 +754,39 @@ void dropInstance(uint32_t index)
         logf("empty: %u meshes, 0 instances", s.liveMeshes);
 }
 
+void countBins(const Mesh& m, uint32_t variant, int64_t times);
+
+// Removes a stream: its capacity leaves the bins, and its rows, cleared, become free instance slots.
+void dropStream(uint32_t index)
+{
+    State& s = state();
+    Stream& st = s.streams[index];
+    Mesh& m = s.meshes[st.mesh];
+    if (st.binned)
+        countBins(m, st.variant, -int64_t(st.capacity));
+    m.streams.erase(std::find(m.streams.begin(), m.streams.end(), index));
+    for (uint32_t row = st.firstRow; row < st.firstRow + st.capacity; ++row)
+    {
+        s.instanceRecords.rows[row] = InstanceRecord{};
+        s.instanceRecords.mark(row);
+        s.freeInstances.push_back(row);
+    }
+    s.streamRows -= st.capacity;
+    --s.liveStreams;
+    logf("stream %s removed (%u rows)", st.name.c_str(), st.capacity);
+    st.generation += 1;  // even: free
+    st.writer = nullptr;
+    st.user = nullptr;
+    st.binned = false;
+    st.name.clear();
+    s.freeStreams.push_back(index);
+}
+
 // The largest projected error, in pixels, at which a coarser level is drawn.
 constexpr float kLevelPixels = 1.0f;
+// The crossfade into a coarser level: from an error of (1 + band) times kLevelPixels down to
+// kLevelPixels, the instance draws both levels, dithered by their weights (cull.slang).
+constexpr float kCrossfadeBand = 0.5f;
 
 // How a frame's view turns an error at a distance into pixels: pixels = error * scale / distance for
 // a perspective view, error * scale for an orthographic one.
@@ -615,54 +805,8 @@ Projection projection(const scene::View& view)
     return p;
 }
 
-void worldBox(const InstanceRecord& r, const Variant& v, float world[3], float reach[3]);
-
-// The parts an instance draws this frame: its variant's coarsest level whose error projects below
-// kLevelPixels at the distance of the variant's bounding sphere, or the variant's own parts. Returns
-// whether a level was picked.
-bool pickParts(const Mesh& m, const Variant& v, const InstanceRecord& r, const scene::View& view, const Projection& p,
-               uint32_t& firstPart, uint32_t& partCount)
-{
-    firstPart = v.firstPart;
-    partCount = v.partCount;
-    if (!v.levelCount || p.scale <= 0.0f)
-        return false;
-    // The world scale is the longest of the transform's axes; the distance that of the box's
-    // bounding sphere (worldBox).
-    float scale = 0.0f;
-    for (int j = 0; j < 3; ++j)
-    {
-        const float axis = std::sqrt(r.transform[0][j] * r.transform[0][j] + r.transform[1][j] * r.transform[1][j] +
-                                     r.transform[2][j] * r.transform[2][j]);
-        scale = std::max(scale, axis);
-    }
-    float world[3], reach[3];
-    worldBox(r, v, world, reach);
-    float distance = 1.0f;
-    if (p.perspective)
-    {
-        const float dx = world[0] - view.position[0];
-        const float dy = world[1] - view.position[1];
-        const float dz = world[2] - view.position[2];
-        const float radius = std::sqrt(reach[0] * reach[0] + reach[1] * reach[1] + reach[2] * reach[2]);
-        distance = std::max(std::sqrt(dx * dx + dy * dy + dz * dz) - radius, p.nearPlane);
-    }
-    const float pixelsPerError = p.scale * scale / distance;
-    bool picked = false;
-    for (uint32_t l = 0; l < v.levelCount; ++l)
-    {
-        const Level& level = m.levels[v.firstLevel + l];
-        if (level.error * pixelsPerError > kLevelPixels)
-            break;
-        firstPart = level.firstPart;
-        partCount = level.partCount;
-        picked = true;
-    }
-    return picked;
-}
-
 // The bin of opaque draws with this pipeline and index buffer, made at first sight.
-uint32_t binOf(gfx::Pipeline pipeline, gfx::Buffer indices)
+uint32_t binOf(gfx::Pipeline pipeline, gfx::Pipeline prepass, gfx::Buffer indices)
 {
     State& s = state();
     const auto key = std::make_pair(pipeline.index, std::make_pair(indices.index, indices.generation));
@@ -672,73 +816,187 @@ uint32_t binOf(gfx::Pipeline pipeline, gfx::Buffer indices)
     const uint32_t bin = static_cast<uint32_t>(s.bins.size());
     Bin b;
     b.pipeline = pipeline;
+    b.prepass = prepass;
     b.indices = indices;
     s.bins.push_back(b);
     s.binIndex.emplace(key, bin);
     return bin;
 }
 
-// Brings the mesh's part records up to date with its materials, once a frame: each part's material
-// address and its opaque bin, the pipeline its material calls for and the mesh's index buffer; a
-// blended part goes to no bin and marks the mesh for the transparent bucket. When a bin changes,
-// the variants' bin counts are counted again.
-void binParts(Mesh& m)
+// Adds `times` instances' worth (negative: takes away) of what an instance of variant `variant` of
+// `m` can draw in each bin to the bins' capacities.
+void countBins(const Mesh& m, uint32_t variant, int64_t times)
 {
     State& s = state();
-    if (m.binnedFrame == s.frame)
+    if (variant >= m.variantBins.size())
         return;
-    m.binnedFrame = s.frame;
-    bool changed = m.variantBins.size() != m.variants.size();
-    m.hasBlended = false;
+    for (const auto& n : m.variantBins[variant])
+    {
+        Bin& bin = s.bins[n.first];
+        bin.capacity = static_cast<uint32_t>(int64_t(bin.capacity) + int64_t(n.second) * times);
+    }
+    if (!m.variantBins[variant].empty())
+        s.binsChanged = true;
+}
+
+// Puts instance `index` in `set` or takes it out, keeping its index there in `slotOf`.
+void placeIn(std::vector<uint32_t>& set, uint32_t Instance::*slotOf, uint32_t index, bool in)
+{
+    std::vector<Instance>& all = state().instances;
+    uint32_t& slot = all[index].*slotOf;
+    if (in == (slot != kNoSlot))
+        return;
+    if (in)
+    {
+        slot = static_cast<uint32_t>(set.size());
+        set.push_back(index);
+        return;
+    }
+    const uint32_t last = set.back();
+    set[slot] = last;
+    all[last].*slotOf = slot;
+    set.pop_back();
+    slot = kNoSlot;
+}
+
+// Brings the instance's place in the scene's sets up to date with its state: whether its variant
+// counts in the bins (shown, in the world), whether the CPU draws it (shown overlay instances), and
+// its flags for the culling pass. Called after every change to what decides them.
+void refresh(uint32_t index)
+{
+    State& s = state();
+    Instance& inst = s.instances[index];
+    const Mesh& m = s.meshes[inst.mesh];
+    const bool alive = isAlive(inst.generation);
+    const bool shown = alive && !inst.hidden;
+    const bool world = shown && inst.layer == Layer::world;
+    const bool binned = world;
+    if (binned != inst.binned)
+    {
+        countBins(m, inst.variant, binned ? 1 : -1);
+        inst.binned = binned;
+    }
+    placeIn(s.overlaySet, &Instance::overlaySlot, index, shown && !world);
+    if (shown != inst.shown)
+    {
+        inst.shown = shown;
+        if (shown)
+            ++s.shownInstances;
+        else
+            --s.shownInstances;
+    }
+
+    InstanceRecord& r = s.instanceRecords.rows[index];
+    uint32_t flags = r.flags & kFlagCastsShadow;
+    if (world)
+        flags |= kFlagCulled;
+    if (!shown)
+        flags |= kFlagHidden;
+    if (flags != r.flags)
+    {
+        r.flags = flags;
+        s.instanceRecords.mark(index);
+    }
+}
+
+// Brings the mesh's part records up to date with its materials: each part's material address and
+// its opaque bin, the pipeline its material calls for and the mesh's index buffer; a blended part
+// goes to no bin and marks the mesh for the transparent bucket. The variants' bin counts are
+// counted again, and the capacities of the bins its binned instances count in follow. Returns false
+// when a part's pipeline is not made yet, so the mesh is binned again later.
+bool binParts(Mesh& m, uint32_t meshIndex)
+{
+    State& s = state();
+    for (uint32_t i : m.instances)
+        if (s.instances[i].binned)
+            countBins(m, s.instances[i].variant, -1);
+    for (uint32_t i : m.streams)
+        if (s.streams[i].binned)
+            countBins(m, s.streams[i].variant, -int64_t(s.streams[i].capacity));
+    bool complete = true;
     for (uint32_t p = 0; p < m.partCount; ++p)
     {
         const Part& part = m.parts[p];
         const uint32_t address = material::address(part.material);
         uint32_t bin = kNoBin;
+        uint32_t blendedModel = kNoBlended;
+        uint32_t flags = 0;
         if (part.indexCount && address != ~0u)
         {
             const material::State ps = material::state(part.material);
+            const material::ModelId model = material::model(part.material);
+            const auto found = s.blendedModels.find(model);
+            if (found != s.blendedModels.end())
+                blendedModel = found->second;
+            if (ps.twoSided)
+                flags |= kPartTwoSided;
             if (ps.alpha == material::AlphaMode::blended)
-                m.hasBlended = true;
+            {
+                flags |= kPartBlended;
+                if (blendedModel == kNoBlended &&
+                    std::find(s.blendedLogged.begin(), s.blendedLogged.end(), model) == s.blendedLogged.end())
+                {
+                    s.blendedLogged.push_back(model);
+                    const char* const name = material::modelName(model);
+                    logf("model %s has no function in the blended pipeline; its blended parts are not drawn "
+                         "(logged once)", name ? name : "?");
+                }
+            }
             else
             {
-                const gfx::Pipeline pipeline =
-                    material::pipeline(material::model(part.material), scene::kMaterialPass, ps);
+                // A cut-out part draws in the prepass when its model has entries for it.
+                gfx::Pipeline pipeline, prepass;
+                if (ps.alpha == material::AlphaMode::cutout)
+                {
+                    prepass = material::pipeline(model, scene::kCutoutDepthPass, ps);
+                    if (prepass)
+                        pipeline = material::pipeline(model, scene::kCutoutShadePass, ps);
+                    if (!pipeline)
+                        prepass = gfx::Pipeline();
+                }
+                if (!pipeline)
+                    pipeline = material::pipeline(model, scene::kMaterialPass, ps);
                 if (pipeline)
-                    bin = binOf(pipeline, m.geometry->indices.buffer);
+                    bin = binOf(pipeline, prepass, m.geometry->indices.buffer);
+                else
+                    complete = false;
             }
         }
         const uint32_t row = m.firstPart + p;
         PartRecord& r = s.partRecords.rows[row];
-        if ((address != ~0u && r.material != address) || r.bin != bin)
+        if ((address != ~0u && r.material != address) || r.bin != bin || r.blendedModel != blendedModel ||
+            r.flags != flags)
         {
             if (address != ~0u)
                 r.material = address;
             r.bin = bin;
+            r.blendedModel = blendedModel;
+            r.flags = flags;
             s.partRecords.mark(row);
         }
-        if (m.bins[p] != bin)
-        {
-            m.bins[p] = bin;
-            changed = true;
-        }
+        m.bins[p] = bin;
     }
-    if (!changed)
-        return;
+
+    // Each form's parts per bin; a variant's count in a bin is the most of any form, or of two
+    // neighbouring forms together (the crossfade draws both).
     m.variantBins.assign(m.variants.size(), {});
-    std::map<uint32_t, uint32_t> most, inForm;
+    std::map<uint32_t, uint32_t> most, form, previous;
     auto countForm = [&](uint32_t firstPart, uint32_t partCount) {
-        inForm.clear();
+        form.clear();
         for (uint32_t p = firstPart; p < firstPart + partCount; ++p)
             if (m.bins[p] != kNoBin)
-                ++inForm[m.bins[p]];
-        for (const auto& n : inForm)
-            most[n.first] = std::max(most[n.first], n.second);
+                ++form[m.bins[p]];
+        for (const auto& n : form)
+            most[n.first] = std::max(most[n.first], n.second + (previous.count(n.first) ? previous[n.first] : 0u));
+        for (const auto& n : previous)
+            most[n.first] = std::max(most[n.first], n.second + (form.count(n.first) ? form[n.first] : 0u));
+        previous.swap(form);
     };
     for (size_t v = 0; v < m.variants.size(); ++v)
     {
         const Variant& variant = m.variants[v];
         most.clear();
+        previous.clear();
         countForm(variant.firstPart, variant.partCount);
         for (uint32_t l = 0; l < variant.levelCount; ++l)
         {
@@ -747,82 +1005,110 @@ void binParts(Mesh& m)
         }
         m.variantBins[v].assign(most.begin(), most.end());
     }
+    for (uint32_t i : m.instances)
+        if (s.instances[i].binned)
+            countBins(m, s.instances[i].variant, 1);
+    for (uint32_t i : m.streams)
+    {
+        countBins(m, s.streams[i].variant, s.streams[i].capacity);
+        s.streams[i].binned = true;
+    }
+    (void)meshIndex;
+    return complete;
 }
 
-// The box culling and the level of detail use, in the world: its centre and half extents. The
-// instance's world bounds when they are set, else its variant's box placed by its transform (a box
-// around the placed box).
-void worldBox(const InstanceRecord& r, const Variant& v, float world[3], float reach[3])
+// Queues the mesh for binParts at the next cull.
+void queueBin(Mesh& m, uint32_t meshIndex)
 {
-    if (r.boundsMin[3] != 0.0f)
-    {
-        for (int i = 0; i < 3; ++i)
-        {
-            world[i] = 0.5f * (r.boundsMin[i] + r.boundsMax[i]);
-            reach[i] = 0.5f * (r.boundsMax[i] - r.boundsMin[i]);
-        }
+    if (m.binQueued)
         return;
-    }
-    float centre[3], extent[3];
-    for (int i = 0; i < 3; ++i)
-    {
-        centre[i] = 0.5f * (v.boundsMin[i] + v.boundsMax[i]);
-        extent[i] = 0.5f * (v.boundsMax[i] - v.boundsMin[i]);
-    }
-    for (int j = 0; j < 3; ++j)
-    {
-        world[j] = r.transform[j][0] * centre[0] + r.transform[j][1] * centre[1] + r.transform[j][2] * centre[2] +
-                   r.transform[j][3];
-        reach[j] = std::fabs(r.transform[j][0]) * extent[0] + std::fabs(r.transform[j][1]) * extent[1] +
-                   std::fabs(r.transform[j][2]) * extent[2];
-    }
+    m.binQueued = true;
+    state().rebin.push_back(meshIndex);
 }
 
-// Whether the instance's box (worldBox) meets the view: cull.slang's test.
-bool inView(const InstanceRecord& r, const Variant& v, const float planes[6][4])
-{
-    float world[3], reach[3];
-    worldBox(r, v, world, reach);
-    for (int k = 0; k < 6; ++k)
-    {
-        const float* p = planes[k];
-        if (p[0] * world[0] + p[1] * world[1] + p[2] * world[2] + p[3] +
-                std::fabs(p[0]) * reach[0] + std::fabs(p[1]) * reach[1] + std::fabs(p[2]) * reach[2] <
-            0.0f)
-            return false;
-    }
-    return true;
-}
-
-// Adds the instance's transparent parts to the bucket: every part of the level it draws at its size
-// on screen when the instance fades (`all`), else only its blended parts.
-void addTransparent(const Mesh& m, const Instance& inst, uint32_t index, const InstanceRecord& r,
-                    const scene::View& view, const Projection& proj, bool all)
+// Lays the bins out again in the draw buffers when one has outgrown its space or the space is four
+// times what the bins need: each bin's space its capacity rounded up to a power of two (at least
+// 64), so a bin that grows a little keeps its place. Writes the bin records and the draw order.
+void layoutBins()
 {
     State& s = state();
-    const Variant& v = m.variants[inst.variant];
-    const float dx = r.transform[0][3] - view.position[0];
-    const float dy = r.transform[1][3] - view.position[1];
-    const float dz = r.transform[2][3] - view.position[2];
-    const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-    uint32_t firstPart = 0, partCount = 0;
-    pickParts(m, v, r, view, proj, firstPart, partCount);
-    for (uint32_t p = firstPart; p < firstPart + partCount; ++p)
+    if (!s.binsChanged)
+        return;
+    s.binsChanged = false;
+    uint64_t needed = 0;
+    bool outgrown = s.binRecords.rows.size() != s.bins.size();
+    for (const Bin& b : s.bins)
     {
-        const Part& part = m.parts[p];
-        if (!part.indexCount)
+        needed += b.capacity;
+        if (b.capacity > b.space)
+            outgrown = true;
+    }
+    if (outgrown || uint64_t(s.binSpace) > 4 * needed + 4096)
+    {
+        uint32_t first = 0;
+        s.binRecords.resize(static_cast<uint32_t>(s.bins.size()));
+        for (uint32_t b = 0; b < s.bins.size(); ++b)
+        {
+            Bin& bin = s.bins[b];
+            uint32_t space = 0;
+            if (bin.capacity)
+            {
+                space = 64;
+                while (space < bin.capacity)
+                    space *= 2;
+            }
+            bin.first = first;
+            bin.space = space;
+            first += space;
+            s.binRecords.rows[b] = BinRecord{bin.first, bin.space};
+            s.binRecords.mark(b);
+        }
+        s.binSpace = first;
+    }
+    s.drawOrder.clear();
+    for (uint32_t b = 0; b < s.bins.size(); ++b)
+        if (s.bins[b].capacity)
+            s.drawOrder.push_back(b);
+    std::sort(s.drawOrder.begin(), s.drawOrder.end(), [&s](uint32_t a, uint32_t b) {
+        return s.bins[a].pipeline.index != s.bins[b].pipeline.index ? s.bins[a].pipeline.index < s.bins[b].pipeline.index
+                                                                      : a < b;
+    });
+}
+
+// Bins every queued mesh; after a release, every mesh, with the bins' capacities counted again from
+// every instance.
+void binQueued()
+{
+    State& s = state();
+    if (s.rebuildBins)
+    {
+        s.rebuildBins = false;
+        for (Bin& b : s.bins)
+            b.capacity = 0;
+        for (Instance& inst : s.instances)
+            inst.binned = false;
+        for (Stream& st : s.streams)
+            st.binned = false;
+        for (uint32_t m = 0; m < s.meshes.size(); ++m)
+            if (isAlive(s.meshes[m].generation))
+                queueBin(s.meshes[m], m);
+        for (uint32_t i = 0; i < s.instances.size(); ++i)
+            if (isAlive(s.instances[i].generation))
+                refresh(i);
+        s.binsChanged = true;
+    }
+    if (s.rebin.empty())
+        return;
+    std::vector<uint32_t> queued;
+    queued.swap(s.rebin);
+    for (uint32_t index : queued)
+    {
+        Mesh& m = s.meshes[index];
+        m.binQueued = false;
+        if (!isAlive(m.generation))
             continue;
-        const uint32_t address = material::address(part.material);
-        if (address == ~0u)
-            continue;
-        material::State ps = material::state(part.material);
-        if (!all && ps.alpha != material::AlphaMode::blended)
-            continue;
-        ps.alpha = material::AlphaMode::blended;
-        const gfx::Pipeline pipeline = material::pipeline(material::model(part.material), scene::kMaterialPass, ps);
-        if (!pipeline)
-            continue;
-        s.transparent.push_back(Item{pipeline, address, inst.mesh, index, m.firstPart + p, distance});
+        if (!binParts(m, index))
+            queueBin(m, index);  // a pipeline that is not made yet: again next frame
     }
 }
 
@@ -968,9 +1254,7 @@ MeshId addMesh(const MeshDesc& desc)
     m.name = name;
     m.partCount = desc.partCount;
     m.bins.assign(desc.partCount, kStaleBin);
-    m.variantBins.clear();
-    m.hasBlended = false;
-    m.binnedFrame = 0;
+    m.variantBins.assign(desc.variantCount, {});
 
     m.firstPart = takeRun(s.partRecords, s.freeParts, desc.partCount);
     m.firstVariant = takeRun(s.variantRecords, s.freeVariants, desc.variantCount);
@@ -1012,13 +1296,16 @@ MeshId addMesh(const MeshDesc& desc)
         r.indexCount = part.indexCount;
         r.vertexOffset = part.vertexOffset;
         r.bin = kNoBin;
+        r.blendedModel = kNoBlended;
         s.partRecords.mark(m.firstPart + p);
     }
     s.meshRecords.rows[index] = meshRecord(*desc.geometry);
     s.meshRecords.rows[index].firstVariant = m.firstVariant;
     s.meshRecords.rows[index].indexBase = static_cast<uint32_t>(desc.geometry->indices.offset / sizeof(uint16_t));
+    s.meshRecords.rows[index].indexBuffer = desc.geometry->indices.descriptor;
     s.meshRecords.mark(index);
     ++s.liveMeshes;
+    queueBin(m, index);
     return MeshId{index, m.generation};
 }
 
@@ -1030,6 +1317,8 @@ void removeMesh(MeshId id)
         return;
     while (!m->instances.empty())
         dropInstance(m->instances.back());
+    while (!m->streams.empty())
+        dropStream(m->streams.back());
     giveRun(s.freeParts, m->firstPart, m->partCount);
     giveRun(s.freeVariants, m->firstVariant, static_cast<uint32_t>(m->variants.size()));
     giveRun(s.freeLevels, m->firstLevel, static_cast<uint32_t>(m->levels.size()));
@@ -1053,7 +1342,7 @@ void setMaterial(MeshId id, uint32_t part, material::Instance instance)
     if (!m || part >= m->partCount)
         return;
     m->parts[part].material = instance;
-    m->binnedFrame = 0;  // binned again at its next touch
+    queueBin(*m, id.index);
     const uint32_t address = material::address(instance);
     PartRecord& r = s.partRecords.rows[m->firstPart + part];
     const uint32_t value = address == ~0u ? 0u : address;
@@ -1091,7 +1380,10 @@ InstanceId addInstance(const InstanceDesc& desc)
     inst.opacity = desc.opacity;
     inst.baked = desc.baked;
     inst.layer = desc.layer;
-    // touchedFrame is kept: a slot freed and reused in one frame is already in the live list once.
+    inst.hidden = desc.hidden;
+    inst.shown = false;
+    inst.binned = false;
+    inst.overlaySlot = kNoSlot;
     inst.movedFrame = 0;
 
     InstanceRecord& r = s.instanceRecords.rows[index];
@@ -1104,8 +1396,14 @@ InstanceId addInstance(const InstanceDesc& desc)
     r.sunVisibility = desc.visibility.sun;
     r.skyVisibility = desc.visibility.sky;
     writeBaked(r, desc.baked);
+    r.cull[0] = desc.cull.radius;
+    r.cull[1] = desc.cull.size;
+    r.cull[2] = desc.cull.keepDistance;
+    r.cull[3] = desc.cull.fadeBand;
+    r.flags = desc.castsShadow ? kFlagCastsShadow : 0u;
     s.instanceRecords.mark(index);
     ++s.liveInstances;
+    refresh(index);
     return InstanceId{index, inst.generation};
 }
 
@@ -1113,6 +1411,60 @@ void removeInstance(InstanceId id)
 {
     if (instanceOf(id))
         dropInstance(id.index);
+}
+
+StreamId addStream(const StreamDesc& desc)
+{
+    State& s = state();
+    const char* const name = desc.name ? desc.name : "(unnamed)";
+    Mesh* const m = meshOf(desc.mesh);
+    if (!m || desc.variant >= m->variants.size() || !desc.capacity || !desc.writer)
+    {
+        logf("stream %s not added: %s", name,
+             !m ? "a stale mesh" : desc.variant >= m->variants.size() ? "a variant the mesh does not have"
+                                 : !desc.capacity                     ? "no capacity"
+                                                                      : "no writer");
+        return StreamId();
+    }
+    uint32_t index;
+    if (!s.freeStreams.empty())
+    {
+        index = s.freeStreams.back();
+        s.freeStreams.pop_back();
+    }
+    else
+    {
+        index = static_cast<uint32_t>(s.streams.size());
+        s.streams.emplace_back();
+    }
+    // A run at the end of the instance table; its slots in State::instances stay free (never alive),
+    // and the culling pass of the registered rows skips the rows the writer marks kFlagStream.
+    const uint32_t first = static_cast<uint32_t>(s.instances.size());
+    s.instances.resize(first + desc.capacity);
+    s.instanceRecords.resize(first + desc.capacity);
+    Stream& st = s.streams[index];
+    st.generation += 1;
+    st.mesh = desc.mesh.index;
+    st.variant = desc.variant;
+    st.firstRow = first;
+    st.capacity = desc.capacity;
+    st.writer = desc.writer;
+    st.user = desc.user;
+    st.binned = false;
+    st.name = name;
+    m->streams.push_back(index);
+    queueBin(*m, desc.mesh.index);  // counts the stream's capacity in the bins
+    s.streamRows += desc.capacity;
+    ++s.liveStreams;
+    logf("stream %s: %u rows from %u, mesh %s variant %u", name, desc.capacity, first, m->name.c_str(), desc.variant);
+    return StreamId{index, st.generation};
+}
+
+void removeStream(StreamId id)
+{
+    State& s = state();
+    if (id && id.index < s.streams.size() && s.streams[id.index].generation == id.generation)
+        dropStream(id.index);
 }
 
 bool alive(InstanceId id)
@@ -1148,6 +1500,11 @@ void setVariant(InstanceId id, uint32_t variant)
     Instance* const inst = instanceOf(id);
     if (!inst || inst->variant == variant || variant >= s.meshes[inst->mesh].variants.size())
         return;
+    if (inst->binned)
+    {
+        countBins(s.meshes[inst->mesh], inst->variant, -1);
+        countBins(s.meshes[inst->mesh], variant, 1);
+    }
     inst->variant = variant;
     s.instanceRecords.rows[id.index].variant = variant;
     s.instanceRecords.mark(id.index);
@@ -1162,6 +1519,7 @@ void setOpacity(InstanceId id, float opacity)
     inst->opacity = opacity;
     s.instanceRecords.rows[id.index].opacity = opacity;
     s.instanceRecords.mark(id.index);
+    refresh(id.index);
 }
 
 void setBaked(InstanceId id, const Baked& baked)
@@ -1201,8 +1559,45 @@ void setWorldBounds(InstanceId id, const float* boundsMin, const float* boundsMa
 void setLayer(InstanceId id, Layer layer)
 {
     Instance* const inst = instanceOf(id);
-    if (inst)
-        inst->layer = layer;
+    if (!inst || inst->layer == layer)
+        return;
+    inst->layer = layer;
+    refresh(id.index);
+}
+
+void setCull(InstanceId id, const Cull& cull)
+{
+    State& s = state();
+    if (!instanceOf(id))
+        return;
+    InstanceRecord& r = s.instanceRecords.rows[id.index];
+    const float values[4] = {cull.radius, cull.size, cull.keepDistance, cull.fadeBand};
+    if (std::memcmp(values, r.cull, sizeof(values)) == 0)
+        return;
+    std::memcpy(r.cull, values, sizeof(values));
+    s.instanceRecords.mark(id.index);
+}
+
+void setHidden(InstanceId id, bool hidden)
+{
+    Instance* const inst = instanceOf(id);
+    if (!inst || inst->hidden == hidden)
+        return;
+    inst->hidden = hidden;
+    refresh(id.index);
+}
+
+void setCastsShadow(InstanceId id, bool castsShadow)
+{
+    State& s = state();
+    if (!instanceOf(id))
+        return;
+    InstanceRecord& r = s.instanceRecords.rows[id.index];
+    const uint32_t flags = castsShadow ? r.flags | kFlagCastsShadow : r.flags & ~kFlagCastsShadow;
+    if (flags == r.flags)
+        return;
+    r.flags = flags;
+    s.instanceRecords.mark(id.index);
 }
 
 void setVisibility(InstanceId id, const Visibility& visibility)
@@ -1288,35 +1683,390 @@ void setTextureTransforms(InstanceId id, const float* transforms, uint32_t count
     }
 }
 
-void touch(InstanceId id)
-{
-    State& s = state();
-    Instance* const inst = instanceOf(id);
-    if (!inst || inst->touchedFrame == s.frame)
-        return;
-    inst->touchedFrame = s.frame;
-    s.touched.push_back(id.index);
-}
-
 void beginFrame()
 {
     State& s = state();
     ++s.frame;
     s.built = false;
-    s.touched.clear();
+    for (ViewOutput& v : s.views)
+        v.culled = v.blendedReady = false;
     s.movedLast.swap(s.moved);
     s.moved.clear();
-    s.gpuLive.clear();
-    s.transparent.clear();
     s.overlay.clear();
-    s.frameBins.clear();
     s.changedTransforms = 0;
     s.changedJoints = 0;
     s.uploadedBytes = 0;
     s.transparentDraws = 0;
     s.overlayDraws = 0;
     s.indirectDraws = 0;
+    s.prepassBins = 0;
+    s.binDraws = 0;
 }
+
+namespace {
+
+// Makes the view's blended list buffers and the sort's pipelines once; false when one cannot be
+// made (logged by the graphics layer).
+bool makeBlended(gfx::Device& device, ViewOutput& v)
+{
+    State& s = state();
+    auto buffer = [&device](gfx::Buffer& b, uint64_t size, gfx::BufferUsage usage, const char* name) {
+        if (b)
+            return true;
+        gfx::BufferDesc bd;
+        bd.size = size;
+        bd.usage = usage;
+        bd.memory = gfx::Memory::gpu;
+        bd.name = name;
+        b = device.createBuffer(bd);
+        return bool(b);
+    };
+    auto pipeline = [&device](gfx::Pipeline& p, const char* entry, const char* name) {
+        if (p)
+            return true;
+        gfx::ComputePipelineDesc cd;
+        cd.module = "sort";
+        cd.entry = entry;
+        cd.name = name;
+        p = device.createComputePipeline(cd);
+        return bool(p);
+    };
+    const uint64_t words = uint64_t(kBlendedCapacity) * 4;
+    return buffer(v.blendedRecords, uint64_t(kBlendedCapacity) * sizeof(DrawRecord), gfx::BufferUsage::storage,
+                  "gpuscene blended records") &&
+           buffer(v.blendedKeys[0], words, gfx::BufferUsage::storage, "gpuscene blended keys") &&
+           buffer(v.blendedKeys[1], words, gfx::BufferUsage::storage, "gpuscene blended keys (sort)") &&
+           buffer(v.blendedValues[0], words, gfx::BufferUsage::storage, "gpuscene blended values") &&
+           buffer(v.blendedValues[1], words, gfx::BufferUsage::storage, "gpuscene blended values (sort)") &&
+           buffer(v.sortHistogram, uint64_t(kSortTiles) * 256 * 4, gfx::BufferUsage::storage, "gpuscene sort histogram") &&
+           buffer(v.blendedArgs, uint64_t(kBlendedCapacity) * sizeof(gfx::DrawArgs),
+                  gfx::BufferUsage::storage | gfx::BufferUsage::indirect, "gpuscene blended draws") &&
+           pipeline(s.sortCount, "csCount", "gpuscene sort count") &&
+           pipeline(s.sortScan, "csScan", "gpuscene sort scan") &&
+           pipeline(s.sortScatter, "csScatter", "gpuscene sort scatter") &&
+           pipeline(s.sortEmit, "csEmit", "gpuscene sort emit");
+}
+
+// Sorts the view's blended list back to front (four radix passes over its keys, the result back in
+// the first pair of buffers) and writes its draws in that order.
+void sortBlended(gfx::CommandList& cmd, ViewOutput& v)
+{
+    State& s = state();
+    gfx::Device* const device = bridge::device();
+    SortPush push{};
+    push.histogram = device->descriptor(v.sortHistogram);
+    push.countBuffer = device->descriptor(v.counts.buffer);
+    push.countOffset = static_cast<uint32_t>(v.statsOffset + kBlendedCountOffset);
+    push.tiles = kSortTiles;
+    push.records = device->descriptor(v.blendedRecords);
+    push.parts = device->descriptor(s.partRecords.buffer);
+    push.args = device->descriptor(v.blendedArgs);
+    for (uint32_t pass = 0; pass < 4; ++pass)
+    {
+        const uint32_t from = pass & 1, to = from ^ 1;
+        push.keysIn = device->descriptor(v.blendedKeys[from]);
+        push.valuesIn = device->descriptor(v.blendedValues[from]);
+        push.keysOut = device->descriptor(v.blendedKeys[to]);
+        push.valuesOut = device->descriptor(v.blendedValues[to]);
+        push.shift = pass * 8;
+        cmd.dispatch(s.sortCount, &push, sizeof(push), kSortTiles, 1, 1, "sort count");
+        cmd.dispatch(s.sortScan, &push, sizeof(push), 1, 1, 1, "sort scan");
+        cmd.dispatch(s.sortScatter, &push, sizeof(push), kSortTiles, 1, 1, "sort scatter");
+    }
+    push.valuesIn = device->descriptor(v.blendedValues[0]);
+    cmd.dispatch(s.sortEmit, &push, sizeof(push), kBlendedCapacity / 64, 1, 1, "sort emit");
+    v.blendedReady = true;
+}
+
+// Runs the culling pass for one view into its outputs, then sorts its blended list. The scene's
+// tables are uploaded and its bins laid out before.
+void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& view)
+{
+    State& s = state();
+    gfx::Device* const device = bridge::device();
+    const Projection proj = projection(view);
+
+    // The statistics of the frame that last used this readback buffer, which the GPU has finished.
+    const uint32_t ring = static_cast<uint32_t>(s.frame % kStatsRing);
+    if (v.statsFrame[ring])
+    {
+        if (const void* mapped = device->mapped(v.statsReadback[ring]))
+            std::memcpy(&v.gpu, mapped, sizeof(v.gpu));
+        v.statsFrame[ring] = 0;
+    }
+
+    const uint32_t binCount = static_cast<uint32_t>(s.bins.size());
+    v.statsOffset = (uint64_t(binCount) * 4 + 15) & ~uint64_t(15);
+    if (!makeBlended(*device, v) || !s.cullPipeline || !s.meshRecords.buffer || !s.partRecords.buffer ||
+        !s.instanceRecords.buffer || !s.variantRecords.buffer || !s.binRecords.buffer ||
+        !v.commands.reserve(*device, std::max<uint64_t>(s.binSpace, 1) * sizeof(gfx::DrawIndexedArgs)) ||
+        !v.drawRecords.reserve(*device, std::max<uint64_t>(s.binSpace, 1) * sizeof(DrawRecord)) ||
+        !v.counts.reserve(*device, v.statsOffset + sizeof(GpuStats)))
+    {
+        v.gpu = GpuStats{};
+        return;
+    }
+    if (!v.statsReadback[ring])
+    {
+        gfx::BufferDesc bd;
+        bd.size = sizeof(GpuStats);
+        bd.memory = gfx::Memory::readback;
+        bd.name = "gpuscene statistics";
+        v.statsReadback[ring] = device->createBuffer(bd);
+    }
+    const gfx::TransientAllocation constantBlock = device->transient(sizeof(CullConstants), 16);
+    if (!constantBlock)
+        return;  // logged by the graphics layer
+    CullConstants constants{};
+    scene::viewPlanes(view, constants.planes);
+    constants.camera[0] = view.position[0];
+    constants.camera[1] = view.position[1];
+    constants.camera[2] = view.position[2];
+    constants.camera[3] = proj.nearPlane;
+    constants.lod[0] = proj.scale;
+    constants.lod[1] = proj.perspective ? 1.0f : 0.0f;
+    constants.lod[2] = kLevelPixels;
+    constants.lod[3] = kCrossfadeBand;
+    constants.view[0] = view.zoom > 0.0f ? view.zoom : 1.0f;
+    // [TEMP] BF2_REND_VK_CULL_IGNORE_ZOOM=1 culls as if unmagnified, to check that a zoomed view
+    // draws further (tools/rendvk/scene-views.txt). [RETIRE-WHEN: m5-close] M5.13 drops it.
+    static const bool ignoreZoom = [] {
+        const char* env = std::getenv("BF2_REND_VK_CULL_IGNORE_ZOOM");
+        return env && env[0] == '1';
+    }();
+    if (ignoreZoom)
+        constants.view[0] = 1.0f;
+    constants.view[1] = view.range;
+    std::memcpy(constantBlock.data, &constants, sizeof(constants));
+
+    CullPush push{};
+    push.constantsBuffer = device->descriptor(constantBlock.buffer);
+    push.constantsOffset = static_cast<uint32_t>(constantBlock.offset);
+    push.instanceCount = static_cast<uint32_t>(s.instanceRecords.rows.size());
+    push.binBuffer = device->descriptor(s.binRecords.buffer);
+    push.meshBuffer = device->descriptor(s.meshRecords.buffer);
+    push.partBuffer = device->descriptor(s.partRecords.buffer);
+    push.instanceBuffer = device->descriptor(s.instanceRecords.buffer);
+    push.variantBuffer = device->descriptor(s.variantRecords.buffer);
+    push.levelBuffer = s.levelRecords.buffer ? device->descriptor(s.levelRecords.buffer) : 0u;
+    push.commandBuffer = device->descriptor(v.commands.buffer);
+    push.drawBuffer = device->descriptor(v.drawRecords.buffer);
+    push.countBuffer = device->descriptor(v.counts.buffer);
+    push.statsOffset = static_cast<uint32_t>(v.statsOffset);
+    push.blendedRecords = device->descriptor(v.blendedRecords);
+    push.blendedKeys = device->descriptor(v.blendedKeys[0]);
+    push.blendedValues = device->descriptor(v.blendedValues[0]);
+    push.blendedCapacity = kBlendedCapacity;
+
+    cmd.fill(v.counts.buffer, 0, v.statsOffset + sizeof(GpuStats), 0);
+    cmd.dispatch(s.cullPipeline, &push, sizeof(push), (push.instanceCount + 63) / 64, 1, 1, "cull");
+    // Each stream's rows, as many as its count says.
+    if (s.liveStreams && s.streamCounts)
+        for (uint32_t i = 0; i < s.streams.size(); ++i)
+        {
+            const Stream& st = s.streams[i];
+            if (!isAlive(st.generation))
+                continue;
+            push.firstRow = st.firstRow;
+            push.instanceCount = st.capacity;
+            push.streamCounts = device->descriptor(s.streamCounts);
+            push.streamCountOffset = i * 4;
+            cmd.dispatch(s.cullPipeline, &push, sizeof(push), (st.capacity + 63) / 64, 1, 1, "cull stream");
+        }
+    v.culled = true;
+    sortBlended(cmd, v);
+    if (v.statsReadback[ring] && cmd.copy(v.counts.buffer, v.statsOffset, v.statsReadback[ring], 0, sizeof(GpuStats)))
+        v.statsFrame[ring] = s.frame;
+}
+
+// [TEMP] [CHOSEN, not recovered] The test producer of a transient stream, for M5.2's check
+// (BF2_REND_VK_TEST_STREAM=<instances>; Shaders/streamtest.slang). Once the level's instance count
+// has held for 60 frames and a mesh qualifies, it picks the variant of a mesh with the most world
+// instances among those with levels, and streams a grid of that many turning copies of it, culled by
+// the cull of its first instance and centred at BF2_REND_VK_TEST_STREAM_AT=<x>,<y>,<z> or else two
+// grid widths beside that instance. Logged with its centre.
+// [RETIRE-WHEN: m5-scatter] M5.6's scatter is a real producer of the stream; the test goes then.
+struct TestStream
+{
+    bool done = false;
+    uint32_t lastCount = 0;
+    uint32_t stableFrames = 0;
+    StreamId id;
+    gfx::Pipeline pipeline;
+    float origin[4] = {};  // centre, spacing
+    float cull[4] = {};
+};
+
+TestStream& testState()
+{
+    static TestStream t;
+    return t;
+}
+
+// Shaders/streamtest.slang, TestPush.
+struct TestPush
+{
+    uint32_t instanceBuffer, firstRow, capacity, countBuffer, countOffset, mesh, variant, frame;
+    float origin[4];
+    float cull[4];
+};
+static_assert(sizeof(TestPush) == 64, "TestPush matches streamtest.slang");
+
+void writeTestStream(gfx::CommandList& cmd, const StreamTarget& t, void*)
+{
+    TestStream& ts = testState();
+    gfx::Device* const device = bridge::device();
+    if (!ts.pipeline)
+    {
+        gfx::ComputePipelineDesc cd;
+        cd.module = "streamtest";
+        cd.name = "gpuscene stream test";
+        ts.pipeline = device->createComputePipeline(cd);
+        if (!ts.pipeline)
+            return;  // logged by the graphics layer; the count stays 0
+    }
+    TestPush push{t.instanceBuffer, t.firstRow, t.capacity, t.countBuffer, t.countOffset, t.mesh, t.variant,
+                  static_cast<uint32_t>(t.frame), {}, {}};
+    std::memcpy(push.origin, ts.origin, sizeof(push.origin));
+    std::memcpy(push.cull, ts.cull, sizeof(push.cull));
+    cmd.dispatch(ts.pipeline, &push, sizeof(push), (t.capacity + 63) / 64, 1, 1, "stream test");
+}
+
+void testStream()
+{
+    TestStream& ts = testState();
+    if (ts.done)
+        return;
+    const char* const env = std::getenv("BF2_REND_VK_TEST_STREAM");
+    const int capacity = env ? std::atoi(env) : 0;
+    if (capacity <= 0)
+    {
+        ts.done = true;
+        return;
+    }
+    State& s = state();
+    if (s.liveInstances == 0 || s.liveInstances != ts.lastCount)
+    {
+        ts.lastCount = s.liveInstances;
+        ts.stableFrames = 0;
+        return;
+    }
+    if (++ts.stableFrames < 60)
+        return;
+    uint32_t best = ~0u, bestVariant = 0;
+    size_t most = 0;
+    std::map<uint32_t, size_t> perVariant;
+    for (uint32_t m = 0; m < s.meshes.size(); ++m)
+    {
+        const Mesh& mesh = s.meshes[m];
+        if (!isAlive(mesh.generation))
+            continue;
+        perVariant.clear();
+        for (uint32_t i : mesh.instances)
+            if (s.instances[i].layer == Layer::world && mesh.variants[s.instances[i].variant].levelCount)
+                ++perVariant[s.instances[i].variant];
+        for (const auto& n : perVariant)
+            if (n.second > most)
+            {
+                most = n.second;
+                best = m;
+                bestVariant = n.first;
+            }
+    }
+    if (best == ~0u)
+    {
+        ts.stableFrames = 0;  // not loaded yet (the menus, or levels still being made): wait again
+        return;
+    }
+    ts.done = true;
+    Mesh& mesh = s.meshes[best];
+    const Variant& v = mesh.variants[bestVariant];
+    uint32_t first = 0;
+    for (uint32_t i : mesh.instances)
+        if (s.instances[i].layer == Layer::world && s.instances[i].variant == bestVariant)
+        {
+            first = i;
+            break;
+        }
+    const InstanceRecord& r = s.instanceRecords.rows[first];
+    const float width = std::max(v.boundsMax[0] - v.boundsMin[0], v.boundsMax[2] - v.boundsMin[2]);
+    const float spacing = std::max(width * 1.5f, 1.0f);
+    const float side = std::ceil(std::sqrt(float(capacity))) * spacing;
+    ts.origin[0] = r.transform[0][3] + 2.0f * side;
+    ts.origin[1] = r.transform[1][3];
+    ts.origin[2] = r.transform[2][3];
+    ts.origin[3] = spacing;
+    if (const char* at = std::getenv("BF2_REND_VK_TEST_STREAM_AT"))
+        std::sscanf(at, "%f,%f,%f", &ts.origin[0], &ts.origin[1], &ts.origin[2]);
+    std::memcpy(ts.cull, r.cull, sizeof(ts.cull));
+    StreamDesc desc;
+    desc.mesh = MeshId{best, mesh.generation};
+    desc.variant = bestVariant;
+    desc.capacity = static_cast<uint32_t>(capacity);
+    desc.writer = writeTestStream;
+    desc.name = "test";
+    ts.id = addStream(desc);
+    logf("stream test: %d instances of %s variant %u (%zu placed) around (%.1f, %.1f, %.1f), spacing %.1f, cull size %g", capacity,
+         mesh.name.c_str(), bestVariant, most, ts.origin[0], ts.origin[1], ts.origin[2], spacing, ts.cull[1]);
+}
+
+// Zeroes the streams' counts and runs their writers (GpuScene.h, StreamTarget). Streams are skipped
+// for the frame when the instance table or the count buffer cannot be had.
+void writeStreams(gfx::CommandList& cmd)
+{
+    State& s = state();
+    gfx::Device* const device = bridge::device();
+    if (!s.liveStreams || !s.instanceRecords.buffer)
+        return;
+    const uint32_t needed = static_cast<uint32_t>(s.streams.size());
+    if (!s.streamCounts || s.streamCountsCapacity < needed)
+    {
+        uint32_t grown = s.streamCountsCapacity ? s.streamCountsCapacity : 16;
+        while (grown < needed)
+            grown *= 2;
+        gfx::BufferDesc bd;
+        bd.size = uint64_t(grown) * 4;
+        bd.usage = gfx::BufferUsage::storage;
+        bd.memory = gfx::Memory::gpu;
+        bd.name = "gpuscene stream counts";
+        const gfx::Buffer made = device->createBuffer(bd);
+        if (!made)
+            return;  // logged by the graphics layer
+        device->destroy(s.streamCounts);
+        s.streamCounts = made;
+        s.streamCountsCapacity = grown;
+    }
+    cmd.fill(s.streamCounts, 0, uint64_t(s.streamCountsCapacity) * 4, 0);
+    for (uint32_t i = 0; i < s.streams.size(); ++i)
+    {
+        const Stream& st = s.streams[i];
+        if (!isAlive(st.generation))
+            continue;
+        StreamTarget t;
+        t.instanceBuffer = device->descriptor(s.instanceRecords.buffer);
+        t.firstRow = st.firstRow;
+        t.capacity = st.capacity;
+        t.countBuffer = device->descriptor(s.streamCounts);
+        t.countOffset = i * 4;
+        t.mesh = st.mesh;
+        t.variant = st.variant;
+        t.frame = s.frame;
+        st.writer(cmd, t, st.user);
+    }
+}
+
+// The culling pass over a list of views, each into its own outputs (State::views): the camera's
+// now; M6's shadow cascades join the list.
+void cullViews(gfx::CommandList& cmd, const scene::View* views, uint32_t count)
+{
+    State& s = state();
+    if (s.views.size() < count)
+        s.views.resize(count);
+    for (uint32_t i = 0; i < count; ++i)
+        cullView(cmd, s.views[i], views[i]);
+}
+
+} // namespace
 
 void cull(gfx::CommandList& cmd)
 {
@@ -1326,39 +2076,16 @@ void cull(gfx::CommandList& cmd)
         return;
     s.built = true;
     settlePrevious();
+    binQueued();
+    layoutBins();
 
-    // The live list: the culling pass takes the opaque instances; fading instances and blended parts
-    // are tested here and go to the transparent bucket.
+    // The CPU's bucket: the overlay instances.
     const scene::View& view = scene::view();
-    const Projection proj = projection(view);
-    CullConstants constants{};
-    scene::viewPlanes(view, constants.planes);
-    for (Bin& b : s.bins)
-        b.capacity = 0;
-    for (uint32_t index : s.touched)
+    for (uint32_t index : s.overlaySet)
     {
         const Instance& inst = s.instances[index];
-        if (!isAlive(inst.generation))
-            continue;
-        Mesh& m = s.meshes[inst.mesh];
-        binParts(m);
-        const InstanceRecord& r = s.instanceRecords.rows[index];
-        if (inst.layer != Layer::world)
-        {
-            addOverlay(m, inst, index, r, view);
-            continue;
-        }
-        const bool fading = inst.opacity < 1.0f;
-        if ((fading || m.hasBlended) && inView(r, m.variants[inst.variant], constants.planes))
-            addTransparent(m, inst, index, r, view, proj, fading);
-        if (fading)
-            continue;
-        s.gpuLive.push_back(index);
-        for (const auto& n : m.variantBins[inst.variant])
-            s.bins[n.first].capacity += n.second;
+        addOverlay(s.meshes[inst.mesh], inst, index, s.instanceRecords.rows[index], view);
     }
-    std::stable_sort(s.transparent.begin(), s.transparent.end(),
-                     [](const Item& a, const Item& b) { return a.distance > b.distance; });
     // Opaque overlay parts (distance -1) first, by pipeline; then the transparent ones back to front.
     std::stable_sort(s.overlay.begin(), s.overlay.end(), [](const Item& a, const Item& b) {
         const bool ao = a.distance < 0.0f, bo = b.distance < 0.0f;
@@ -1375,15 +2102,7 @@ void cull(gfx::CommandList& cmd)
     s.uploadedBytes += s.variantRecords.flush(*device);
     s.uploadedBytes += s.levelRecords.flush(*device);
     s.uploadedBytes += s.dataRows.flush(*device);
-
-    // The statistics of the frame that last used this readback buffer, which the GPU has finished.
-    const uint32_t ring = static_cast<uint32_t>(s.frame % kStatsRing);
-    if (s.statsFrame[ring])
-    {
-        if (const void* mapped = device->mapped(s.statsReadback[ring]))
-            std::memcpy(&s.gpu, mapped, sizeof(s.gpu));
-        s.statsFrame[ring] = 0;
-    }
+    s.uploadedBytes += s.binRecords.flush(*device);
 
     if (!s.cullPipeline)
     {
@@ -1392,92 +2111,9 @@ void cull(gfx::CommandList& cmd)
         cd.name = "gpuscene cull";
         s.cullPipeline = device->createComputePipeline(cd);
     }
-    if (s.gpuLive.empty() || !s.cullPipeline || !s.meshRecords.buffer || !s.partRecords.buffer ||
-        !s.instanceRecords.buffer || !s.variantRecords.buffer)
-    {
-        s.gpu = GpuStats{};
-        return;
-    }
-
-    // Each bin's run of draws: its first draw and its capacity, in bin order.
-    uint32_t total = 0;
-    for (uint32_t b = 0; b < s.bins.size(); ++b)
-    {
-        Bin& bin = s.bins[b];
-        bin.first = total;
-        total += bin.capacity;
-        if (bin.capacity)
-            s.frameBins.push_back(b);
-    }
-    std::sort(s.frameBins.begin(), s.frameBins.end(), [&s](uint32_t a, uint32_t b) {
-        return s.bins[a].pipeline.index != s.bins[b].pipeline.index ? s.bins[a].pipeline.index < s.bins[b].pipeline.index
-                                                                      : a < b;
-    });
-    const uint32_t binCount = static_cast<uint32_t>(s.bins.size());
-    const uint64_t statsOffset = (uint64_t(binCount) * 4 + 15) & ~uint64_t(15);
-    if (!total || !s.commands.reserve(*device, uint64_t(total) * sizeof(gfx::DrawIndexedArgs)) ||
-        !s.drawRecords.reserve(*device, uint64_t(total) * sizeof(DrawRecord)) ||
-        !s.counts.reserve(*device, statsOffset + sizeof(GpuStats)))
-    {
-        s.frameBins.clear();
-        return;
-    }
-    if (!s.statsReadback[ring])
-    {
-        gfx::BufferDesc bd;
-        bd.size = sizeof(GpuStats);
-        bd.memory = gfx::Memory::readback;
-        bd.name = "gpuscene statistics";
-        s.statsReadback[ring] = device->createBuffer(bd);
-    }
-
-    const gfx::TransientAllocation live = device->transient(s.gpuLive.size() * sizeof(uint32_t), 16);
-    const gfx::TransientAllocation binTable = device->transient(uint64_t(binCount) * 8, 16);
-    const gfx::TransientAllocation constantBlock = device->transient(sizeof(CullConstants), 16);
-    if (!live || !binTable || !constantBlock)
-    {
-        s.frameBins.clear();
-        return;  // logged by the graphics layer
-    }
-    std::memcpy(live.data, s.gpuLive.data(), s.gpuLive.size() * sizeof(uint32_t));
-    uint32_t* const ranges = static_cast<uint32_t*>(binTable.data);
-    for (uint32_t b = 0; b < binCount; ++b)
-    {
-        ranges[b * 2] = s.bins[b].first;
-        ranges[b * 2 + 1] = s.bins[b].capacity;
-    }
-    constants.camera[0] = view.position[0];
-    constants.camera[1] = view.position[1];
-    constants.camera[2] = view.position[2];
-    constants.camera[3] = proj.nearPlane;
-    constants.lod[0] = proj.scale;
-    constants.lod[1] = proj.perspective ? 1.0f : 0.0f;
-    constants.lod[2] = kLevelPixels;
-    std::memcpy(constantBlock.data, &constants, sizeof(constants));
-
-    CullPush push{};
-    push.constantsBuffer = device->descriptor(constantBlock.buffer);
-    push.constantsOffset = static_cast<uint32_t>(constantBlock.offset);
-    push.liveBuffer = device->descriptor(live.buffer);
-    push.liveOffset = static_cast<uint32_t>(live.offset);
-    push.liveCount = static_cast<uint32_t>(s.gpuLive.size());
-    push.binBuffer = device->descriptor(binTable.buffer);
-    push.binOffset = static_cast<uint32_t>(binTable.offset);
-    push.meshBuffer = device->descriptor(s.meshRecords.buffer);
-    push.partBuffer = device->descriptor(s.partRecords.buffer);
-    push.instanceBuffer = device->descriptor(s.instanceRecords.buffer);
-    push.variantBuffer = device->descriptor(s.variantRecords.buffer);
-    push.levelBuffer = s.levelRecords.buffer ? device->descriptor(s.levelRecords.buffer) : 0u;
-    push.commandBuffer = device->descriptor(s.commands.buffer);
-    push.drawBuffer = device->descriptor(s.drawRecords.buffer);
-    push.countBuffer = device->descriptor(s.counts.buffer);
-    push.statsOffset = static_cast<uint32_t>(statsOffset);
-
-    cmd.fill(s.counts.buffer, 0, statsOffset + sizeof(GpuStats), 0);
-    cmd.dispatch(s.cullPipeline, &push, sizeof(push), (push.liveCount + 63) / 64, 1, 1, "cull");
-    s.indirectDraws = static_cast<uint32_t>(s.frameBins.size());
-    if (s.statsReadback[ring] && cmd.copy(s.counts.buffer, statsOffset, s.statsReadback[ring], 0, sizeof(GpuStats)))
-        s.statsFrame[ring] = s.frame;
+    testStream();
+    writeStreams(cmd);
+    cullViews(cmd, &view, 1);
 }
 
 namespace {
@@ -1499,7 +2135,7 @@ uint32_t drawItems(gfx::CommandList& cmd, std::vector<Item>& items, const scene:
     }
     DrawRecord* const records = static_cast<DrawRecord*>(table.data);
     for (size_t i = 0; i < items.size(); ++i)
-        records[i] = DrawRecord{items[i].instance, items[i].part};
+        records[i] = DrawRecord{items[i].instance, items[i].part, items[i].lo, items[i].hi};
     Push push{frame.buffer,
               frame.offset,
               device->descriptor(s.meshRecords.buffer),
@@ -1549,23 +2185,42 @@ void draw(gfx::CommandList& cmd, Bucket bucket, const scene::FrameRef* overlayFr
         !s.dataRows.buffer)
         return;
     const scene::FrameRef frame = scene::frame();
+    ViewOutput& v = s.views[0];  // the camera's
 
     if (bucket == Bucket::opaque)
     {
-        if (s.frameBins.empty())
+        if (!v.culled)
             return;
         const Push push{frame.buffer,
                         frame.offset,
                         device->descriptor(s.meshRecords.buffer),
                         device->descriptor(s.partRecords.buffer),
                         device->descriptor(s.instanceRecords.buffer),
-                        device->descriptor(s.drawRecords.buffer),
+                        device->descriptor(v.drawRecords.buffer),
                         0u,
                         material::buffer(),
                         device->descriptor(s.dataRows.buffer),
                         {0u, 0u, 0u}};
+        // The cut-out bins' depth first, so every bin after it is shaded only where it is seen.
         uint32_t pipeline = 0;
-        for (uint32_t b : s.frameBins)
+        for (uint32_t b : s.drawOrder)
+        {
+            const Bin& bin = s.bins[b];
+            if (!bin.prepass)
+                continue;
+            if (bin.prepass.index != pipeline)
+            {
+                pipeline = bin.prepass.index;
+                cmd.setPipeline(bin.prepass);
+                cmd.pushConstants(&push, sizeof(push));
+            }
+            cmd.setIndexBuffer(bin.indices, 0, gfx::IndexType::uint16);
+            cmd.drawIndexedIndirect(v.commands.buffer, uint64_t(bin.first) * sizeof(gfx::DrawIndexedArgs),
+                                    v.counts.buffer, uint64_t(b) * 4, bin.capacity);
+            ++s.prepassBins;
+        }
+        pipeline = 0;
+        for (uint32_t b : s.drawOrder)
         {
             const Bin& bin = s.bins[b];
             if (bin.pipeline.index != pipeline)
@@ -1575,10 +2230,12 @@ void draw(gfx::CommandList& cmd, Bucket bucket, const scene::FrameRef* overlayFr
                 cmd.pushConstants(&push, sizeof(push));
             }
             cmd.setIndexBuffer(bin.indices, 0, gfx::IndexType::uint16);
-            cmd.drawIndexedIndirect(s.commands.buffer, uint64_t(bin.first) * sizeof(gfx::DrawIndexedArgs),
-                                    s.counts.buffer, uint64_t(b) * 4, bin.capacity);
+            cmd.drawIndexedIndirect(v.commands.buffer, uint64_t(bin.first) * sizeof(gfx::DrawIndexedArgs),
+                                    v.counts.buffer, uint64_t(b) * 4, bin.capacity);
+            s.binDraws += bin.capacity;
         }
-        s.frameBins.clear();
+        s.indirectDraws = static_cast<uint32_t>(s.drawOrder.size()) + s.prepassBins;
+        v.culled = false;
         return;
     }
     if (bucket == Bucket::overlay)
@@ -1586,44 +2243,73 @@ void draw(gfx::CommandList& cmd, Bucket bucket, const scene::FrameRef* overlayFr
         s.overlayDraws += drawItems(cmd, s.overlay, frame, overlayFrame ? *overlayFrame : frame);
         return;
     }
-    s.transparentDraws += drawItems(cmd, s.transparent, frame, frame);
+    // The blended list, sorted back to front, in the one blended pipeline.
+    if (!v.blendedReady || !s.blendedPipeline)
+        return;
+    v.blendedReady = false;
+    const Push push{frame.buffer,
+                    frame.offset,
+                    device->descriptor(s.meshRecords.buffer),
+                    device->descriptor(s.partRecords.buffer),
+                    device->descriptor(s.instanceRecords.buffer),
+                    device->descriptor(v.blendedRecords),
+                    0u,
+                    material::buffer(),
+                    device->descriptor(s.dataRows.buffer),
+                    {0u, 0u, 0u}};
+    cmd.setPipeline(s.blendedPipeline);
+    cmd.pushConstants(&push, sizeof(push));
+    cmd.drawIndirect(v.blendedArgs, 0, v.counts.buffer, v.statsOffset + kBlendedCountOffset, kBlendedCapacity);
+    s.transparentDraws += 1;
 }
 
 void endFrame()
 {
     State& s = state();
+    const GpuStats& gpu = s.views[0].gpu;  // the camera's
     s.last.meshes = s.liveMeshes;
     s.last.instances = s.liveInstances;
-    s.last.live = static_cast<uint32_t>(s.touched.size());
+    s.last.shown = s.shownInstances;
     s.last.changedTransforms = s.changedTransforms;
-    s.last.visible = s.gpu.visible;
-    s.last.draws = s.gpu.draws;
-    s.last.levelDraws = s.gpu.levelDraws;
-    s.last.triangles = s.gpu.triangles;
-    s.last.droppedDraws = s.gpu.dropped;
-    s.last.transparentDraws = s.transparentDraws;
+    s.last.visible = gpu.visible;
+    s.last.draws = gpu.draws;
+    s.last.levelDraws = gpu.levelDraws;
+    s.last.triangles = gpu.triangles;
+    s.last.fading = gpu.fading;
+    s.last.crossfades = gpu.crossfades;
+    s.last.binDraws = s.binDraws;
+    s.last.transparentDraws = gpu.blended;
+    s.last.blendedDropped = gpu.blendedDropped;
     s.last.overlayDraws = s.overlayDraws;
     s.last.joints = s.changedJoints;
     s.last.bins = s.indirectDraws;
+    s.last.prepassBins = s.prepassBins;
+    s.last.streams = s.liveStreams;
+    s.last.streamRows = s.streamRows;
     s.last.uploadedBytes = s.uploadedBytes;
-    s.transparent.clear();
     s.overlay.clear();
-    s.frameBins.clear();
+    for (ViewOutput& v : s.views)
+        v.culled = v.blendedReady = false;
     gfx::Device* const device = bridge::device();
     if (device)
     {
         device->addCount("gpuscene instances", s.last.instances);
-        device->addCount("gpuscene live", s.last.live);
+        device->addCount("gpuscene shown", s.last.shown);
         device->addCount("gpuscene changed transforms", s.last.changedTransforms);
         device->addCount("gpuscene visible", s.last.visible);
         device->addCount("gpuscene draws", s.last.draws);
         device->addCount("gpuscene level draws", s.last.levelDraws);
         device->addCount("gpuscene triangles", s.last.triangles);
-        device->addCount("gpuscene dropped draws", s.last.droppedDraws);
-        device->addCount("gpuscene transparent draws", s.last.transparentDraws);
+        device->addCount("gpuscene fading", s.last.fading);
+        device->addCount("gpuscene crossfades", s.last.crossfades);
+        device->addCount("gpuscene bin draws", s.last.binDraws);
+        device->addCount("gpuscene blended draws", s.last.transparentDraws);
+        device->addCount("gpuscene blended dropped", s.last.blendedDropped);
         device->addCount("gpuscene overlay draws", s.last.overlayDraws);
         device->addCount("gpuscene changed joints", s.last.joints);
         device->addCount("gpuscene indirect draws", s.last.bins);
+        device->addCount("gpuscene prepass bins", s.last.prepassBins);
+        device->addCount("gpuscene stream rows", s.last.streamRows);
         device->addCount("gpuscene uploaded bytes", s.last.uploadedBytes);
     }
 }
@@ -1632,6 +2318,23 @@ void logCounts(const char* when)
 {
     const State& s = state();
     logf("%s: %u meshes, %u instances", when, s.liveMeshes, s.liveInstances);
+}
+
+void addBlendedModel(material::ModelId model, const char* module)
+{
+    State& s = state();
+    static const char* const kModules[] = {BF2_REND_VK_BLENDED_MODELS};
+    for (uint32_t i = 0; i < sizeof(kModules) / sizeof(kModules[0]); ++i)
+        if (module && std::strcmp(kModules[i], module) == 0)
+        {
+            s.blendedModels[model] = i;
+            for (uint32_t m = 0; m < s.meshes.size(); ++m)
+                if (isAlive(s.meshes[m].generation))
+                    queueBin(s.meshes[m], m);
+            return;
+        }
+    logf("blended function %s is not one the build lists (BF2_REND_VK_BLENDED_MODELS); not added",
+         module ? module : "(null)");
 }
 
 void prepare()
@@ -1643,6 +2346,26 @@ void prepare()
         cd.module = "cull";
         cd.name = "gpuscene cull";
         state().cullPipeline = device->createComputePipeline(cd);
+
+        // The one blended pipeline (blended.slang): premultiplied alpha over what is drawn, depth
+        // tested and not written, both faces (one-sided materials discard their back faces).
+        gfx::PipelineDesc pd;
+        pd.name = "gpuscene blended";
+        pd.module = "blended";
+        pd.topology = gfx::Topology::triangleList;
+        pd.cull = gfx::CullMode::none;
+        pd.frontFace = gfx::FrontFace::clockwise;
+        pd.colourCount = 1;
+        pd.colourFormats[0] = scene::kColourFormat;
+        gfx::BlendState& b = pd.blend[0];
+        b.enable = true;
+        b.srcColour = b.srcAlpha = gfx::BlendFactor::one;
+        b.dstColour = b.dstAlpha = gfx::BlendFactor::invSrcAlpha;
+        pd.depthFormat = scene::kDepthFormat;
+        pd.depthStencil.depthTest = true;
+        pd.depthStencil.depthWrite = false;
+        pd.depthStencil.depthCompare = scene::kDepthCompare;
+        state().blendedPipeline = device->createPipeline(pd);
     }
     // Entries outlive a device's release; material::prepare remakes their pipelines.
     static bool added = false;
@@ -1653,6 +2376,13 @@ void prepare()
     entry.pass = scene::kMaterialPass;
     entry.module = "standardscene";
     material::addEntry(material::standard::model(), entry);
+    entry.pass = scene::kCutoutDepthPass;
+    entry.fragmentEntry = "psDepth";
+    material::addEntry(material::standard::model(), entry);
+    entry.pass = scene::kCutoutShadePass;
+    entry.fragmentEntry = "psShade";
+    material::addEntry(material::standard::model(), entry);
+    addBlendedModel(material::standard::model(), "standardblended");
 }
 
 void release()
@@ -1665,25 +2395,29 @@ void release()
     s.variantRecords.release(device);
     s.levelRecords.release(device);
     s.dataRows.release(device);
-    s.commands.release(device);
-    s.drawRecords.release(device);
-    s.counts.release(device);
-    for (uint32_t i = 0; i < kStatsRing; ++i)
-    {
-        if (device)
-            device->destroy(s.statsReadback[i]);
-        s.statsReadback[i] = gfx::Buffer();
-        s.statsFrame[i] = 0;
-    }
-    // Pipelines and bins go with the device; every mesh is binned again at its next touch.
+    s.binRecords.release(device);
+    for (ViewOutput& v : s.views)
+        v.release(device);
+    if (device)
+        device->destroy(s.streamCounts);
+    s.streamCounts = gfx::Buffer();
+    s.streamCountsCapacity = 0;
+    testState().pipeline = gfx::Pipeline();
+    // Pipelines and bins go with the device; every mesh is binned again at the next cull.
     s.cullPipeline = gfx::Pipeline();
+    s.blendedPipeline = s.sortCount = s.sortScan = s.sortScatter = s.sortEmit = gfx::Pipeline();
     s.bins.clear();
     s.binIndex.clear();
-    s.frameBins.clear();
+    s.binRecords.rows.clear();
+    s.binRecords.isDirty.clear();
+    s.drawOrder.clear();
+    s.binSpace = 0;
+    s.rebuildBins = true;
     for (Mesh& m : s.meshes)
     {
         std::fill(m.bins.begin(), m.bins.end(), kStaleBin);
-        m.binnedFrame = 0;
+        for (auto& v : m.variantBins)
+            v.clear();
     }
 }
 

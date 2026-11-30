@@ -88,7 +88,8 @@ void writeCamera(FrameConstants& f, const View& view, uint32_t width, uint32_t h
     f.cameraPosition[3] = 1.0f;
     f.depth[0] = view.nearPlane;
     f.depth[1] = view.farPlane;
-    f.depth[2] = f.depth[3] = 0.0f;
+    f.depth[2] = view.range;
+    f.depth[3] = 0.0f;
     f.target[0] = float(width);
     f.target[1] = float(height);
     f.target[2] = 1.0f / float(width);
@@ -313,6 +314,7 @@ View makeView(const float* worldToView, const float* projection, const float* ca
     std::memcpy(v.position, cameraPosition, sizeof(v.position));
     v.nearPlane = nearPlane;
     v.farPlane = farPlane;
+    v.range = farPlane;
     checkProjection(v, projection);
     return v;
 }
@@ -509,6 +511,14 @@ void prepare()
         pass.colourFormats[0] = kColourFormat;
         pass.depthFormat = kDepthFormat;
         pass.depthCompare = kDepthCompare;
+        material::registerPass(pass);
+        pass.name = kCutoutDepthPass;
+        pass.colourWrites = false;
+        material::registerPass(pass);
+        pass.name = kCutoutShadePass;
+        pass.colourWrites = true;
+        pass.depthWrites = false;
+        pass.depthCompare = gfx::CompareOp::equal;
         material::registerPass(pass);
     }
     material::prepare();

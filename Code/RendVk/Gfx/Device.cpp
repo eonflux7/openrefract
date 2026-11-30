@@ -75,6 +75,14 @@ bool validationWanted()
     return BF2_REND_VK_VALIDATION_DEFAULT != 0;
 }
 
+// BF2_REND_VK_VALIDATION=sync: the layer's synchronization validation as well (M5.2), which finds
+// missing or wrong barriers; slow, so only on request.
+bool syncValidationWanted()
+{
+    const char* env = std::getenv("BF2_REND_VK_VALIDATION");
+    return env && std::strcmp(env, "sync") == 0;
+}
+
 std::atomic<unsigned> g_validationErrors{0};
 std::atomic<unsigned> g_validationWarnings{0};
 
@@ -240,8 +248,15 @@ bool Device::Impl::createInstance(bool validation)
     info.ppEnabledLayerNames = layers.data();
     info.enabledExtensionCount = static_cast<uint32_t>(exts.size());
     info.ppEnabledExtensionNames = exts.data();
+    const bool sync = validation && syncValidationWanted();
+    const VkValidationFeatureEnableEXT syncFeature = VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
+    VkValidationFeaturesEXT features{VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT};
+    features.enabledValidationFeatureCount = 1;
+    features.pEnabledValidationFeatures = &syncFeature;
     if (validation)
         info.pNext = &debug;  // also covers vkCreateInstance and vkDestroyInstance
+    if (sync)
+        debug.pNext = &features;
     if (!check(vkCreateInstance(&info, nullptr, &instance), "vkCreateInstance"))
         return false;
 
@@ -254,7 +269,7 @@ bool Device::Impl::createInstance(bool validation)
         setObjectName = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(
             vkGetInstanceProcAddr(instance, "vkSetDebugUtilsObjectNameEXT"));
     }
-    logf("instance 1.3, validation %s", validation ? "on" : "off");
+    logf("instance 1.3, validation %s", !validation ? "off" : sync ? "on, with synchronization" : "on");
 
     if (!SDL_Vulkan_CreateSurface(window, instance, nullptr, &surface))
     {

@@ -27,6 +27,11 @@ constexpr gfx::Format kDepthFormat = gfx::Format::d32Float;
 constexpr gfx::CompareOp kDepthCompare = gfx::CompareOp::greaterEqual;
 // The name of the scene pass for material pipelines (Material/Material.h, registerPass).
 constexpr const char* kMaterialPass = "scene";
+// The cut-out prepass: the scene pass's targets, depth written with the alpha test and no colour; and
+// the pass that then shades those surfaces, testing depth equal without writing it, so each covered
+// pixel is shaded once. A model that cuts out gives entries for both (GpuScene/GpuScene.h).
+constexpr const char* kCutoutDepthPass = "scene cut-out depth";
+constexpr const char* kCutoutShadePass = "scene cut-out shade";
 
 // The camera of one frame. Matrices are D3D9's: a row vector times the matrix, 16 floats row by
 // row, and clip space with y up.
@@ -42,6 +47,11 @@ struct View
     // zoomed in), for what scales with what the viewer looks at rather than with pixels (M4.5: the
     // terrain layers' fade). makeView leaves it 1; the caller sets it.
     float zoom = 1.0f;
+    // The distance beyond which nothing draws in this view (M5.2; the GPU scene culls past it plus an
+    // instance's radius). makeView sets it to the far plane's distance; the world half sets it from
+    // retail's far plane until M6 derives it from the fog (decision 12). The frame constants carry
+    // it for the air (frame.slang).
+    float range = 0.0f;
 };
 
 // Builds the frame's view from the render view's world-to-view matrix (IRenderView's inverse view

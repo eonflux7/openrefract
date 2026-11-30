@@ -59,7 +59,8 @@ struct ModelDesc
 };
 
 // A pass that material pipelines draw in: its targets' formats and its depth test. Blending, depth
-// writes and culling come from the material's state.
+// writes and culling come from the material's state, unless the pass turns colour or depth writes
+// off for all of them (a depth prepass, and the shading pass that tests against it).
 struct PassDesc
 {
     const char* name = nullptr;  // unique; a string literal
@@ -67,6 +68,8 @@ struct PassDesc
     uint32_t colourCount = 0;
     gfx::Format depthFormat = gfx::Format::undefined;
     gfx::CompareOp depthCompare = gfx::CompareOp::greaterEqual;
+    bool colourWrites = true;  // false: the targets are bound but never written
+    bool depthWrites = true;   // false: depth is tested, never written
 };
 
 // Registers a model, or returns the one registered under the same name if its block size agrees.

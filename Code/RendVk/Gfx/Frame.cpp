@@ -704,6 +704,23 @@ void CommandList::drawIndexedIndirect(Buffer args, uint64_t argsOffset, Buffer c
                                   sizeof(DrawIndexedArgs));
 }
 
+void CommandList::drawIndirect(Buffer args, uint64_t argsOffset, Buffer count, uint64_t countOffset, uint32_t maxDraws)
+{
+    Device::Impl& d = d_;
+    if (!drawable(d, "drawIndirect") || !maxDraws)
+        return;
+    const BufferRecord* a = d.buffers.get(args);
+    const BufferRecord* c = d.buffers.get(count);
+    if (!a || !c || argsOffset % 4 || countOffset % 4 || countOffset + 4 > c->size ||
+        argsOffset + uint64_t(maxDraws) * sizeof(DrawArgs) > a->size)
+    {
+        d.warnOnce("drawIndirect: a stale buffer or a range outside it; skipped");
+        return;
+    }
+    vkCmdDrawIndirectCount(d.frames[d.frameIndex].cmd, a->buffer, argsOffset, c->buffer, countOffset, maxDraws,
+                           sizeof(DrawArgs));
+}
+
 namespace {
 
 // Everything earlier, of any stage, before everything later: the layer's conservative barrier for

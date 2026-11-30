@@ -1,0 +1,76 @@
+# rend-rewrite scene views (M5.2): Dalian Plant single player (16 players with bots), spawned as in
+# firefight.txt so the bots move, then the GPU scene's checks that the fly-overs do not make:
+# - zoom: from the sea, 520 m east of the plant, the same view at 60 and at 6 degrees. The scene
+#   culls by projected size with the view's zoom (GpuScene.h, Cull), so the zoomed view draws the
+#   small statics the wide one culls; compare the "gpuscene visible" counts of the two phases and
+#   the captures.
+# - out of view: the camera looks up at the sky over the sea for 20 seconds while the bots fight,
+#   then back at the plant, captured the first frame back and two seconds later. The scene walk
+#   hands over every object in phase away ("scene walk pushes"; visible 0), and the first frame
+#   back must draw the bots where they are. The engine does not animate soldiers it does not draw,
+#   so their transforms and joints mostly stay put while away ("gpuscene changed transforms" and
+#   "changed joints" near 0; M5.2's notes, for M6's shadows).
+# A capture writes the next presented frame, so each one is followed by a wait before the camera
+# moves. Run with --skip-intros and --singleplayer-map Dalian_plant. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ seconds 400
+#@ expect-count 1 device destroyed after
+timeout 300
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME.
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+# Kit 0 (Special Forces), Construction Site, DONE.
+hud-click 130 107
+wait-ms 1500
+hud-click 514 280
+wait-ms 1500
+hud-click 790 547
+wait-ms 10000
+phase spawned
+exec renderer.drawHud 0
+
+phase wide
+camera-fov 60
+camera 420 160 -150 270 -2
+wait-frames 60
+capture wide
+wait-frames 2
+phase zoomed
+camera-fov 6
+wait-frames 60
+capture zoomed
+wait-frames 2
+
+phase watch
+camera-fov 60
+camera -160 223 -160 0 -30
+wait-frames 120
+capture watch
+wait-frames 2
+phase away
+camera 420 300 -150 90 60
+wait-ms 20000
+phase back
+camera -160 223 -160 0 -30
+capture back
+wait-frames 120
+capture back-settled
+
+phase menu
+key escape
+wait-ms 3000
+phase quit
+camera-off
+click 1083 19
+wait-ms 2000
+log scene-views: confirming the quit
+click 693 407
+wait-ms 30000
+end

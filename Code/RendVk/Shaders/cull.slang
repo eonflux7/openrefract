@@ -1,11 +1,18 @@
-// rend-rewrite M3.9: the GPU scene's culling pass (GpuScene/GpuScene.cpp, cull).
+// rend-rewrite M3.9, M5.2: the GPU scene's culling pass (GpuScene/GpuScene.cpp, cull).
 //
-// One thread per instance of the frame's live list. It tests the instance's variant box, placed in
-// the world, against the view's six planes; picks the coarsest level of detail whose error projects
-// below the pixel threshold (or the variant's own parts); and appends one indexed indirect draw per
-// part to its bin, the run of draws that share a pipeline and an index buffer. A bin's draw count
-// is the first word of its run in the count buffer; draws past a bin's capacity are dropped and
-// counted. The records it reads must match GpuScene.cpp. Native (README, Rules).
+// One thread per row of the instance table; rows without kFlagCulled (free slots, hidden and
+// overlay instances) do nothing. A transient stream's rows (kFlagStream, GpuScene.h) are culled by a
+// dispatch of their own over the stream's count, and skipped by the one over the registered rows. It tests the instance's box against the view's six planes and its
+// sphere against its cull size (GpuScene.h, Cull), which gives its fade; picks the coarsest level of
+// detail whose error projects below the pixel threshold, and inside the crossfade band the next
+// coarser one too with its weight; and writes one draw per part, with the dither window the draw
+// keeps (meshscene.slang, meshDithered). An opaque part's draw is an indexed indirect draw appended
+// to its bin, the run of draws that share a pipeline and an index buffer: a bin's draw count is the
+// first word of its run in the count buffer, and its space is kept by the CPU with the scene's
+// changes, at least the most draws its instances can write, so no draw is lost. A blended part's
+// (a blended material's, or any part of an instance whose opacity is below 1) is a draw record and a
+// depth key in the blended list, which sort.slang sorts back to front for the one blended pipeline
+// (blended.slang). The records it reads must match GpuScene.cpp. Native (README, Rules).
 
 // The bindless table's buffer binding (bindless.slang), declared writable: this pass writes the
 // draws, the draw records and the counts.
@@ -15,20 +22,24 @@ struct CullPush
 {
     uint constantsBuffer;  // CullConstants, from byte constantsOffset
     uint constantsOffset;
-    uint liveBuffer;       // the live list: instance indices, from byte liveOffset
-    uint liveOffset;
-    uint liveCount;
-    uint binBuffer;        // per bin: its first draw and its capacity, from byte binOffset
-    uint binOffset;
+    uint instanceCount;    // rows from firstRow: the instance table's, or a stream's capacity
+    uint firstRow;
+    uint streamCounts;     // a stream's dispatch: the buffer of its count; 0 for the registered rows
+    uint binBuffer;        // per bin: its first draw and its space
+    uint streamCountOffset;
     uint meshBuffer;       // the scene's tables
     uint partBuffer;
     uint instanceBuffer;
     uint variantBuffer;
     uint levelBuffer;
-    uint commandBuffer;    // the draws (20 bytes each), the draw records (8 bytes each), the counts
+    uint commandBuffer;    // the draws (20 bytes each), the draw records (16 bytes each), the counts
     uint drawBuffer;
     uint countBuffer;
     uint statsOffset;      // byte offset of the statistics in the count buffer
+    uint blendedRecords;   // the blended list: draw records (16 bytes), keys and values (4 bytes)
+    uint blendedKeys;
+    uint blendedValues;
+    uint blendedCapacity;
 };
 [[vk::push_constant]] ConstantBuffer<CullPush> push;
 
@@ -37,7 +48,8 @@ struct CullConstants
     float4 planes[6];  // world space; a point p is inside where dot(p, xyz) + w >= 0 for all six
     float4 camera;     // xyz: the camera's position; w: the near plane's distance
     float4 lod;        // x: pixels per unit of error at distance 1; y: 1 for a perspective view;
-                       // z: the largest projected error drawn
+                       // z: the largest projected error drawn; w: the crossfade band
+    float4 view;       // x: the zoom; y: the range (0: none)
 };
 
 struct VariantRecord
@@ -58,19 +70,32 @@ struct LevelRecord
     uint pad;
 };
 
-static const uint kInstanceBytes = 208;
-// The instance's world bounds (GpuScene.cpp, InstanceRecord), w of the first 1 when they are set.
+static const uint kInstanceBytes = 240;
+// The instance's world bounds (GpuScene.cpp, InstanceRecord), w of the first 1 when they are set;
+// its cull (radius, size, keep distance, fade band); its flags.
 static const uint kInstanceBoundsOffset = 176;
+static const uint kInstanceCullOffset = 208;
+static const uint kInstanceFlagsOffset = 224;
+static const uint kFlagCulled = 1;
+static const uint kFlagStream = 8;
 static const uint kMeshBytes = 256;
 static const uint kPartBytes = 32;
+static const uint kDrawRecordBytes = 16;
 static const uint kNoBin = 0xFFFFFFFF;
+static const uint kNoBlended = 0xFFFFFFFF;
+static const uint kPartBlended = 1;  // PartRecord::flags
+// The instance's opacity (InstanceRecord).
+static const uint kInstanceOpacityOffset = 116;
 
 // The statistics, as words from statsOffset.
 static const uint kStatVisible = 0;
 static const uint kStatDraws = 4;
 static const uint kStatLevelDraws = 8;
 static const uint kStatTriangles = 12;
-static const uint kStatDropped = 16;
+static const uint kStatFading = 16;
+static const uint kStatCrossfades = 20;
+static const uint kStatBlended = 24;  // also the blended list's length, which the sort reads
+static const uint kStatBlendedDropped = 28;
 
 void add(uint buffer, uint address, uint value)
 {
@@ -78,16 +103,93 @@ void add(uint buffer, uint address, uint value)
     g_rw[buffer].InterlockedAdd(address, value, ignored);
 }
 
+// The instance's fade by its size on screen (GpuScene.h, Cull; GpuScene.cpp, cullFade): 1 drawn
+// fully, 0 culled.
+float cullFade(CullConstants c, float3 centre, float4 cull)
+{
+    const float radius = cull.x;
+    const float size = cull.y;
+    const float keep = cull.z;
+    const float band = cull.w;
+    const float3 d = centre - c.camera.xyz;
+    const float d2 = max(dot(d, d) - radius * radius, 0.0);
+    if (c.view.y > 0.0 && d2 > (radius + c.view.y) * (radius + c.view.y))
+        return 0.0;
+    if (c.lod.y <= 0.0 || size <= 0.0)
+        return 1.0;
+    const float zoom = c.view.x;
+    const float t = max(radius * radius * zoom / (size * size), zoom * keep * keep);
+    if (band <= 0.0)
+        return d2 <= t ? 1.0 : 0.0;
+    return saturate(((1.0 + band) * t - d2) / (2.0 * band * t));
+}
+
+// Appends the draws of `partCount` parts from `firstPart`, keeping dither values in [lo, hi): to
+// the blended list with `key` when the instance is `blended` or the part is, else to their bins.
+// Returns the opaque draws and adds their triangles.
+uint appendDraws(uint instance, uint indexBase, uint firstPart, uint partCount, float lo, float hi, bool blended,
+                 uint key, inout uint triangles)
+{
+    uint draws = 0;
+    for (uint p = firstPart; p < firstPart + partCount; ++p)
+    {
+        // From byte 8 of the part record: first index, index count, vertex offset, bin; then the
+        // blended function and the flags.
+        const uint4 part = g_rw[push.partBuffer].Load4(p * kPartBytes + 8);
+        const uint2 extra = g_rw[push.partBuffer].Load2(p * kPartBytes + 24);
+        if (part.y == 0)
+            continue;
+        if (blended || (extra.y & kPartBlended) != 0)
+        {
+            if (extra.x == kNoBlended)
+                continue;
+            uint slot;
+            g_rw[push.countBuffer].InterlockedAdd(push.statsOffset + kStatBlended, 1, slot);
+            if (slot >= push.blendedCapacity)
+            {
+                add(push.countBuffer, push.statsOffset + kStatBlendedDropped, 1);
+                continue;
+            }
+            g_rw[push.blendedRecords].Store4(slot * kDrawRecordBytes, uint4(instance, p, asuint(lo), asuint(hi)));
+            g_rw[push.blendedKeys].Store(slot * 4, key);
+            g_rw[push.blendedValues].Store(slot * 4, slot);
+            continue;
+        }
+        const uint bin = part.w;
+        if (bin == kNoBin)
+            continue;
+        const uint2 range = g_rw[push.binBuffer].Load2(bin * 8);  // first draw, space
+        uint slot;
+        g_rw[push.countBuffer].InterlockedAdd(bin * 4, 1, slot);
+        if (slot >= range.y)
+            continue;  // unreachable while the CPU keeps each bin's space
+        const uint draw = range.x + slot;
+        const uint cmd = draw * 20;
+        g_rw[push.commandBuffer].Store4(cmd, uint4(part.y, 1, indexBase + part.x, part.z));
+        g_rw[push.commandBuffer].Store(cmd + 16, draw);
+        g_rw[push.drawBuffer].Store4(draw * kDrawRecordBytes, uint4(instance, p, asuint(lo), asuint(hi)));
+        ++draws;
+        triangles += part.y / 3;
+    }
+    return draws;
+}
+
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void csMain(uint3 id: SV_DispatchThreadID)
 {
-    if (id.x >= push.liveCount)
+    uint count = push.instanceCount;
+    if (push.streamCounts != 0)
+        count = min(count, g_rw[push.streamCounts].Load(push.streamCountOffset));
+    if (id.x >= count)
         return;
-    const uint instance = g_rw[push.liveBuffer].Load(push.liveOffset + id.x * 4);
+    const uint instance = push.firstRow + id.x;
+    const uint at = instance * kInstanceBytes;
+    const uint flags = g_rw[push.instanceBuffer].Load(at + kInstanceFlagsOffset);
+    if ((flags & kFlagCulled) == 0 || ((flags & kFlagStream) != 0) != (push.streamCounts != 0))
+        return;
     const CullConstants c = g_rw[push.constantsBuffer].Load<CullConstants>(push.constantsOffset);
 
-    const uint at = instance * kInstanceBytes;
     float4 column[3];
     column[0] = asfloat(g_rw[push.instanceBuffer].Load4(at));
     column[1] = asfloat(g_rw[push.instanceBuffer].Load4(at + 16));
@@ -121,13 +223,25 @@ void csMain(uint3 id: SV_DispatchThreadID)
         if (dot(plane.xyz, world) + plane.w + dot(abs(plane.xyz), reach) < 0.0)
             return;
     }
+    const float4 cull = asfloat(g_rw[push.instanceBuffer].Load4(at + kInstanceCullOffset));
+    const float fade = cullFade(c, float3(column[0].w, column[1].w, column[2].w), cull);
+    if (fade <= 0.0)
+        return;
     add(push.countBuffer, push.statsOffset + kStatVisible, 1);
+    if (fade < 1.0)
+        add(push.countBuffer, push.statsOffset + kStatFading, 1);
 
     // The level: the scale is the longest of the transform's axes, the distance that of the
-    // bounding sphere's nearest point (the near plane at least).
+    // bounding sphere's nearest point (the near plane at least). The coarsest level whose error
+    // projects within the threshold is drawn; when the next coarser one's error is within the band
+    // above it, that one is drawn too, its weight rising from 0 at the band's top to 1 at the
+    // threshold, and the two share the fade's dither window.
     uint firstPart = v.firstPart;
     uint partCount = v.partCount;
     bool level = false;
+    uint nextFirst = 0;
+    uint nextCount = 0;
+    float nextWeight = 0.0;
     if (v.levelCount > 0 && c.lod.x > 0.0)
     {
         const float3 axis0 = float3(column[0].x, column[1].x, column[2].x);
@@ -141,47 +255,46 @@ void csMain(uint3 id: SV_DispatchThreadID)
         for (uint l = 0; l < v.levelCount; ++l)
         {
             const LevelRecord r = g_rw[push.levelBuffer].Load<LevelRecord>((v.firstLevel + l) * 16);
-            if (r.error * pixelsPerError > c.lod.z)
+            const float pixels = r.error * pixelsPerError;
+            if (pixels > c.lod.z)
+            {
+                const float top = c.lod.z * (1.0 + c.lod.w);
+                if (pixels < top && c.lod.w > 0.0)
+                {
+                    nextFirst = r.firstPart;
+                    nextCount = r.partCount;
+                    nextWeight = (top - pixels) / (c.lod.z * c.lod.w);
+                }
                 break;
+            }
             firstPart = r.firstPart;
             partCount = r.partCount;
             level = true;
         }
     }
 
-    uint draws = 0;
+    // A blended draw's key: the distance of the instance's origin, larger first (back to front).
+    const float opacity = asfloat(g_rw[push.instanceBuffer].Load(at + kInstanceOpacityOffset));
+    const bool blended = opacity < 1.0;
+    const float3 origin = float3(column[0].w, column[1].w, column[2].w);
+    const uint key = ~asuint(length(origin - c.camera.xyz));
+
     uint triangles = 0;
-    uint dropped = 0;
-    for (uint p = firstPart; p < firstPart + partCount; ++p)
+    const float split = fade * (1.0 - nextWeight);
+    uint draws = appendDraws(instance, meshHeader.z, firstPart, partCount, 0.0, split, blended, key, triangles);
+    uint levelDraws = level ? draws : 0;
+    if (nextCount > 0)
     {
-        // From byte 8 of the part record: first index, index count, vertex offset, bin.
-        const uint4 part = g_rw[push.partBuffer].Load4(p * kPartBytes + 8);
-        const uint bin = part.w;
-        if (bin == kNoBin || part.y == 0)
-            continue;
-        const uint2 range = g_rw[push.binBuffer].Load2(push.binOffset + bin * 8);  // first draw, capacity
-        uint slot;
-        g_rw[push.countBuffer].InterlockedAdd(bin * 4, 1, slot);
-        if (slot >= range.y)
-        {
-            ++dropped;
-            continue;
-        }
-        const uint draw = range.x + slot;
-        const uint cmd = draw * 20;
-        g_rw[push.commandBuffer].Store4(cmd, uint4(part.y, 1, meshHeader.z + part.x, part.z));
-        g_rw[push.commandBuffer].Store(cmd + 16, draw);
-        g_rw[push.drawBuffer].Store2(draw * 8, uint2(instance, p));
-        ++draws;
-        triangles += part.y / 3;
+        const uint next = appendDraws(instance, meshHeader.z, nextFirst, nextCount, split, fade, blended, key, triangles);
+        draws += next;
+        levelDraws += next;
+        add(push.countBuffer, push.statsOffset + kStatCrossfades, 1);
     }
     if (draws > 0)
     {
         add(push.countBuffer, push.statsOffset + kStatDraws, draws);
         add(push.countBuffer, push.statsOffset + kStatTriangles, triangles);
-        if (level)
-            add(push.countBuffer, push.statsOffset + kStatLevelDraws, draws);
+        if (levelDraws > 0)
+            add(push.countBuffer, push.statsOffset + kStatLevelDraws, levelDraws);
     }
-    if (dropped > 0)
-        add(push.countBuffer, push.statsOffset + kStatDropped, dropped);
 }

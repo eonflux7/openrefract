@@ -11,9 +11,10 @@
 // its members (updateVisible, +0x14); the per-object call that pushes transforms, the non-collision
 // query, its visual updates and its per-object calls (draw, +0x10). It does not sort the sets, build
 // occluders or cull against them. At the deferred pass (+0x18) it walks each object's geometry chain
-// and hands each geometry to its type's part of the retail layer: a static mesh's +0x18 is its scene
-// touch (Mesh/StaticMeshDraw.inc), and so are a bundled mesh's (Mesh/BundledMeshDraw.inc, M3.11) and
-// a skinned mesh's (Mesh/SkinnedMeshDraw.inc, M3.12); any other geometry (the compiled roads) is logged once per class and skipped (M5).
+// and calls each mesh's +0x18, which since M5.2 keeps only what the engine sees of retail's draw (the
+// frame stamps, the height probes, the lod selection; Mesh/*Draw.inc); any other geometry (the
+// compiled roads) is logged once per class and skipped (M5). Then the scene walk (SceneWalk.h) hands
+// every geometry of every object in the world to the GPU scene, seen or not.
 //
 // The occlusion queries of the overgrowth (+0x38) and undergrowth (+0x3C) answer "not occluded",
 // retail's own answer with no occluders (ObjectDrawer.useOcclusion 0). The editor's entry points
@@ -30,6 +31,7 @@
 #include "../../BF2/RendMisc/IRenderView.h"
 
 #include "Census.h"
+#include "SceneWalk.h"
 
 #include <cstddef>
 #include <cstdio>
@@ -210,6 +212,7 @@ void RD9_THUNK dr_deferred(void* p RD9_THUNK_EDX, float)
     for (world::IObject* object : d->drawn)
         handOverObject(d, object);
     objectDrawerCount(d->visible, d->drawn);
+    sceneWalk(d->visible, d->drawn);
 }
 
 // +0x1C and +0x20: the editor's colour-map and lightmap burns (QuadPatchEditable.cpp, through
