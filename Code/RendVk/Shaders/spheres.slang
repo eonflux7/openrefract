@@ -75,6 +75,7 @@ float4 psMain(VsOut i) : SV_Target0
     SurfacePoint p;
     p.position = i.world;
     p.normal = normalize(i.normal);
+    p.backFace = false;
     p.tangent = i.tangent;
     p.uv = i.uv;
     p.detailUv = i.uv;

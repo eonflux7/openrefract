@@ -58,6 +58,7 @@ float4 shadeStandard(VsOut i, bool front, bool clip)
     SurfacePoint p;
     p.position = i.world;
     p.normal = normalize(front ? i.normal : -i.normal);
+    p.backFace = !front;
     p.tangent = meshTangent(i.tangent);
     p.uv = i.uv;
     p.detailUv = i.detailUv;

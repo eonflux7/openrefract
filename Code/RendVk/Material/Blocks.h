@@ -89,10 +89,12 @@ RVK_PUBLIC struct FoliageSurface
     RVK_PUBLIC float4 uvTransform;   // uv * xy + zw
     // x: base colour, y: normal map, z: ORM, w: transmission mask
     RVK_PUBLIC uint4 textures;
-    // x: sampler (bindless table index); y: the texture coordinate set; z unused; w: alpha mode
-    // (kAlpha*)
+    // x: sampler (bindless table index); y: the texture coordinate set; z: the kFoliage* options;
+    // w: alpha mode (kAlpha*)
     RVK_PUBLIC uint4 params;
 };
+// FoliageSurface.params.z: the normals are the plant's volume normals (Foliage.h, volumeNormals).
+RVK_PUBLIC static const uint kFoliageVolumeNormals = 1;
 
 // The terrain surface (Material/TerrainSurface.h): up to kTerrainLayers layers blended by weights
 // over a macro colour, each faded with distance to far values of its own, times up to

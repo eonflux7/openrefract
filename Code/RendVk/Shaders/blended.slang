@@ -62,6 +62,7 @@ float4 psMain(VsOut i, bool front : SV_IsFrontFace) : SV_Target0
     SurfacePoint p;
     p.position = i.world;
     p.normal = normalize(front ? i.normal : -i.normal);
+    p.backFace = !front;
     p.tangent = meshTangent(i.tangent);
     p.uv = i.uv01.xy;
     p.detailUv = i.uv01.zw;

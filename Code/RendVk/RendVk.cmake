@@ -18,7 +18,10 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         Geom/Terrain.cpp Geom/TerrainDraw.cpp Geom/QuadPatch.cpp Geom/SurroundingPatch.cpp
         Geom/RaQuadPatchAdapter.cpp Geom/TerrainEditable.cpp Geom/TerrainEditableGetSets.cpp
         Geom/QuadPatchEditable.cpp Geom/SurroundingPatchEditable.cpp Geom/TerrainLightSampling.cpp
-        Geom/TerrainCullerConsole.cpp)
+        Geom/TerrainCullerConsole.cpp
+        # M5.5: the overgrowth (Adapter/Overgrowth.cpp); its console rows stay.
+        Geom/Overgrowth/OverGrowth.cpp Geom/Overgrowth/OverGrowthLoad.cpp Geom/Overgrowth/OverGrowthCells.cpp
+        Geom/Overgrowth/OverGrowthCellRender.cpp Geom/Overgrowth/OverGrowthRender.cpp)
 
     set(BF2_REND_VK_SOURCES
         "${BF2_REND_VK_DIR}/RendVk.cpp"
@@ -37,6 +40,7 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Adapter/Census.cpp"
         "${BF2_REND_VK_DIR}/Adapter/SceneWalk.cpp"
         "${BF2_REND_VK_DIR}/Adapter/Terrain.cpp"
+        "${BF2_REND_VK_DIR}/Adapter/Overgrowth.cpp"
         "${BF2_REND_VK_DIR}/Import/StaticMesh.cpp"
         "${BF2_REND_VK_DIR}/Import/BundledMesh.cpp"
         "${BF2_REND_VK_DIR}/Import/SkinnedMesh.cpp"

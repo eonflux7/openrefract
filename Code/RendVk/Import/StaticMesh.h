@@ -24,7 +24,12 @@
 // loaded (the texture manager loads them later, and replaces them in place on a reload), so every
 // imported instance is rebuilt before the next draw whenever a texture gets an image
 // (texture::images, refresh).
-// Design: docs/rend-rewrite/ (M3.5).
+//
+// Since M5.5 vegetation templates (StaticMeshTemplate::m_isVegetation: the trees, whose paths hold
+// "vegitation") import their leaf materials (retail's non-tiled ones, which its leaf shader draws)
+// as foliage surfaces (Material/Foliage.h) and carry wind weights (staticWind); every variant's
+// bounds are grown by how far the wind can move a vertex.
+// Design: docs/rend-rewrite/ (M3.5, M5.5).
 #ifndef RENDVK_IMPORT_STATIC_MESH_H
 #define RENDVK_IMPORT_STATIC_MESH_H
 
@@ -81,6 +86,9 @@ struct StaticTemplate
     // The file's vertex positions, three floats each, from buildVertexBuffers (which frees the
     // file's data) to buildIndexBuffer, which simplifies with them and frees them.
     std::vector<float> positions;
+    // How far the wind can move a vertex at strength 1, in metres (M5.5): the variants' bounds grow
+    // by it. 0 without wind weights.
+    float windReach = 0.0f;
 };
 
 // A StaticMesh's place in the GPU scene (StaticMesh::m_scene): null until it is first drawn.
@@ -97,6 +105,14 @@ struct StaticInstance
 // can be uploaded as they are.
 void staticIndices(::dice::hfe::geom::StaticMeshTemplate& t, const uint16_t* indices, uint32_t count,
                    std::vector<uint16_t>& lists);
+
+// From the Vulkan StaticMeshTemplate::buildVertexBuffers of a vegetation template, once retail's
+// vegetation pass has marked the leaf materials: writes each vertex's foliage attribute (Mesh/Mesh.h,
+// Usage::foliage) as four halves to `out`, one vertex after another, from the file's positions,
+// and sets the template's windReach. The whole plant bends about its origin by its height alone
+// (retail sways leaves by (R + y)^2 / 1024; trunks too here, so leaves stay on their branches);
+// leaves flutter as well. Retail has no per-vertex occlusion for trees: it is 1.
+void staticWind(::dice::hfe::geom::StaticMeshTemplate& t, void* out);
 
 // From the end of the Vulkan StaticMeshTemplate::finalizeMaterials, once the materials' textures
 // are bound: translates every part's material into a material instance and registers the template

@@ -46,6 +46,7 @@ Out psMain(float4 position : SV_Position)
     SurfacePoint p;
     p.position = float3(position.x, 0.0, position.y) * 0.01;
     p.normal = float3(0.0, 1.0, 0.0);
+    p.backFace = false;
     p.uv = float2(position.x * 0.1, position.y * 0.2);
     p.detailUv = p.uv * 3.0;
     const float sign = push.tangentSign == 1 ? 1.0 : push.tangentSign == 2 ? -1.0 : 0.0;
@@ -77,6 +78,7 @@ FoliageOut psFoliage(float4 position : SV_Position)
     SurfacePoint p;
     p.position = float3(position.x, 0.0, position.y) * 0.01;
     p.normal = push.backFace != 0 ? float3(0.0, -1.0, 0.0) : float3(0.0, 1.0, 0.0);
+    p.backFace = push.backFace != 0;
     p.uv = float2(position.x * 0.1, position.y * 0.2);
     p.detailUv = p.uv;
     const float sign = push.tangentSign == 1 ? 1.0 : push.tangentSign == 2 ? -1.0 : 0.0;

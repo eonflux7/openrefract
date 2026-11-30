@@ -75,6 +75,8 @@ struct Stream
 //   short2 (compressed) or float2.
 // - 6, m_tangentStream: the first tangent as short4n, w the bitangent's sign (+1 or -1: the bitangent is
 //   w * cross(normal, tangent)), from the file's flip byte (M3.5). Not the D3D9 body's bytes.
+// - 7, a vegetation template's wind weights and occlusion (Usage::foliage, half4), from the retail
+//   import (Import/StaticMesh.h, staticWind; M5.5). No D3D9 buffer has them.
 struct Geometry
 {
     static const int kMaxStreams = 8;
@@ -106,6 +108,7 @@ enum StaticSlot
     staticBase = 0,
     staticUv0 = 1,   // to staticUv0 + 4
     staticTangent = 6,
+    staticFoliage = 7,  // M5.5: vegetation only
 };
 
 // Lays out `stream`'s `count` vertices of `stride` bytes at the end of a range being planned that

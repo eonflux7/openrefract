@@ -37,10 +37,26 @@ public bool foliageClipped(FoliageSurface m, float2 pointUv)
 
 // The surface's inputs at `p` (Material/Foliage.h gives the formulas); `vertexOcclusion` is the
 // interpolated vertex occlusion (MeshVertex.occlusion, 1 for none). p.normal already faces the
-// viewer: the scene entries reverse it on back faces. Textures are sampled with explicit gradients,
+// viewer: the scene entries reverse it on back faces, which volume normals undo. Textures are sampled with explicit gradients,
 // so a call in divergent control flow is defined.
-public SurfaceInputs evaluateFoliage(FoliageSurface m, SurfacePoint p, float vertexOcclusion)
+public SurfaceInputs evaluateFoliage(FoliageSurface m, SurfacePoint point, float vertexOcclusion)
 {
+    // Volume normals (kFoliageVolumeNormals) point out of the plant, not off the card: a back face
+    // keeps the vertex normal the scene entry reversed, and the normal leans halfway towards the
+    // card's own face, turned to the viewer. A volume normal alone is often at a grazing angle to
+    // the view where the crown is seen edge-on, and the sky's Fresnel reflection there outshines dark
+    // needles; the card's face keeps the view-dependent terms those of a leaf. With framebuffer y
+    // pointing down the screen, cross(ddx, ddy) of the position faces the viewer.
+    SurfacePoint p = point;
+    const float3 face = cross(ddx(point.position), ddy(point.position));
+    if ((m.params.z & kFoliageVolumeNormals) != 0)
+    {
+        if (p.backFace)
+            p.normal = -p.normal;
+        const float faceLength2 = dot(face, face);
+        if (faceLength2 > 0.0)
+            p.normal = normalize(p.normal + face * rsqrt(faceLength2));
+    }
     const uint sampler = m.params.x;
     const float2 uv = p.uv * m.uvTransform.xy + m.uvTransform.zw;
     const float2 duvx = ddx(uv);

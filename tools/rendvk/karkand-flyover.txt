@@ -10,8 +10,11 @@
 # river in the east) to 255 m (the hills in the west). The town's statics lie around
 # (-181, 156, 126), the median of StaticObjects.con, most within x -291..86, z -121..271.
 #
+# The wind's time is held (BF2_REND_VK_WIND_TIME) so the swaying trees repeat between runs (M5.5).
+#
 # tools/rendvk/run.py reads these:
 #@ map Strike_at_Karkand
+#@ env BF2_REND_VK_WIND_TIME=100
 #@ expect-count 1 device destroyed after
 timeout 420
 phase loading

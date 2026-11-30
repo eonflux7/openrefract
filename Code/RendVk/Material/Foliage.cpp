@@ -68,6 +68,7 @@ gpu::FoliageSurface block(const Desc& desc)
     b.shape = f4(desc.normalScale, desc.alphaCutoff, 0.0f, 0.0f);
     b.uvTransform = f4(desc.uvTransform[0], desc.uvTransform[1], desc.uvTransform[2], desc.uvTransform[3]);
     b.params.y = desc.texcoordSet;
+    b.params.z = desc.volumeNormals ? gpu::kFoliageVolumeNormals : 0u;
     b.params.w = alphaMode(desc.state.alpha);
 
     gfx::Device* const device = bridge::device();

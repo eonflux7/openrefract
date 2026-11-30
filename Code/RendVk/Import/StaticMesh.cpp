@@ -10,6 +10,7 @@
 
 #include "../D3D9Off/Bridge.h"
 #include "../Lod/Lod.h"
+#include "../Material/Foliage.h"
 #include "../Material/Standard.h"
 #include "../Scene/Scene.h"
 #include "../Texture/Texture.h"
@@ -111,6 +112,33 @@ bool hasSet(const mesh::Geometry& g, int set)
                 if (s.elements[e].usage == mesh::Usage::texcoord && s.elements[e].index == set)
                     return true;
     return false;
+}
+
+// A float as a 16-bit float, rounded to nearest; values past the range become infinity.
+uint16_t toHalf(float f)
+{
+    uint32_t x;
+    std::memcpy(&x, &f, sizeof(x));
+    const uint32_t sign = (x >> 16) & 0x8000u;
+    const int32_t exponent = int32_t((x >> 23) & 0xFFu) - 127 + 15;
+    uint32_t mantissa = x & 0x7FFFFFu;
+    if (exponent <= 0)
+    {
+        if (exponent < -10)
+            return uint16_t(sign);
+        mantissa |= 0x800000u;
+        const int shift = 14 - exponent;
+        uint32_t h = mantissa >> shift;
+        if ((mantissa >> (shift - 1)) & 1u)
+            ++h;
+        return uint16_t(sign | h);
+    }
+    if (exponent >= 31)
+        return uint16_t(sign | 0x7C00u);
+    uint32_t h = sign | (uint32_t(exponent) << 10) | (mantissa >> 13);
+    if (mantissa & 0x1000u)
+        ++h;
+    return uint16_t(h);
 }
 
 const dx9rend::EngineTexture* slotTexture(const geom::ShaderMaterial* shader, int slot)
@@ -267,13 +295,43 @@ bool usesLayers(const Source& s)
     return s.layered;
 }
 
+// Whether the material is a vegetation template's leaf material: retail draws the non-tiled
+// materials of a tree's first geom with its leaf shader (StaticMeshDraw.inc, the vegetation arm), the
+// rest (the "tile_" bark) as ordinary static meshes.
+bool isLeaf(const geom::StaticMeshTemplate& t, const geom::StaticMeshMaterial& m)
+{
+    return t.m_isVegetation && m.m_vegetationNonTiled;
+}
+
+// A leaf material as a foliage surface (M5.5). Retail's leaf shader lights the card with the
+// template's normals, which its vegetation pass points out from the leaves' centre unless the
+// template keeps its own (ignoreLeafLighting): those are volume normals. Tuned by eye.
+material::foliage::Desc foliageDesc(const geom::StaticMeshTemplate& t, const Source& s)
+{
+    material::foliage::Desc d;
+    d.name = t.m_name.c_str();
+    d.baseColour = s.base;
+    d.texcoordSet = 0;
+    d.roughness[0] = d.roughness[1] = 0.8f;
+    d.transmissionColour[0] = 1.0f;
+    d.transmissionColour[1] = 1.0f;
+    d.transmissionColour[2] = 0.6f;
+    d.transmissionStrength = 0.35f;
+    d.volumeNormals = !t.m_keepVegetationNormals;
+    d.state = material::foliage::Desc::defaultState();
+    d.state.alpha = s.cutout ? material::AlphaMode::cutout : material::AlphaMode::opaque;
+    return d;
+}
+
 // Makes the part's instance, or rebuilds the block of the one it has. An instance of the other
 // model is made again (it cannot happen while the template lives, since the model follows what the
 // material names, but it costs nothing to keep right).
 void translate(const geom::StaticMeshTemplate& t, StaticPart& part)
 {
     const Source s = readSource(t, *part.material);
-    const material::ModelId model = usesLayers(s) ? layersModel() : material::standard::model();
+    const bool leaf = isLeaf(t, *part.material);
+    const material::ModelId model = leaf ? material::foliage::model()
+                                    : usesLayers(s) ? layersModel() : material::standard::model();
     if (part.instance && material::model(part.instance) != model)
     {
         material::destroy(part.instance);
@@ -292,6 +350,15 @@ void translate(const geom::StaticMeshTemplate& t, StaticPart& part)
         }
         return;
     }
+    if (leaf)
+    {
+        const material::foliage::Desc d = foliageDesc(t, s);
+        if (part.instance)
+            material::foliage::update(part.instance, d);
+        else
+            part.instance = material::foliage::create(d);
+        return;
+    }
     const material::standard::Desc d = standardDesc(t, s);
     if (part.instance)
         material::standard::update(part.instance, d);
@@ -304,6 +371,7 @@ struct Totals
 {
     uint32_t standard = 0;
     uint32_t layers = 0;
+    uint32_t foliage = 0;
     uint32_t failed = 0;
 };
 Totals g_totals;
@@ -352,13 +420,15 @@ void registerMesh(geom::StaticMeshTemplate& t)
             v.partCount = static_cast<uint32_t>(parts.size()) - v.firstPart;
             if (g < t.m_geoms.size() && l < t.m_geoms[g].lods.size())
             {
+                // Grown by how far the wind moves a vertex (M5.5).
                 const geom::MeshBounds& b = t.m_geoms[g].lods[l].bounds;
-                v.boundsMin[0] = b.min.x;
-                v.boundsMin[1] = b.min.y;
-                v.boundsMin[2] = b.min.z;
-                v.boundsMax[0] = b.max.x;
-                v.boundsMax[1] = b.max.y;
-                v.boundsMax[2] = b.max.z;
+                const float reach = imported.windReach;
+                v.boundsMin[0] = b.min.x - reach;
+                v.boundsMin[1] = b.min.y - reach;
+                v.boundsMin[2] = b.min.z - reach;
+                v.boundsMax[0] = b.max.x + reach;
+                v.boundsMax[1] = b.max.y + reach;
+                v.boundsMax[2] = b.max.z + reach;
             }
             variants.push_back(v);
         }
@@ -540,12 +610,49 @@ void staticIndices(geom::StaticMeshTemplate& t, const uint16_t* indices, uint32_
     }
 }
 
+void staticWind(geom::StaticMeshTemplate& t, void* out)
+{
+    // The bend grows with the square of the height, as retail's sway does; at strength 1 a vertex
+    // 15 m up leans about 0.45 m before the gusts and the sway. Leaves flutter by up to 4 cm, less
+    // in the lowest 3 m. Tuned by eye with the wind's defaults (Wind/Wind.h).
+    constexpr float kBendPerSquareMetre = 1.0f / 512.0f;
+    constexpr float kFlutter = 0.04f;
+    constexpr float kFlutterRamp = 3.0f;
+
+    std::vector<uint8_t> leaf(t.m_vertexCount, 0);
+    if (!t.m_materials.empty())
+        for (const geom::StaticMeshMaterialList& materials : t.m_materials[0])
+            for (const geom::StaticMeshMaterial& m : materials)
+                if (m.m_vegetationNonTiled)
+                    for (uint32_t v = m.m_vertexStart; v < m.m_vertexStart + m.m_vertexCount && v < t.m_vertexCount; ++v)
+                        leaf[v] = 1;
+
+    uint16_t* const halves = static_cast<uint16_t*>(out);
+    float bendMax = 0.0f, flutterMax = 0.0f;
+    for (uint32_t v = 0; v < t.m_vertexCount; ++v)
+    {
+        const float* const p = reinterpret_cast<const float*>(static_cast<const char*>(t.m_vertexData) +
+                                                              size_t(t.m_vertexStride) * v);
+        const float y = std::max(p[1], 0.0f);
+        const float bend = y * y * kBendPerSquareMetre;
+        const float flutter = leaf[v] ? kFlutter * std::min(y / kFlutterRamp, 1.0f) : 0.0f;
+        bendMax = std::max(bendMax, bend);
+        flutterMax = std::max(flutterMax, flutter);
+        halves[4 * v + 0] = toHalf(bend);
+        halves[4 * v + 1] = toHalf(flutter);
+        halves[4 * v + 2] = toHalf(1.0f);
+        halves[4 * v + 3] = toHalf(0.0f);
+    }
+    // The gusts and the sway move a vertex by up to about twice its bend (Shaders/wind.slang).
+    t.m_import.windReach = 2.0f * bendMax + flutterMax;
+}
+
 void staticMaterials(geom::StaticMeshTemplate& t)
 {
     StaticTemplate& imported = t.m_import;
     if (imported.parts.empty())
         return;
-    uint32_t standard = 0, layers = 0, failed = 0;
+    uint32_t standard = 0, layers = 0, foliage = 0, failed = 0;
     for (StaticPart& part : imported.parts)
     {
         translate(t, part);
@@ -553,6 +660,8 @@ void staticMaterials(geom::StaticMeshTemplate& t)
             ++failed;
         else if (material::model(part.instance) == layersModel())
             ++layers;
+        else if (material::model(part.instance) == material::foliage::model())
+            ++foliage;
         else
             ++standard;
     }
@@ -560,10 +669,12 @@ void staticMaterials(geom::StaticMeshTemplate& t)
     registerMesh(t);
     g_totals.standard += standard;
     g_totals.layers += layers;
+    g_totals.foliage += foliage;
     g_totals.failed += failed;
-    ::renddx9abi::logf("StaticMesh import: %s -> %u standard, %u retail layers, %u not made; totals %u, %u, %u",
-                       t.m_name.c_str(), standard, layers, failed, g_totals.standard, g_totals.layers,
-                       g_totals.failed);
+    ::renddx9abi::logf("StaticMesh import: %s -> %u standard, %u retail layers, %u foliage, %u not made; "
+                       "totals %u, %u, %u, %u",
+                       t.m_name.c_str(), standard, layers, foliage, failed, g_totals.standard, g_totals.layers,
+                       g_totals.foliage, g_totals.failed);
 }
 
 uint32_t staticVariant(const geom::StaticMeshTemplate& t, unsigned int geom, unsigned int lod, bool chosen)

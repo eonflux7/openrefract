@@ -16,8 +16,11 @@
 # the surrounding terrain goes on to 3072 m. Yaw 0 looks along +z, 90 along +x; positive pitch
 # looks up. The far plane is the level's view distance.
 #
+# The wind's time is held (BF2_REND_VK_WIND_TIME) so the swaying trees repeat between runs (M5.5).
+#
 # tools/rendvk/run.py reads these:
 #@ map Dalian_plant
+#@ env BF2_REND_VK_WIND_TIME=100
 #@ expect-count 1 device destroyed after
 timeout 420
 phase loading

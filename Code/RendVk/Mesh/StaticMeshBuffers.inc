@@ -219,6 +219,11 @@ void StaticMeshTemplate::buildVertexBuffers()
     vkm::place(tangent, vertexBytes, m_vertexCount, tangentCount ? 8u : 0u);
     if (tangentCount)
         tangent.add(vkm::Usage::tangent, 0, gfx::VertexElement::short4n, 0);
+    // rend-rewrite M5.5: a vegetation template's wind weights, filled by the import after packing.
+    vkm::Stream& foliage = gpu.streams[vkm::staticFoliage];
+    vkm::place(foliage, vertexBytes, m_vertexCount, m_isVegetation ? 8u : 0u);
+    if (m_isVegetation)
+        foliage.add(vkm::Usage::foliage, 0, gfx::VertexElement::half4, 0);
     gpu.vertexCount = m_vertexCount;
     gpu.positionScale[0] = m_decompressScale.x;
     gpu.positionScale[1] = m_decompressScale.y;
@@ -429,6 +434,9 @@ void StaticMeshTemplate::buildVertexBuffers()
             uncompressedCursor += 32;
         }
 
+        // rend-rewrite M5.5: after vegetation pass 1, which marks the leaf materials.
+        if (foliage.stride)
+            ::rendvk::retail::staticWind(*this, staging.data() + foliage.offset);
         gpu.vertices = vkm::upload(staging.data(), vertexBytes, m_name.c_str());
 
         // rend-rewrite M3.8: the file's positions, which buildIndexBuffer simplifies lod 0 with

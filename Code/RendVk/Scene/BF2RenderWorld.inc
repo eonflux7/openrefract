@@ -97,8 +97,11 @@
 
             if (sw(1693))
             {
-                if (sw(1703) && g_OverGrowth)
-                    ::rendvk::scene::skip("OverGrowth::render", "M3");
+                // The trees are GPU-scene instances (M5.5, Adapter/Overgrowth.cpp): the overgrowth's
+                // render hands them the drawOvergrowth switch (sw(1703)) and its view distance when
+                // either changed, so it is called whatever the switch says.
+                if (g_OverGrowth)
+                    static_cast<geom::OverGrowth*>(g_OverGrowth)->render(rendererGetRenderView(), timeF);
                 if (sceneCommands)
                     ::rendvk::gpuscene::draw(*sceneCommands, ::rendvk::gpuscene::Bucket::opaque);
                 if (sw(1702) && geom::g_UndergrowthSystem)

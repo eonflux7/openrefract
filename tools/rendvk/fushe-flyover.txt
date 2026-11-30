@@ -9,8 +9,11 @@
 # near the middle) to 398 m (the ridges at the north and south edges). The statics' median position
 # is (14, 101, 118), and most lie within x -577..620, z -230..494.
 #
+# The wind's time is held (BF2_REND_VK_WIND_TIME) so the swaying trees repeat between runs (M5.5).
+#
 # tools/rendvk/run.py reads these:
 #@ map FuShe_Pass
+#@ env BF2_REND_VK_WIND_TIME=100
 #@ expect-count 1 device destroyed after
 timeout 420
 phase loading

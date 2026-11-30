@@ -13,6 +13,9 @@ public struct SurfacePoint
 {
     public float3 position;
     public float3 normal;   // the interpolated vertex normal, unit length, facing the viewer
+    // Whether the point lies on a back face, its normal reversed to face the viewer (M5.5): the
+    // foliage surface's volume normals undo the reversal.
+    public bool backFace;
     // xyz: the tangent, along increasing u; w: the sign s for which s * cross(normal, tangent)
     // points along increasing v. w = 0: no tangent; the frame is built from screen derivatives.
     public float4 tangent;

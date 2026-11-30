@@ -277,7 +277,7 @@ tools/rendvk/frametimes.py timing.txt --skip loading,loaded
 The client runs in the content directory, so the script's path must be absolute. Captures cost
 about 90 ms in their frame; a frame-time run leaves them out and turns the frame cap off:
 `sed -e 's/^exec renderer.drawHud 0$/&\nexec game.lockFps 0/' -e '/^capture /d'
-tools/rendvk/flyover.txt` (M2.11). `tools/rendvk/spawn.txt` spawns a Special Forces soldier on Dalian Plant through the spawn screen (kit, a press on the map, DONE), with captures of the first-person rifle and pistol with the HUD off, and quits through the menu; the spawn point inside the group is random. `tools/rendvk/soldiers.txt` (M3.12) spawns the same way, then turns twice through eight captures, right after the spawn and 15 s later, to catch teammate bots in third person. `tools/rendvk/foliage.txt` (M5.4) holds the material spheres' scene (`BF2_REND_VK_SPHERES=1`) with its test plants over Dalian Plant from four headings, twice half a second apart for the wind, and at 120 degrees of field of view, and expects the material, light and coverage checks' lines. `tools/rendvk/reload.txt` checks a map unload and reload: it
+tools/rendvk/flyover.txt` (M2.11). `tools/rendvk/spawn.txt` spawns a Special Forces soldier on Dalian Plant through the spawn screen (kit, a press on the map, DONE), with captures of the first-person rifle and pistol with the HUD off, and quits through the menu; the spawn point inside the group is random. `tools/rendvk/soldiers.txt` (M3.12) spawns the same way, then turns twice through eight captures, right after the spawn and 15 s later, to catch teammate bots in third person. `tools/rendvk/foliage.txt` (M5.4) holds the material spheres' scene (`BF2_REND_VK_SPHERES=1`) with its test plants over Dalian Plant from four headings, twice half a second apart for the wind, and at 120 degrees of field of view, and expects the material, light and coverage checks' lines. `tools/rendvk/trees.txt` (M5.5) views Dalian Plant's birch and pine stands from inside, from above and from 300 m and 600 m away, captures the sway half a second apart, culls the far stand with `Overgrowth.viewDistance 150` and hides every tree with `renderer.drawOvergrowth 0`, with the tree check on (Trees below). The fly-overs hold the wind's time (`BF2_REND_VK_WIND_TIME=100`) so their swaying trees repeat between runs. `tools/rendvk/reload.txt` checks a map unload and reload: it
 holds a view, opens the in-game menu over the scene, disconnects, starts the selected single-player
 map again, holds the same view and quits through the menu, so the device is destroyed and logs its
 validation count.
@@ -582,8 +582,10 @@ creates the adapter in its place, and `Geom/ObjectDrawer.cpp` is the first file 
   against them are not run. No visual update depends on the order of the set: the weapon LOD the
   soldier reads (`SoldierAnimation.cpp`) is set outside the visual pass, by the fire and zoom
   components and by the soldier itself, and retail's comparator is not a strict weak ordering, so
-  its order was arbitrary anyway. The overgrowth's and undergrowth's occlusion queries (`+0x38`,
-  `+0x3C`) answer "not occluded", retail's answer with no occluders.
+  its order was arbitrary anyway. The undergrowth's occlusion query (`+0x3C`) answers "not
+  occluded", retail's answer with no occluders. The overgrowth's (`+0x38`) had only retail's
+  overgrowth cells as callers, which the Vulkan build has not had since M5.5 (Trees below), so
+  reaching it logs `[FRONTIER]` and aborts.
 - **The deferred pass** (`+0x18`) walks each object of both sets that is enabled and visible,
   follows its geometry chain (`+0xCC`) and hands each geometry to its type's part of the retail
   layer, by its template's class id: a static mesh's `+0x18` is its scene touch
@@ -641,6 +643,15 @@ the only code that knows the static-mesh technique bits; nothing native names it
   part (`gpuscene::setMaterial`).
 - The scene mesh (and every instance of it) is removed, then the parts' instances are destroyed,
   when the template releases its shaders, before its textures. Each import logs a `StaticMesh import:` line with the counts per model.
+- **Vegetation** (M5.5). A vegetation template (`m_isVegetation`: the trees, whose paths hold
+  "vegitation") imports its leaf materials, the non-tiled ones retail draws with its leaf shader,
+  as foliage surfaces with volume normals (Material system below); its bark stays a standard
+  surface. Its vertices get the `foliage` attribute (`retail::staticWind`, filled after retail's
+  vegetation pass has marked the leaf materials): the whole plant bends about its origin by the
+  square of its height (1/512 per square metre, retail's sway grows with (R + y)²), leaves flutter
+  by up to 4 cm, less in their lowest 3 m, and the occlusion is 1: retail's per-vertex leaf value is
+  the tree's shadow-map sample, which the trees carry as their instance's visibility instead. Every
+  variant's bounds grow by the wind's reach (twice the largest bend plus the largest flutter).
 
 ### Bundled meshes
 
@@ -968,6 +979,50 @@ nodes' outlines on the ground over everything, coloured by level (quarters darke
 file's counts add `ground nodes`, `ground visible nodes`, `ground full nodes`, `ground quarters`,
 `ground dropped` and `ground triangles`, and its `cpu:ground select` item times the CPU side.
 
+### Trees
+
+Since M5.5 the Vulkan flavour has its own overgrowth object (`Adapter/Overgrowth.cpp`), as M4.6 did
+the terrain: `RendVk.cmake` leaves out the retail overgrowth's translation units
+(`Geom/Overgrowth/OverGrowth.cpp`, `OverGrowthLoad.cpp`, `OverGrowthCells.cpp`,
+`OverGrowthCellRender.cpp`, `OverGrowthRender.cpp`) and the adapter defines the class
+`Geom/Overgrowth/OverGrowth.h` declares, so the level's pre-load creates it, the resource manager
+pre- and post-loads it, its console rows (`OverGrowthConsole.cpp`) and the video options' quality
+scale reach the same fields, and the level's unload deletes it. The retail bodies both flavours
+need moved unchanged into `OverGrowthTables.inc` (the material and type tables, the path, the plain
+fields) and `OverGrowthShared.inc` (the shadow-map sampling and the basis helper the light manager
+shares), included in place by their retail units and by the adapter.
+
+Every vanilla tree is a placed object with `Object.isOvergrowth 1` (M5 decision 1):
+
+- **Adopted at the pre-load**, as retail's `addStaticObjects` does: each such object's geometry
+  component is cleared, so the engine adapter's walk no longer meets it, and its geometry is kept.
+  The object, and its collision, stay the engine's.
+- **One instance each at the post-load**, once the templates and their textures have loaded: an
+  instance of the template's imported mesh (Retail import above), placed by the object's
+  transform, live with no touch per frame (decision 2). Its cull size is its radius (the bounds'
+  reach plus the wind's, times the largest scale) over the view distance (`Overgrowth.viewDistance`
+  times `viewDistanceScale`), so it draws to that distance unmagnified and further when zoomed
+  (decision 11), with a dithered fade over 5% of the squared distance (about 12 m at 500 m, near
+  retail's cell fade). Its visibility is `OvergrowthShadowmap.raw` sampled at the tree, f, as
+  retail's vegetation lighting uses it: the sun times f², the sky times f.
+- **`render`**, from the world half where retail's overgrowth render was, is the frame's only call:
+  it compares `renderer.drawOvergrowth` and the view distance with what the instances hold and
+  changes them only when either changed.
+- **The instances leave at `clear`**, on the level's unload (`overgrowth: N tree instances
+  removed`).
+
+Not native: retail's camera cells, patches and generated overgrowth (the editor's), its `_lod`
+cell meshes (the scene's generated levels stand in until M5.6), its atlas, density map and
+occlusion queries. `Overgrowth.preLoad`, which every level's `Overgrowth.con` runs, logs what it
+skips (the cell atlas and the generated types). The slots only retail's cells and load reach stop
+with a log line; the editor's console commands (painting, exports, save, regeneration) log and
+change nothing. The shadow collection is M6's.
+
+`BF2_REND_VK_TREE_CHECK=1` compares every tree's instance with its object every 600 frames and logs
+`overgrowth check:` (trees, instances live, transforms that differ, objects gone, objects with a
+geometry again, objects with a collision mesh). Vanilla counts: Dalian Plant 752 trees of 13
+templates, FuShe Pass 2,392 of 21, Karkand 747 of 21.
+
 ### Sky
 
 Since M2.10 the sky dome draws into the scene where retail draws it, after the world queues and the
@@ -1058,7 +1113,11 @@ materials, Retail import above), as do the material spheres (M3.4).
   dielectric), an alpha mode (cut out by default), and diffuse transmission: a colour (times the
   base colour, at most 1) and a strength (times an optional mask in red), the share of the diffuse
   light transmitted rather than reflected, so reflected plus transmitted never exceeds the base
-  colour. It is two-sided by default, the back face shading with its normal reversed. Its occlusion
+  colour. It is two-sided by default, the back face shading with its normal reversed, unless the
+  geometry's normals are volume normals (`volumeNormals`, M5.5: a tree crown's, pointing out from
+  its centre): then both faces keep the vertex normal, leant halfway towards the card's face as
+  seen, so the view-dependent terms of a crown seen edge-on are a leaf's and its sky reflection
+  does not frost the needles. Its occlusion
   is the ORM texture's times the vertex's (the geometry's `foliage` attribute, GPU scene above)
   by strengths of their own. The block keeps a forward-scattering lobe's strength and exponent for
   M6, unread. A cut-out instance with a base colour texture queues it for coverage-preserving
@@ -1226,7 +1285,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
 - `Code/RendVk/Adapter/` is the engine adapter (M3.7, Engine adapter above): `Drawer.cpp` (the
   `ObjectDrawer`'s replacement and its factory), `DrawerConsole.inc` (its console rows, included by
   `Geom/ObjectGeometryConsole.cpp`), `Census.{h,cpp}` (the counts of its walk, moved from
-  `Mesh/ObjectCensus` in M3.7) and since M4.6 `Terrain.cpp` (the terrain object, Terrain above).
+  `Mesh/ObjectCensus` in M3.7), since M4.6 `Terrain.cpp` (the terrain object, Terrain above) and
+  since M5.5 `Overgrowth.cpp` (the overgrowth object, Trees above).
 - `Code/RendVk/Import/` is the retail import layer (M3.5, Retail import above): `StaticMesh.{h,cpp}`
   (parts, material translation, the surface-class table, refresh) and the retail static layers'
   block (`StaticLayersBlock.h`, shared with Slang); its shaders are `Shaders/staticlayers.slang`

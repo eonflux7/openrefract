@@ -11,7 +11,8 @@
 //   transmission = transmissionColour * base * strength, and the reflected colour is
 //   base * (1 - strength), so what a leaf reflects and transmits never exceeds its base colour;
 // - normal = the normal map scaled by normalScale, in the surface's tangent frame; two-sided by
-//   default, the back face shading with its normal reversed (the scene entries flip it);
+//   default, the back face shading with its normal reversed (the scene entries flip it), unless
+//   the geometry's normals are volume normals (volumeNormals, M5.5);
 // - roughness = mix(roughness[0], roughness[1], ORM green); metalness 0;
 // - occlusion = mix(1, ORM red, occlusionStrength) * mix(1, the vertex's occlusion,
 //   vertexOcclusionStrength); the vertex's comes from the geometry (mesh::Usage::foliage), 1 when
@@ -52,6 +53,10 @@ struct Desc
     float vertexOcclusionStrength = 1.0f;
     float normalScale = 1.0f;
     float alphaCutoff = 0.5f;  // AlphaMode::cutout
+    // The geometry's normals point out of the plant's volume (a crown's, from its centre) rather
+    // than off each card, so both faces of a card shade with the vertex normal as it is, leant
+    // halfway towards the card's face as seen (Shaders/foliage.slang).
+    bool volumeNormals = false;
 
     // Texture coordinates: the set the geometry provides (0 to 7) and its transform, uv * xy + zw.
     uint8_t texcoordSet = 0;

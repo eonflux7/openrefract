@@ -1,0 +1,108 @@
+# rend-rewrite trees (M5.5): Dalian Plant single player, held from the spawn screen with the HUD off,
+# over the birch and pine stands west of the plant, around (-480, 182, -232):
+# - a view from the edge of the stand at eye height and four turns inside it, the sun lighting the
+#   crowns from the front, the side and behind (their transmission);
+# - two captures half a second apart in one view, to see the trees sway;
+# - a view from above, and views from 300 m and 600 m east of the stand, over the plant (the trees
+#   draw to Overgrowth.viewDistance, 500 m here, and are culled beyond it);
+# - the far view again with Overgrowth.viewDistance 150 (the stand at 300 m culled), and with
+#   renderer.drawOvergrowth 0 (no tree drawn), each set back afterwards.
+# The check mode (BF2_REND_VK_TREE_CHECK=1) compares every tree's instance with its object once
+# every 600 frames. Run with --skip-intros and --singleplayer-map Dalian_plant. Format:
+# docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ env BF2_REND_VK_TREE_CHECK=1
+#@ expect overgrowth: adopted 752 trees of \d+ templates
+#@ expect overgrowth: 752 tree instances, 0 not made
+#@ expect overgrowth check: 752 trees, 752 instances live, 0 transforms differ, 0 objects gone, 0 with a geometry again, 752 with a collision mesh
+#@ reject overgrowth check: .* [1-9]\d* transforms differ
+#@ reject overgrowth check: .* [1-9]\d* objects gone
+#@ show overgrowth
+#@ expect-count 1 device destroyed after
+timeout 300
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME (Escape sometimes goes to the main menu instead).
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+exec renderer.drawHud 0
+camera-fov 60
+
+phase stand
+camera -400 190 -200 245 -5
+wait-frames 60
+capture edge
+wait-frames 2
+camera -470 188 -232 0 0
+wait-frames 60
+capture inside-0
+wait-frames 2
+camera -470 188 -232 90 0
+wait-frames 60
+capture inside-90
+wait-frames 2
+camera -470 188 -232 180 0
+wait-frames 60
+capture inside-180
+wait-frames 2
+camera -470 188 -232 270 0
+wait-frames 60
+capture inside-270
+wait-frames 2
+
+phase wind
+camera -430 186 -215 250 5
+wait-frames 60
+capture wind-a
+wait-ms 500
+capture wind-b
+wait-frames 2
+
+phase above
+camera -430 240 -170 220 -35
+wait-frames 60
+capture above
+wait-frames 2
+
+phase far
+camera -170 215 -232 270 -6
+wait-frames 60
+capture far-300
+wait-frames 2
+camera 130 240 -232 270 -4
+wait-frames 60
+capture far-600
+wait-frames 2
+
+phase settings
+camera -170 215 -232 270 -6
+exec Overgrowth.viewDistance 150
+wait-frames 60
+capture far-300-distance-150
+wait-frames 2
+exec Overgrowth.viewDistance 500
+exec renderer.drawOvergrowth 0
+wait-frames 60
+capture far-300-no-trees
+wait-frames 2
+exec renderer.drawOvergrowth 1
+wait-frames 60
+capture far-300-back
+wait-frames 2
+
+phase menu
+camera-off
+key escape
+wait-ms 3000
+phase quit
+click 1083 19
+wait-ms 2000
+log trees: confirming the quit
+click 693 407
+wait-ms 30000
+end
