@@ -11,7 +11,7 @@ task can move as long as those come first.
 
 | ID    | Task                                                    | Status | After         |
 | ----- | ------------------------------------------------------- | ------ | ------------- |
-| M5.1  | [World census](m5/01-world-census.md)                   | todo   |               |
+| M5.1  | [World census](m5/01-world-census.md)                   | done   |               |
 | M5.2  | [GPU-resident scene](m5/02-gpu-resident-scene.md)       | todo   | M5.1          |
 | M5.3  | [Foliage surface](m5/03-foliage-surface.md)             | todo   | M5.1          |
 | M5.4  | [Trees](m5/04-trees.md)                                 | todo   | M5.2, M5.3    |

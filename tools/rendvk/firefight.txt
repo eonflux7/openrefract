@@ -1,0 +1,63 @@
+# rend-rewrite firefight (M5.1): Dalian Plant single player (16 players with bots), spawned as in
+# soldiers.txt (the bots only start once a human has spawned), then five minutes of a scripted camera
+# circling 70 m above the plant while the bots fight over its flags, for the live particle and decal
+# counts (the "[m51]" lines of the census build) and the scene's changes per frame. The circle runs
+# around Construction Site and the reactor roads, (-160, 153, -60). Bots move at random, so the counts
+# differ from run to run. Run with --skip-intros and --singleplayer-map Dalian_plant. Format:
+# docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ seconds 700
+#@ expect-count 1 device destroyed after
+timeout 420
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME.
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+# Kit 0 (Special Forces), Construction Site, DONE.
+hud-click 130 107
+wait-ms 1500
+hud-click 514 280
+wait-ms 1500
+hud-click 790 547
+wait-ms 10000
+phase spawned
+exec renderer.drawHud 0
+camera-fov 60
+camera -160 223 -160 0 -30
+wait-frames 30
+capture start
+
+phase fight
+fly -60 223 -60 270 -30 1500
+capture east
+fly -160 223 40 180 -30 1500
+capture north
+fly -260 223 -60 90 -30 1500
+capture west
+fly -160 223 -160 0 -30 1500
+capture south
+fly -60 223 -60 270 -30 1500
+fly -160 223 40 180 -30 1500
+fly -260 223 -60 90 -30 1500
+fly -160 223 -160 0 -30 1500
+capture south-2
+wait-ms 120000
+capture end
+
+phase menu
+key escape
+wait-ms 3000
+phase quit
+camera-off
+click 1083 19
+wait-ms 2000
+log firefight: confirming the quit
+click 693 407
+wait-ms 30000
+end

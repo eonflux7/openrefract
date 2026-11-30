@@ -212,6 +212,21 @@ BF2_REND_VK_CENSUS=$PWD/census.txt BF2_INPUT_SCRIPT=$PWD/tools/rendvk/menu-walk.
     --purpose census --seconds 200
 ```
 
+### Content census
+
+Two scripts survey the vanilla content as the game reads it, without running it:
+`tools/rendvk/terrain_census.py` (M4.1: the heightmap cluster, `terraindata.raw` and the patches'
+maps) and `tools/rendvk/world_census.py` (M5.1: the placed trees and their templates, the
+undergrowth, the compiled roads, the water, and the particle and decal templates). Both take the mod
+directory and print a report; `--json` keeps everything, `--level` limits the levels, and
+`world_census.py --overdraw LEVEL` also rasterises grass and tree views with the textures' alpha to
+count the fragments a cut-out surface shades. `tools/rendvk/firefight.txt` is the run for live
+effect counts: Dalian Plant with bots, the player spawned, five minutes of a camera over the plant.
+
+```sh
+tools/rendvk/world_census.py ~/games/openbf2/bf2/mods/bf2 --overdraw Dalian_plant --json world.json
+```
+
 ### Fly-over and frame timing
 
 `tools/rendvk/flyover.txt` flies a scripted camera over Dalian Plant: from the spawn screen with
