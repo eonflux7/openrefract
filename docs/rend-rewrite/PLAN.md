@@ -69,21 +69,28 @@ of the Vulkan build.
 
 Tasks: [progress/m4-terrain.md](progress/m4-terrain.md)
 
-## M5: World complete (planned)
+## M5: World complete (active)
 
-Goal: everything else visible in a map draws.
+Goal: everything else visible in a map draws, except weather.
 
-Done when: overgrowth and undergrowth (instances generated on the GPU, not by retail's per-cell CPU
-placement), which include every vanilla tree, with the foliage shading model, roads, decals,
-particles (simulated in compute, not on the CPU), water, and weather and rain all draw through the
-native materials and the GPU scene, on several maps.
+Done when: the trees draw as persistent GPU-scene instances where the level places them (every
+vanilla tree is a placed object whose collision physics uses, so the trees are not generated), with
+the foliage shading model and far levels that end in impostors; the undergrowth is scattered on the
+GPU, not by retail's per-cell CPU placement; roads draw into a ground overlay that the ground shades
+with its own inputs; decals are clustered, projected onto any surface that accepts them; particles
+are simulated, sorted and drawn on the GPU, first-person ones included; and water draws with its own
+surface material. All of it through the native materials and the GPU scene, on several maps, with
+retail's draw units for these systems out of the Vulkan build. Weather (storms, lightning and rain)
+is out of scope: its pass stays logged and skipped.
+
+Tasks: [progress/m5-world.md](progress/m5-world.md)
 
 ## M6: New look (planned)
 
 Goal: the look we want.
 
-Done when: clustered lighting for point lights (replacing retail's per-object light gathering),
-two-phase occlusion culling against a depth pyramid (moved from M3), cascaded shadows, ambient
+Done when: clustered lighting for point lights on M5's froxel grid (replacing retail's per-object
+light gathering), two-phase occlusion culling against a depth pyramid (moved from M3), cascaded shadows, ambient
 occlusion, anti-aliasing, fog, glow and the sun flare, a physical sky and atmosphere with clouds
 (replacing the sky dome), reflections (screen-space over the captured sky cube, with local probes
 and ray tracing unlikely, since the renderer targets mid-budget PCs), and tonemapping are in, and the visual
@@ -95,8 +102,9 @@ then. The engine reads the render view's far plane: the client updates objects f
 far plane / fov * 0.5, clamped to 200..2000 m (`ObjectManager::updateObjects`), and less often
 beyond. The planned approach (README, decisions): the far plane the engine reads stays as retail
 sets it; static content (terrain, static meshes, vegetation) draws further, with far
-representations (impostors or merged meshes) where retail's lowest levels of detail are too heavy
-at range; moving objects draw out to the full-update radius and fade there instead of stepping.
+representations (M5's impostors, or merged meshes) where retail's lowest levels of detail are too
+heavy at range; moving objects draw out to the full-update radius and fade there instead of
+stepping.
 Checked with moving objects, after finding out whether the server sends clients the state of far
 objects at all.
 

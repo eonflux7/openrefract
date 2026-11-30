@@ -1,0 +1,96 @@
+# M5: World complete
+
+Goal and done condition: see [PLAN.md](../PLAN.md).
+
+Each task has a file in [m5/](m5/) with its scope, its done condition and its notes. Status lives
+only in the table below: `todo`, `active`, `done` or `dropped`. Tasks are listed in the order they
+are worked; "After" names the tasks whose results each one builds on, as its scope states, so a
+task can move as long as those come first.
+
+## Tasks
+
+| ID    | Task                                                    | Status | After         |
+| ----- | ------------------------------------------------------- | ------ | ------------- |
+| M5.1  | [World census](m5/01-world-census.md)                   | todo   |               |
+| M5.2  | [Foliage surface](m5/02-foliage-surface.md)             | todo   | M5.1          |
+| M5.3  | [Trees](m5/03-trees.md)                                 | todo   | M5.2          |
+| M5.4  | [Foliage levels and impostors](m5/04-foliage-levels.md) | todo   | M5.3          |
+| M5.5  | [Scatter](m5/05-scatter.md)                             | todo   | M5.2          |
+| M5.6  | [Ground overlay and roads](m5/06-ground-overlay.md)     | todo   | M5.1          |
+| M5.7  | [Clustered decals](m5/07-clustered-decals.md)           | todo   | M5.1          |
+| M5.8  | [GPU particles](m5/08-gpu-particles.md)                 | todo   | M5.1          |
+| M5.9  | [Particle import](m5/09-particle-import.md)             | todo   | M5.8          |
+| M5.10 | [Water](m5/10-water.md)                                 | todo   | M5.1          |
+| M5.11 | [Retail world out](m5/11-retail-world-out.md)           | todo   | M5.3 to M5.10 |
+| M5.12 | [Close](m5/12-close.md)                                 | todo   | all           |
+
+## Decisions
+
+Owner decisions of 2026-11-30. The full entries, dated, are in the
+[README's decisions](../README.md#decisions); tasks cite them by number.
+
+1. **Trees are placed, not generated.** Every vanilla tree is a placed object (`Object.isOvergrowth
+   1`) whose collision physics uses; retail's game image only adopts them (`addStaticObjects`), and
+   its density-map placement runs only in the editor. Generating trees would part the drawn trees
+   from their collision. Replaces PLAN.md's "overgrowth generated on the GPU"; only the undergrowth
+   is generated (decision 3).
+2. **Trees are GPU-scene instances.** No vegetation system of their own: an overgrowth adapter in the
+   Vulkan flavour adopts the tree objects as retail does and registers each once as a *persistent*
+   instance (live without a touch, culled on the GPU), a general scene concept. Its foliage material
+   comes from the static import. Retail's baked tree shadow becomes the instance's visibility.
+3. **Undergrowth is scattered on the GPU each frame.** A native scatter system: layers of density
+   textures in world space with rules (meshes, density, scale range, normal alignment, ground tint),
+   generated each frame for the cells within range by a compute pass with a deterministic hash per
+   cell, placed on the shared heightfield (M4 decision 8), thinned and faded with distance, culled
+   and drawn indirectly. No cache unless measurements ask for one; no mesh shaders (mid-budget
+   hardware includes GPUs without them).
+4. **Foliage levels end in impostors.** Leaf cards are thinned with their area kept rather than
+   simplified by meshoptimizer, and the last level is an octahedral impostor baked on the GPU at
+   load, levels crossfaded by dithering. The impostor level is generic: any mesh may end its chain
+   with one, which M6's draw distance reuses. Retail's `_lod` templates stay unused.
+5. **Roads draw into a ground overlay.** Clipmap levels around the camera hold colour, normal,
+   roughness and coverage; road meshes are rendered into them from above as the camera moves, and
+   the ground blends them into its inputs before lighting. The ground knows overlay layers, not
+   roads, so nothing floats, sinks or fights in depth at any level of the ground.
+6. **Decals are clustered.** A decal is an oriented box, optionally attached to an instance; boxes
+   are binned into a froxel grid on the GPU, and a surface whose material accepts decals applies
+   them to its inputs before lighting. No clipped geometry. The froxel grid is generic; M6's
+   clustered lights use it.
+7. **Particles live on the GPU.** Native emitters (spawn, initial ranges, forces, curves as small
+   tables, heightfield collision; billboard, velocity-aligned, ribbon and mesh draws) are simulated
+   in compute, sorted by depth in one GPU sort, and drawn premultiplied so additive and blended
+   particles share one stream; lit by the sun and the ambient, softened against depth. The retail
+   import converts the templates; an adapter implements `IParticleSystemManager`.
+8. **Water is a surface material.** Scrolling normals, Fresnel against the captured sky cube,
+   refraction and absorption from a copy of the opaque scene's colour and depth, shore depth from
+   the heightfield; with an optional infinite plane (a sea level) for M6's draw distance. The retail
+   import converts the water statics and the terrain object's water settings.
+9. **Weather is out of scope.** Storms, lightning and rain are not ported; their pass stays logged
+   and skipped. Rain cannot be reached in 1.50 anyway (`Rain/RainManager.h`).
+
+## Summary
+
+Written when M5 closes.
+
+## Notes
+
+Milestone-wide notes. Each task's notes are in its own file.
+
+### 2026-11-30 — M5 plan
+
+Starting points, from M3, M4 and a first read (nothing run yet; M5.1 checks it):
+
+- The world half skips, each logged once: `OverGrowth::render`, `UndergrowthSystem::render`, the
+  roads (and empties the compiled-road queue), `DecalManager`, `ParticleSystemManager::onPathDraw`,
+  the water queue, weather and rain, and the first-person particles
+  (`Scene/BF2RenderWorld.inc`). Their skip tags still name the old milestone numbers; they are
+  retagged when the code is next changed. The fog passes, the additive glows, the sun flare and
+  post-production stay M6's.
+- Water and road materials on static meshes are logged once and not drawn (M3.5); the terrain
+  object keeps the water's settings and the colours the roads and undergrowth read (M4.6).
+- The undergrowth's load reads per-patch records of `terraindata.raw` through the terrain adapter
+  (M4.6); its scatter takes the world-space textures instead (M4 decision 8).
+- The adapter's overgrowth and undergrowth occlusion queries (`+0x38`, `+0x3C`) answer "not
+  occluded" (M3.7); M5.3 and M5.5 find out whether anything still asks.
+- Retail sizes, for scale: overgrowth about 5k lines, undergrowth 4k, roads 5k, decals 4k, particles
+  about 13k.

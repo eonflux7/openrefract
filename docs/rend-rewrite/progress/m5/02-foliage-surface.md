@@ -1,0 +1,29 @@
+# M5.2 Foliage surface
+
+Status: see the [index](../m5-world.md). After M5.1.
+
+## Scope
+
+A foliage surface in the material system (README, Material system), for trees, scattered
+vegetation and any other thin, cut-out plant content.
+
+- Inputs: base colour, normal, roughness, cutout, a transmission colour and strength (thin-surface
+  translucency, lit from behind by the sun), optional occlusion. Two-sided: the back face shades
+  with its normal flipped.
+- Cutout coverage stays the same over distance: texture mips of cut-out content are made so that
+  each mip covers as much as the top level at the material's threshold. This is a general texture
+  step for cut-out materials, done where the textures load.
+- Wind: a vertex-shader module that bends the surface by a per-vertex weight (stiffness) and a
+  per-instance phase under a global wind (direction, strength, gusts) the frame constants carry. The
+  retail import fills the weights from what M5.1 finds (the undergrowth's sway; for trees, from the
+  vertex's height and distance from the trunk); the default wind is the native settings', not
+  retail's.
+- A start-up check like the other surfaces (`Material/Check`): a known input gives a known lit
+  result, front and back.
+- The previous transform and the wind's previous frame both feed the motion vector's inputs, so M6's
+  temporal passes see moving leaves.
+
+## Done when
+
+The check passes, a test mesh with the surface draws in the material spheres' scene
+(`BF2_REND_VK_SPHERES`) front and back lit, cut out, and moving with the wind, validation-clean.

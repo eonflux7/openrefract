@@ -39,9 +39,10 @@ and it is the only code that knows retail's meanings. The *native material syste
 persistent PBR material instances (metal/roughness, linear) that new content can also use
 directly. The *GPU scene* holds instances registered once, culled, LOD-selected and drawn from the
 GPU; it replaces the per-frame draw halves (culling, LOD, light gathering and draw emission per
-object). The terrain gets its own GPU-driven heightfield renderer (M4), overgrowth and undergrowth
-are generated on the GPU and particles simulated in compute (M5), and point lights are clustered on
-the GPU (M6). Game state, physics, animation and the engine-facing interfaces above are not
+object). The terrain gets its own GPU-driven heightfield renderer (M4); the trees become persistent
+scene instances, the undergrowth is scattered on the GPU, roads draw into a ground overlay, decals
+are clustered and particles simulated in compute (M5); and point lights are clustered on the GPU
+(M6). Game state, physics, animation and the engine-facing interfaces above are not
 touched; the engine's bone matrices are uploaded, and the meshes skinned in the scene's vertex shader.
 
 **Replaced.** The draw layer in `RendDX9/`: `DiceEffect`, `Effect`, `FXParameter`,
@@ -1422,3 +1423,17 @@ Newest last. A decision that replaces an earlier one says so.
   the maps and layers need of `terraindata.raw`, and what other code shares of the retail units moves
   into `.inc` files both include. Gating in place would have kept the D3D9 terrain body linked and
   spread the flavour through retail code (owner decision, M4.6).
+- 2026-11-30: M5's design (progress/m5-world.md, decisions 1 to 9). Trees are placed, not generated:
+  every vanilla tree is a placed object whose collision physics uses, and retail generates
+  overgrowth only in the editor; replaces "overgrowth generated on the GPU" in the M3 entries above.
+  Trees are persistent GPU-scene instances adopted by an overgrowth adapter, with no vegetation
+  system of their own; their far levels thin leaf cards and end in octahedral impostors baked at
+  load, a generic last level any mesh may have. The undergrowth is a native scatter system,
+  generated each frame in compute from density layers in world space, with no cache unless measured
+  to need one. Roads draw into a ground overlay (camera-centred clipmap levels the ground blends into
+  its inputs), not as meshes over the ground. Decals are boxes binned into a generic froxel grid,
+  which M6's clustered lights reuse, and applied by any surface that accepts them; retail's clipping
+  against collision faces is dropped. Particles are simulated, depth-sorted in one GPU sort and drawn
+  premultiplied on the GPU. Water is a surface material with refraction from a copy of the opaque
+  scene and an optional infinite sea plane. Weather (storms, lightning, rain) is out of scope and
+  stays skipped (owner decision, M5).
