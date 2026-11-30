@@ -9,6 +9,10 @@
 # The primary terrain is a 513 grid, 1024 m square around the origin; heights run from 84 m (the
 # river in the east) to 255 m (the hills in the west). The town's statics lie around
 # (-181, 156, 126), the median of StaticObjects.con, most within x -291..86, z -121..271.
+#
+# tools/rendvk/run.py reads these:
+#@ map Strike_at_Karkand
+#@ expect-count 1 device destroyed after
 timeout 420
 phase loading
 wait-log ingameMap.tga

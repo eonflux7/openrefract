@@ -13,6 +13,11 @@
 #
 # Menu positions are the 800x600 ones of tools/macos/loopback/scripts/sp-leave-replay.txt in the
 # 1066x800 menu area centred in the window (x 107 + 1.3325 x, y 1.333 y).
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ expect-count 1 device destroyed after
+#@ expect phase reloaded
 timeout 300
 phase loading
 wait-log ingameMap.tga

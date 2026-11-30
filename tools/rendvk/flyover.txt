@@ -15,6 +15,10 @@
 # y up; the plant stands at about y 153, mountains reach 416 m in the west, the sea is east), and
 # the surrounding terrain goes on to 3072 m. Yaw 0 looks along +z, 90 along +x; positive pitch
 # looks up. The far plane is the level's view distance.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ expect-count 1 device destroyed after
 timeout 420
 phase loading
 wait-log ingameMap.tga

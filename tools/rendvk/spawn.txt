@@ -7,6 +7,10 @@
 # screen = hud-click x 4/3. Spawn points inside the group are random, so the views differ from
 # run to run; the first-person weapon is in every one. The HUD is switched off after the spawn so
 # captures show the scene. Quits through the menu, so the device logs its validation count.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ expect-count 1 device destroyed after
 timeout 300
 phase loading
 wait-log ingameMap.tga

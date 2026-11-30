@@ -4,6 +4,9 @@
 # four views from 30 m above the town's ground looking north, east, south and west, 10 degrees
 # down. The town's statics lie around (-181, 156, 126), the median of StaticObjects.con. Run with
 # --skip-intros and --singleplayer-map Strike_at_Karkand. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Strike_at_Karkand
 timeout 280
 phase loading
 wait-log ingameMap.tga

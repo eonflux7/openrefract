@@ -8,6 +8,10 @@
 # The primary terrain is 2048 m square around the origin; heights run from 52 m (the valley floor
 # near the middle) to 398 m (the ridges at the north and south edges). The statics' median position
 # is (14, 101, 118), and most lie within x -577..620, z -230..494.
+#
+# tools/rendvk/run.py reads these:
+#@ map FuShe_Pass
+#@ expect-count 1 device destroyed after
 timeout 420
 phase loading
 wait-log ingameMap.tga

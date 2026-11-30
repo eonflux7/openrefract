@@ -2,6 +2,10 @@
 # of eight captures each, right after the spawn and 15 s later, to catch the teammate bots spawning
 # and moving off around Construction Site in third person. Run with --skip-intros and
 # --singleplayer-map Dalian_plant. Bots move at random, so the views differ from run to run.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ expect-count 1 device destroyed after
 timeout 300
 phase loading
 wait-log ingameMap.tga

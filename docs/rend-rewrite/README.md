@@ -167,6 +167,31 @@ destroyed. The device is destroyed only when the game quits through the menu's Q
 window's close button, and the launcher's `--seconds` limit, end the process before the
 renderer shuts down.
 
+### Script runs
+
+`tools/rendvk/run.py` runs the input scripts below and gives one verdict per run. It builds
+`bf2_client` first, runs each named script in turn through `tools/linux/client.py` with a warm
+cache, and watches the log itself. It stops a run at once when the script cannot be read, has a
+parse error or times out. It also stops a run whose log goes silent for 90 s, or whose client is
+still running 30 s after the script's last step. Each script's `#@` header names its map, its
+extra environment and the log lines it expects. Every run must also have no `[FRONTIER]` line,
+abort trace or segmentation fault, exit code 0, and 0 validation errors. The report gives each
+run's load times, phases, presents and validation count, plus a contact sheet of its captures. It
+also scores each capture against the script's baseline (`--baseline` saves one) and makes a
+side-by-side sheet of the captures that differ:
+
+```sh
+tools/rendvk/run.py --list
+tools/rendvk/run.py reload fushe-flyover karkand-flyover
+tools/rendvk/run.py --env BF2_REND_VK_HEIGHTFIELD_CHECK=1 --show 'terrain maps|heightfield: check' reload
+tools/rendvk/run.py --timing flyover        # BF2_REND_VK_TIMING, summarised by frametimes.py
+```
+
+Runs, the warm cache, the profile state (copied once) and the baselines live under
+`$BF2_AGENT_DIR` (default `~/games/openbf2/agent`). `--cold` uses a fresh cache, for runs that
+measure effect and pipeline compiles. Only one run goes at a time, and none starts while another
+`bf2_client` runs. The exit status is 0 only when every run passed.
+
 ### Draw census
 
 `BF2_REND_VK_CENSUS=<file>` makes the stand-in record every draw, clear, copy and render-target

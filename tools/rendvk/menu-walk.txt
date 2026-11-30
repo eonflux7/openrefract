@@ -2,6 +2,9 @@
 # then Dalian Plant single player up to the loaded-map screen. 1280x800 window; the menu is 800x600
 # scaled by 4/3 with a 107 px left offset. Run with --skip-intros (+restart 1). BF2_INPUT_SCRIPT format:
 # docs/macos-c-input-script.md. "log phase NAME" lines split the census (tools/rendvk/census.py --log).
+#
+# tools/rendvk/run.py reads these:
+#@ env BF2_REND_VK_CENSUS={session}/menu-walk.txt
 timeout 300
 wait-log mods/bf2/Movies/menu.bik
 log phase login

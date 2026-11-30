@@ -8,6 +8,10 @@
 # The HUD is 960x600 logical units at 16:10 (docs/widescreen-hud.md): screen = hud-click x 4/3.
 # Spawn positions inside the Construction Site group are random; the walk out of the building
 # assumes the usual one (opening to the left) and the census does not depend on it.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ env BF2_REND_VK_CENSUS={session}/map-census.txt
 timeout 300
 log phase loading
 wait-log ingameMap.tga
