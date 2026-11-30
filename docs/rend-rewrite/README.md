@@ -1551,3 +1551,9 @@ Newest last. A decision that replaces an earlier one says so.
   walk only what the engine updates (its update lists) and what its frustum walk visited, keep each
   instance's hidden state between syncs, and re-check the rest round robin (progress/m5/03; later
   tasks renumbered). The engine's frustum walk stays (owner decision, after M5.2).
+- 2026-11-30: M5.4's foliage surface (progress/m5-world.md, decision 13): diffuse transmission
+  taken from what is reflected, with a slot for a forward lobe M6 may turn on; coverage-preserving
+  alpha mips made on the GPU where cut-out textures load; the wind in the shared vertex pull from an
+  optional per-vertex weight, two layers (bend about the base, flutter) under a global wind and a
+  travelling gust field, this frame's and last frame's in the frame constants; native wind settings
+  only, retail's `WindManager` not read (owner decision, before M5.4).

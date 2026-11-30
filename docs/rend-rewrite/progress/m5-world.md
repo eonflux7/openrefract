@@ -30,7 +30,7 @@ task can move as long as those come first.
 
 Owner decisions of 2026-11-30 (decision 10 and the changes to 2, 4 and 7 from the plan's review the
 same day; decision 11 and the changes to 6, 7, 8 and 10 from the review of M5.1's census; decision 12 the
-same day). The full entries, dated, are in the
+same day; decision 13 before M5.4). The full entries, dated, are in the
 [README's decisions](../README.md#decisions); tasks cite them by number.
 
 1. **Trees are placed, not generated.** Every vanilla tree is a placed object (`Object.isOvergrowth
@@ -110,6 +110,23 @@ same day). The full entries, dated, are in the
     unchanged until M6; and each view carries a range, set from retail's far plane until M6
     derives it from the fog. M5's maps draw without fog until then, and M5.6's crossfade is tuned
     without the haze that would hide some of its pops; M6 may loosen it.
+13. **Foliage is lit through, swayed by the geometry and kept covered by its mips.** The foliage
+    surface transmits light diffusely: the back face takes the sun and the sky's far side as a
+    Lambert term times the transmission colour and strength, taken from what is reflected so a leaf
+    never returns more than it receives; the block keeps a slot for a forward-scattering lobe M6 may
+    turn on. Cut-out textures get coverage-preserving alpha mips on the GPU where they load: each
+    mip's alpha is scaled to keep the top level's coverage at the material's threshold and its BC3
+    alpha blocks re-encoded, matched to the threshold by a queue since images often arrive after
+    their materials (a texture's first threshold wins). The wind bends vertices in the shared
+    vertex pull (`meshVertex`), so every pass that draws a mesh (scene, cut-out prepass, M6's
+    shadow views, motion vectors) sways alike: an optional per-vertex wind weight in the geometry,
+    absent by default, filled by the import (trees from the height, retail's (R + y)²; grass from
+    `Undergrowth.dat`), beside an optional per-vertex occlusion. The model has two layers, the whole
+    plant bending about its base with its length kept and a small fast flutter, under a global
+    direction and strength and a gust field moving with the wind, computed in the shader; each
+    instance's phase is a hash of its id. The frame constants carry this frame's wind and the
+    last's for the motion vectors. The wind is native settings only: retail's `WindManager` is not
+    read (M5.11 may bring it in for the particles that react to wind).
 
 ## Summary
 
