@@ -8,9 +8,6 @@
 #include <cstddef>
 #include <vector>
 #include "../Math/Vec3.h"
-#if defined(BF2_REND_VK)
-#include "../../RendVk/Terrain/Terrain.h"   // rend-rewrite: the patches' m_gpuGeometry
-#endif
 
 namespace dice {
 namespace hfe {
@@ -203,9 +200,6 @@ public:
     int                   unresolved114;        // +0x114  -1
     int                   fileEndOffset;        // +0x118  reader.tell() after the vertex data
     int                   maxDetailLayerIndex;  // +0x11C  -1, then the largest layer index < detailTextureCount
-#if defined(BF2_REND_VK)
-    ::rendvk::terrain::PatchGeometry m_gpuGeometry;   // rend-rewrite M2.9: in place of vertexBuffer
-#endif
 };
 
 
@@ -258,9 +252,6 @@ public:
     float                 placement[16];        // +0x08C  identity, then the placement rows (sub_10079460); the draw's sttransxz
     TerrainAabb           bounds;               // +0x0CC  (originX, minY, originZ) .. (endX, maxY, endZ); dirty stays 1 - nothing refreshes it
     float                 corners[24];          // +0x108  the eight bounds corners (aabbCorners of +0xCC)
-#if defined(BF2_REND_VK)
-    ::rendvk::terrain::RingPatchGeometry m_gpuGeometry;   // rend-rewrite M2.9: in place of the two buffers
-#endif
 };
 
 

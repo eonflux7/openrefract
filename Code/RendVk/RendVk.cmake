@@ -13,7 +13,12 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
     # renderer joins this list when its draw half is ported; its replacement goes below.
     set(BF2_REND_VK_REPLACED
         # M3.7: the engine adapter (Adapter/Drawer.cpp) is created in the ObjectDrawer's place.
-        Geom/ObjectDrawer.cpp)
+        Geom/ObjectDrawer.cpp
+        # M4.6: the terrain (Adapter/Terrain.cpp, Import/TerrainFile.cpp).
+        Geom/Terrain.cpp Geom/TerrainDraw.cpp Geom/QuadPatch.cpp Geom/SurroundingPatch.cpp
+        Geom/RaQuadPatchAdapter.cpp Geom/TerrainEditable.cpp Geom/TerrainEditableGetSets.cpp
+        Geom/QuadPatchEditable.cpp Geom/SurroundingPatchEditable.cpp Geom/TerrainLightSampling.cpp
+        Geom/TerrainCullerConsole.cpp)
 
     set(BF2_REND_VK_SOURCES
         "${BF2_REND_VK_DIR}/RendVk.cpp"
@@ -28,6 +33,7 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Mesh/SkinnedMeshScene.cpp"
         "${BF2_REND_VK_DIR}/Adapter/Drawer.cpp"
         "${BF2_REND_VK_DIR}/Adapter/Census.cpp"
+        "${BF2_REND_VK_DIR}/Adapter/Terrain.cpp"
         "${BF2_REND_VK_DIR}/Import/StaticMesh.cpp"
         "${BF2_REND_VK_DIR}/Import/BundledMesh.cpp"
         "${BF2_REND_VK_DIR}/Import/SkinnedMesh.cpp"
@@ -35,6 +41,7 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Import/Terrain.cpp"
         "${BF2_REND_VK_DIR}/Import/TerrainHeights.cpp"
         "${BF2_REND_VK_DIR}/Import/TerrainMaps.cpp"
+        "${BF2_REND_VK_DIR}/Import/TerrainFile.cpp"
         "${BF2_REND_VK_DIR}/Heightfield/Heightfield.cpp"
         "${BF2_REND_VK_DIR}/Ground/Ground.cpp"
         "${BF2_REND_VK_DIR}/GpuScene/GpuScene.cpp"
@@ -47,8 +54,6 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Light/Environment.cpp"
         "${BF2_REND_VK_DIR}/Light/Check.cpp"
         "${BF2_REND_VK_DIR}/Scene/Spheres.cpp"
-        "${BF2_REND_VK_DIR}/Terrain/Terrain.cpp"
-        "${BF2_REND_VK_DIR}/Terrain/TerrainWalk.cpp"
         "${BF2_REND_VK_DIR}/Sky/Sky.cpp")
 
     foreach(rel IN LISTS BF2_REND_VK_REPLACED)
@@ -145,7 +150,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     # Shaders with entry points, each compiled into one module. Modules they import (such as
     # bindless.slang) are found through -I and tracked by the depfile, and so are the headers shared
     # with C++ that material.slang and lighting.slang include (Material/Blocks.h, Light/Blocks.h), through -I on Code/RendVk.
-    set(BF2_REND_VK_SHADERS check ui scene standardscene staticlayersscene terrain sky materialcheck
+    set(BF2_REND_VK_SHADERS check ui scene standardscene staticlayersscene sky materialcheck
         terrainsurfacecheck environment cull lightcheck spheres heightfieldpasses compose groundpasses grounddraw)
     set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/rendvk_shaders")
     get_target_property(client_dir bf2_client RUNTIME_OUTPUT_DIRECTORY)

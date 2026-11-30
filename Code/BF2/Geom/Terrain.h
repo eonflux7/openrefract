@@ -13,11 +13,18 @@
 #include "../RendDX9/RendDX9Base.h"
 #include "../RendDX9/Ra/RaParameterBlocks.h"   // the embedded Ra object block
 #include "../../RendDX9Abi/HostFileAbi.h"
-#if defined(BF2_REND_VK)
-#include "../../RendVk/Terrain/Terrain.h"   // rend-rewrite: Terrain::m_gpuGeometry
-#endif
 #include <string>
 #include <sstream>
+
+#if defined(BF2_REND_VK)
+// rend-rewrite M4.6: the Vulkan flavour's terrain keeps what it read of terraindata.raw here
+// (Code/RendVk/Import/TerrainFile.h).
+namespace rendvk {
+namespace retail {
+struct TerrainFile;
+} // namespace retail
+} // namespace rendvk
+#endif
 
 namespace dice {
 namespace hfe {
@@ -755,7 +762,7 @@ public:
     int            m_fileOffsetPatches;     // +0x760  reader.tell() before the patches
     int            m_unresolved764;         // +0x764  not touched
 #if defined(BF2_REND_VK)
-    ::rendvk::terrain::TerrainGeometry m_gpuGeometry;   // rend-rewrite M2.9: in place of the buffers
+    ::rendvk::retail::TerrainFile* m_vkFile;   // rend-rewrite M4.6: the patches' and the ring's records
 #endif
 };
 

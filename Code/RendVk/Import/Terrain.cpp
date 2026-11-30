@@ -2,7 +2,6 @@
 // renderer image, where the terrain types live.
 #include "../../RendDX9Abi/ThunkAbi.h"
 #include "../../BF2/Geom/Terrain.h"
-#include "../../BF2/Geom/QuadPatch.h"
 #include "../../BF2/RendDX9/Texture.h"
 
 #include "Terrain.h"
@@ -218,9 +217,13 @@ void build(const geom::Terrain& t, const Key& k)
     const std::vector<uint64_t> sources = s.maps.sources.empty() || k.images != s.key.images
                                               ? terrainMapSources(t)
                                               : s.maps.sources;
-    if (s.maps.sources.empty() || sources != s.maps.sources)
+    // The weights are stitched only with layers, so a change of the terrain quality stitches again.
+    const bool quality = s.built && k.lowQuality != s.key.lowQuality;
+    if (s.maps.sources.empty() || sources != s.maps.sources || quality)
     {
-        if (!s.maps.sources.empty())
+        if (quality)
+            std::fprintf(stderr, "[rend-vk] import: terrain maps: the terrain quality changed; stitched again\n");
+        else if (!s.maps.sources.empty())
         {
             size_t changed = 0;
             for (size_t i = 0; i < sources.size(); ++i)

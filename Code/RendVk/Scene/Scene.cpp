@@ -9,7 +9,6 @@
 #include "../Heightfield/Heightfield.h"
 #include "../Texture/Compose.h"
 #include "../Sky/Sky.h"
-#include "../Terrain/Terrain.h"
 #include "Spheres.h"
 
 #include <algorithm>
@@ -519,7 +518,6 @@ void prepare()
     heightfield::prepare();
     ground::prepare();
     compose::prepare();
-    terrain::prepare();
     sky::prepare();
 }
 

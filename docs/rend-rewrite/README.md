@@ -234,7 +234,7 @@ blocked in the device: the frame slot's wait, image acquisition and the present)
 the frame's commands and of each pass by name, from timestamp queries, the script's phase, and
 the CPU time of parts the renderer times itself (`Device::addCpuTime`, written as `cpu:<name>`:
 `world`, the whole Vulkan world half, and within it `object drawer` (the engine adapter's
-deferred pass, with the `static mesh touch` inside it), `terrain walk` and `gpu scene cull` (the
+deferred pass, with the `static mesh touch` inside it), `ground draw` and `gpu scene cull` (the
 culling pass's CPU side with the scene's uploads)). `tools/rendvk/frametimes.py <file>` prints the median, 95th and 99th
 percentiles and maximum per phase and for the run, the frames over 16.7 ms, the worst frames with
 their passes, and the CPU parts per phase; `--skip`
@@ -455,7 +455,7 @@ capacity, so 0 unless the capacities are wrong), copied into a readback buffer a
 round again, so up to three frames old; and the census of the engine adapter's walk (`Adapter/Census.cpp`):
 objects, geometries by type, bundled part matrices and skinned bones and how many of each changed
 since the geometry was last walked. The timing file's `cpu:` items time `object drawer` (the
-adapter's deferred pass), `static mesh touch` (each touch) and `terrain walk`.
+adapter's deferred pass), `static mesh touch` (each touch) and `ground draw`.
 
 ### Engine adapter
 
@@ -648,40 +648,50 @@ slots and palettes.
 
 ### Terrain
 
-Since M2.9 the terrain loads into the geometry pool and draws in one pass. Load: the Vulkan
-`Terrain::loadLodTablesAndBaseGrid`, the ring's `loadSurroundingPatches` to
-`uploadSurroundingIndices`, the patches' `QuadPatchDetailLayer` and `QuadPatch` from construction
-to load, and `SurroundingPatch`'s constructor, destructor and load (`Code/RendVk/Terrain/*.inc`) are
-the D3D9 bodies with their buffers replaced: the LOD index buffer, the base grid (compact content),
-each patch's vertices, the ring's side and corner grids and each surrounding patch's heights and
-normals hold the bytes the D3D9 bodies write, in pool ranges that the owners' `m_gpuGeometry`
-(`Terrain/Terrain.h`) hold and their destructors give back. The D3D9 buffers and the patch vertex
-declaration stay null. The detail layers' index buffers, which only retail's per-layer colour
-passes draw, are skipped in the file; the shadow ranges' dynamic index buffer (`Terrain::load`'s
-tail) is not made (M6). Each load logs a `terrain:` line with the patch and ring bytes and the pool.
+Since M4.6 the Vulkan flavour has its own terrain object (`Adapter/Terrain.cpp`, the engine
+adapter's): `RendVk.cmake` leaves the retail terrain's translation units out (`Geom/Terrain.cpp`,
+`TerrainDraw.cpp`, `QuadPatch.cpp`, `SurroundingPatch.cpp`, `RaQuadPatchAdapter.cpp`, the editable
+terrain's, `TerrainLightSampling.cpp` and `TerrainCullerConsole.cpp`), and the adapter defines the
+class `Geom/Terrain.h` declares, so the engine finds the object where it did: `terrain.create` and
+`terrain.load` in every level, the same table and fields for every reader. It has no patches, ring
+geometry, LOD tables or culler; the native ground (Ground below) draws the terrain, the ring
+included, from the heightmap cluster's heights. The retail helpers other code shares stay the
+bodies retail builds: `Geom/TerrainShared.inc` (the origin scratch, `TerrainRawReader`, the detail
+texture record, the texture release), `Geom/TerrainDrawShared.inc` (the renderer's statistics, the
+shadow records, the frustum and box test, the sky light) and `Geom/TerrainAabb.inc`, included in
+place by their retail units and by the adapter.
 
-Draw: since M4.5 the native ground (Ground below) draws the terrain, the ring included, at
-`renderWorldPassBegin` where the patches drew (`terrainDrawGround`, which hands the ground the
-import's instances first); the ring draws no more at `renderWorldPassEnd`, and the engine's ring
-gate (`m_flag359`) no longer hides it. `BF2_REND_VK_RETAIL_TERRAIN=1` draws the retail patches and
-ring as below instead, for comparison until they leave the build (M4.6). The culler and the frame
-values still run either way. The retail draw: the Vulkan `Terrain::update`, `renderWorldPassBegin`
-and `renderWorldPassEnd` (`Terrain/TerrainWorldPass.inc`) keep the culler's step and the CPU half of `applyFrameConstants`
-(the camera's height above the terrain, which the next walk reads, and the morph limits), and
-`Terrain/TerrainWalk.cpp` turns the visible list into draws: per patch its nodes' LOD ranges, merged
-as `QuadPatch::draw` merges them, with the terrain's scales and morph constants (`terrain::Frame`).
-`Shaders/terrain.slang` draws them in one pass where retail draws the lightmap into a light target
-and then a colour pass per detail layer: the geomorph as `geoMorphPosition`, and since M3.10 the
-native terrain surface (Material system below) lit by the frame's light. Since M4.3 the surface's
-maps are world-space textures in its instance, the baked shadow and occlusion among them, so a draw
-names only its geometry. The surrounding patches draw at `renderWorldPassEnd`, after the world
-queues, as retail draws them, with the ring's instance. This geometry, its LOD
-tables and its CPU culler are the retail layer's until M4 replaces them. Compact terrain is not
-ported (decision 12): every vanilla `terraindata.raw` is version 26 with the compact flag 0 (all 22
-levels, M3.10); the load logs the flag (`terrain: compact 0; ...`) and a compact terrain logs, makes
-no base grid and draws no patches. Not drawn: the water and its constants, and the underwater tint
-and layer (M5); point lights, dynamic shadows and fog (M6). The timing file's `cpu:terrain walk`
-item times the draw lists' fill.
+What the object keeps, with retail's console semantics: the sun and GI colours (stored at a quarter
+and a half, clamped), the ambient and GI high and low colours, the far tiling, the draw gates and
+render style, and the water's colours, scroll, speed, normal map and specular values in its record
+and material block. The native lighting takes its sun from the light manager (`Scene/SceneLight.cpp`);
+the roads, the undergrowth and the water statics read the terrain's until M5. The undergrowth's
+load reads each patch's height range, colour map, lightmap and no-detail flag from the file's
+records. The water's setup, constants and draw are logged once and not done (M5). The slots only
+retail's own load and draw reach (`buildSurroundingGeometry`, `buildLegacyBaseGridVertexTable`,
+`drawTechniquePass`, `drawDepthComplexity`) and the editable terrain's factory stop with a log line.
+The culler's LOD switch distance, which the video options' terrain quality sets, is logged once and
+not used: the ground's ranges follow the view. The `terrainCuller.*` console objects are not
+registered (no vanilla level sets one). The streaming scan has nothing to preload: the maps are
+resident.
+
+**The file** (`Import/TerrainFile.{h,cpp}`) reads `terraindata.raw` as `Terrain::load` reads it,
+version 0x18 on: the header into the object's fields (scales, patch size and count, the map base
+names, far tiling, sun, GI and water colours), the detail textures and the low-detail texture under
+retail's mip classes and its quality rule, then per patch in file order its grid position, height
+range, corner, the detail layers it has and its maps (colour, the two detail maps, low detail,
+lightmap) by name, and the ring's slots with each slot's placement and maps. It skips the patches'
+vertices and layer index lists, the LOD tables, the ring's heights and normals and the culler's tree,
+and logs a `terrain file:` line (Dalian Plant: version 26, 8 by 8 patches of 128, 6 detail textures,
+13 patches without layers, 3 ring slots; FuShe Pass and Karkand have 8). Earlier versions and
+compact content (decision 12 of M3) are refused with a log line, and the terrain has no maps; no
+vanilla level is either.
+
+**Terrain quality.** The engine's terrain quality (video option 0) sets the low quality at load, as
+retail does, and the video options change it at run time through `setLowQuality`, which reloads as
+retail's `reloadForLowQuality` does: at low quality the detail textures and the patches' detail maps
+are released, otherwise read again from the file. The surface then has no layers and the import
+builds no weights (decision 10 of M4), and the instances and maps are rebuilt before the next frame.
 
 **The terrain's import** (`Import/Terrain.h`, M3.10) is the only code that knows retail's terrain
 textures and tiling. Each detail texture becomes a layer of the surface: its colour (and its
@@ -700,10 +710,10 @@ the sky's as occlusion). The ring's colour and low-detail maps are stitched over
 The maps carry no duplicated border (M4.1), so every texel is kept: texel k of a colour, detail or
 low-detail map is centred k + 1/2 texels into its patch, within half a texel of where retail draws
 it, and texel k of a lightmap at k texels, where the generator put it; a missing map leaves white
-(no weights). They are stitched when the terrain first draws, since most of the maps get new images
+(no weights). The maps come from the file's patch and ring records. They are stitched when the terrain first draws, since most of the maps get new images
 in place between the load and the first frame (238 of 326 on Dalian Plant), and again when one of
 their sources gets a new image, and logged as a `terrain maps:` line with their sizes and memory (Dalian Plant 31.2 MB).
-At low terrain quality the instance has no layers; the debug-hidden layer reads no weight. Retail's
+At low terrain quality the instance has no layers and no weights are stitched; the debug-hidden layer reads no weight. Retail's
 low-detail term becomes two variation terms of the terrain's low-detail texture (blue on the top
 plane, and red on the top plane with green on the sides), contrast 2.2, since retail multiplies in
 gamma space; the ring has an instance of its own because its terms tile by their own constants. Since
@@ -1021,9 +1031,10 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   `Renderer::renderFrame` moved the same way, into `RendDX9/BF2RenderWorld.inc`, included inside
   the function's body (M2.3). Load halves move the same way: `RendDX9/TextureManagerLoad.inc`
   (M2.5), `Geom/StaticMeshBuffers.inc` (M2.6), and so do the queued draw halves:
-  `Geom/StaticMeshDraw.inc` (M2.7). The terrain's (M2.9): `Geom/TerrainBaseGrid.inc`,
-  `TerrainSurroundingGeometry.inc`, `QuadPatchLoad.inc`, `SurroundingPatchLoad.inc` and
-  `TerrainWorldPass.inc`. The sky's (M2.10): `Geom/SkyDomeDraw.inc`. Check the move by compiling
+  `Geom/StaticMeshDraw.inc` (M2.7). The terrain's (M2.9) went with the retail terrain in M4.6,
+  when the flavour replaced its whole units; what other code shares of them moved the same way
+  into `Geom/TerrainShared.inc`, `TerrainDrawShared.inc` and `TerrainAabb.inc`, which the retail
+  units and the adapter both include. The sky's (M2.10): `Geom/SkyDomeDraw.inc`. Check the move by compiling
   the unit before and after and comparing the objects (when functions change order, their
   instructions, symbols and `.rodata`).
 - A 2D or immediate draw half keeps everything but the draw call: the effect's `Begin` and
@@ -1077,8 +1088,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   by `Geom/SkinnedMesh.cpp`) and `SkinnedMeshScene.cpp`.
 - `Code/RendVk/Adapter/` is the engine adapter (M3.7, Engine adapter above): `Drawer.cpp` (the
   `ObjectDrawer`'s replacement and its factory), `DrawerConsole.inc` (its console rows, included by
-  `Geom/ObjectGeometryConsole.cpp`) and `Census.{h,cpp}` (the counts of its walk, moved from
-  `Mesh/ObjectCensus` in M3.7).
+  `Geom/ObjectGeometryConsole.cpp`), `Census.{h,cpp}` (the counts of its walk, moved from
+  `Mesh/ObjectCensus` in M3.7) and since M4.6 `Terrain.cpp` (the terrain object, Terrain above).
 - `Code/RendVk/Import/` is the retail import layer (M3.5, Retail import above): `StaticMesh.{h,cpp}`
   (parts, material translation, the surface-class table, refresh) and the retail static layers'
   block (`StaticLayersBlock.h`, shared with Slang); its shaders are `Shaders/staticlayers.slang`
@@ -1086,13 +1097,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   since M3.11 `BundledMesh.{h,cpp}`, since M3.12 `SkinnedMesh.{h,cpp}` and
   `ObjectNormals.{h,cpp}` (the object-space normal maps' conversion), since M4.2
   `TerrainHeights.{h,cpp}` (the heightmap cluster into the heightfield) and since M4.3
-  `TerrainMaps.{h,cpp}` (the patches' and the ring's maps stitched into world-space textures).
-- `Code/RendVk/Terrain/` is the terrain (M2.9, Terrain above): the Vulkan load halves
-  (`TerrainBaseGrid.inc`, `TerrainSurroundingGeometry.inc`, included by `Geom/Terrain.cpp`;
-  `QuadPatchLoad.inc` by `Geom/QuadPatch.cpp`; `SurroundingPatchLoad.inc` by
-  `Geom/SurroundingPatch.cpp`), the world pass (`TerrainWorldPass.inc`, by `Geom/TerrainDraw.cpp`),
-  the draw lists (`TerrainWalk.cpp`) and the geometry records, pipelines and draws (`Terrain.{h,cpp}`),
-  drawn with `Shaders/terrain.slang`.
+  `TerrainMaps.{h,cpp}` (the patches' and the ring's maps stitched into world-space textures) and
+  since M4.6 `TerrainFile.{h,cpp}` (what the terrain needs of `terraindata.raw`).
 - `Code/RendVk/Heightfield/` is the heightfield (M4.2, Heightfield above): the regions, their
   textures and table, the normals pass, the query and the debug view (`Heightfield.{h,cpp}`) and the
   table shared with Slang (`Blocks.h`); its shaders are `Shaders/heightfield.slang` (no entry points)
@@ -1163,10 +1169,9 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   buffer the template no longer has) and `RendDX9/BF2Render.cpp` (sky pass 2, the sun flare, is
   skipped: its mesh has no D3D9 buffers). Since M2.7: `Geom/StaticMesh.cpp` (the draw half's
   include, `Geom/StaticMeshDraw.inc` moved out of it), `Geom/StaticMeshTemplate.cpp` (no `RaShader`
-  for the static-mesh techniques) and `RendDX9/BF2Render.cpp` (`Queue.h`, the GPU scene's header since M3.6). Since M2.9: the five
-  terrain includes above, `Geom/Terrain.h` and `Geom/QuadPatch.h` (`m_gpuGeometry` of `Terrain`,
-  `QuadPatch` and `SurroundingPatch`), `Geom/Terrain.cpp` (`~Terrain` gives the ranges back, and
-  `load` makes no shadow-range index buffer). Since M2.10: `Geom/SkyDome.cpp` (the dome draw's
+  for the static-mesh techniques) and `RendDX9/BF2Render.cpp` (`Queue.h`, the GPU scene's header since M3.6). Since M2.9, and
+  since M4.6 only: `Geom/Terrain.h` (`m_vkFile`, the file's records; the retail terrain's own units
+  have no hooks since they left the flavour). Since M2.10: `Geom/SkyDome.cpp` (the dome draw's
   include and the sky headers). Since M2.11: `Geom/RoadCompiledRenderer.cpp` and
   `RendDX9/BF2Render.cpp` (`roadCompiledRendererDiscard`). Since M3.5: `Geom/StaticMeshTemplate.h`
   (`m_import`), `Geom/StaticMeshTemplate.cpp` (`staticRelease` before the shaders go) and
@@ -1404,3 +1409,9 @@ Newest last. A decision that replaces an earlier one says so.
   replaces the default for tuning; a native quality module waits until it has more to hold. The
   heightfield's normal textures have mips. `BF2_REND_VK_RETAIL_TERRAIN=1` keeps the retail terrain
   drawable for comparison until M4.6 (owner decision, M4.5).
+- 2026-11-30: The Vulkan flavour replaces the retail terrain's translation units with its own terrain
+  object (`Adapter/Terrain.cpp`), as M3.7 replaced the object drawer, rather than gating their bodies
+  in place: the class `Geom/Terrain.h` declares is defined natively, `Import/TerrainFile` reads what
+  the maps and layers need of `terraindata.raw`, and what other code shares of the retail units moves
+  into `.inc` files both include. Gating in place would have kept the D3D9 terrain body linked and
+  spread the flavour through retail code (owner decision, M4.6).

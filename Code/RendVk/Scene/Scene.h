@@ -132,8 +132,8 @@ void end();
 
 // Makes the scene's pipelines (the tonemap, the debug grid with BF2_REND_VK_SCENE_GRID, the
 // material system's: material::prepare after registering the scene pass, the GPU scene's:
-// gpuscene::prepare, the terrain's: terrain::prepare, and the sky's: sky::prepare). Called when the D3D9 stand-in has made its device, with the menu's
-// pipelines; later calls do nothing.
+// gpuscene::prepare, the heightfield's, the ground's, texture composition's and the sky's). Called when
+// the D3D9 stand-in has made its device, with the menu's pipelines; later calls do nothing.
 void prepare();
 
 // Destroys the scene's targets, the material buffer (material::release) and the GPU scene's buffers

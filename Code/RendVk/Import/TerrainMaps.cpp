@@ -2,9 +2,9 @@
 // renderer image, where the terrain types live.
 #include "../../RendDX9Abi/ThunkAbi.h"
 #include "../../BF2/Geom/Terrain.h"
-#include "../../BF2/Geom/QuadPatch.h"
 #include "../../BF2/RendDX9/Texture.h"
 
+#include "TerrainFile.h"
 #include "TerrainMaps.h"
 
 #include "../Texture/Compose.h"
@@ -64,47 +64,45 @@ struct Grid
     int count = 0;           // patches per side
     float patch = 0.0f;      // a patch's width in world units
     float minX = 0.0f, minZ = 0.0f;
-    std::vector<const geom::QuadPatch*> cells;  // row after row along z; null where none
+    std::vector<const TerrainFilePatch*> cells;  // row after row along z; null where none
 };
 
 bool patchGrid(const geom::Terrain& t, Grid& g)
 {
     g.count = t.m_patchCount;
     g.patch = static_cast<float>(t.m_patchSize) * t.m_primaryWorldScale.x;
-    if (g.count <= 0 || !t.m_patches || !(g.patch > 0.0f))
+    const TerrainFile* const f = t.m_vkFile;
+    if (g.count <= 0 || !f || f->patches.empty() || !(g.patch > 0.0f))
         return false;
     const int total = g.count * g.count;
     bool first = true;
-    for (int i = 0; i < total; ++i)
-        if (const geom::QuadPatch* p = t.m_patches[i])
-        {
-            g.minX = first ? p->worldXf : std::min(g.minX, p->worldXf);
-            g.minZ = first ? p->worldZf : std::min(g.minZ, p->worldZf);
-            first = false;
-        }
-    if (first)
-        return false;
+    for (const TerrainFilePatch& p : f->patches)
+    {
+        g.minX = first ? p.worldX : std::min(g.minX, p.worldX);
+        g.minZ = first ? p.worldZ : std::min(g.minZ, p.worldZ);
+        first = false;
+    }
     g.cells.assign(total, nullptr);
-    for (int i = 0; i < total; ++i)
-        if (const geom::QuadPatch* p = t.m_patches[i])
+    for (size_t i = 0; i < f->patches.size(); ++i)
+    {
+        const TerrainFilePatch& p = f->patches[i];
+        const long c = std::lround((p.worldX - g.minX) / g.patch);
+        const long r = std::lround((p.worldZ - g.minZ) / g.patch);
+        if (c < 0 || r < 0 || c >= g.count || r >= g.count || g.cells[r * g.count + c])
         {
-            const long c = std::lround((p->worldXf - g.minX) / g.patch);
-            const long r = std::lround((p->worldZf - g.minZ) / g.patch);
-            if (c < 0 || r < 0 || c >= g.count || r >= g.count || g.cells[r * g.count + c])
-            {
-                std::fprintf(stderr, "[rend-vk] import: terrain maps: patch %d at %.1f, %.1f is off the grid; left out\n",
-                             i, p->worldXf, p->worldZf);
-                continue;
-            }
-            g.cells[r * g.count + c] = p;
+            std::fprintf(stderr, "[rend-vk] import: terrain maps: patch %zu at %.1f, %.1f is off the grid; left out\n",
+                         i, p.worldX, p.worldZ);
+            continue;
         }
+        g.cells[r * g.count + c] = &p;
+    }
     return true;
 }
 
 // The ring: per slot, its cell of the 3 by 3 grid around the patches and its orientation.
 struct RingSlot
 {
-    const geom::SurroundingPatch* patch = nullptr;
+    const TerrainFileRing* patch = nullptr;
     int cell = -1;  // row * 3 + column, -1 if its rectangle is not a cell
     uint8_t orientation = 0;
 };
@@ -112,7 +110,7 @@ struct RingSlot
 // A ring patch's grid point (x, z) lands at world x = x * m00 + z * m10 + m30,
 // z = x * m01 + z * m11 + m31 (Terrain.cpp, drawRing), and its texture coordinate is (x, z) over
 // the grid's size (generateSurroundingGrid): u and v run along the placement's rows.
-RingSlot ringSlot(const geom::Terrain& t, const geom::SurroundingPatch& r, const Grid& g)
+RingSlot ringSlot(const geom::Terrain& t, const TerrainFileRing& r, const Grid& g)
 {
     RingSlot s;
     s.patch = &r;
@@ -154,11 +152,11 @@ RingSlot ringSlot(const geom::Terrain& t, const geom::SurroundingPatch& r, const
 }
 
 // The layers retail draws on a patch: those it has a layer for, with a detail texture.
-uint32_t layerMask(const geom::Terrain& t, const geom::QuadPatch& p)
+uint32_t layerMask(const geom::Terrain& t, const TerrainFilePatch& p)
 {
     uint32_t mask = 0;
-    for (int layer = 0; layer < kRetailLayers && layer < static_cast<int>(p.detailLayers.size()); ++layer)
-        if (p.detailLayers[layer] && layer < static_cast<int>(t.m_detailTextures.size()) && t.m_detailTextures[layer])
+    for (int layer = 0; layer < kRetailLayers && layer < static_cast<int>(t.m_detailTextures.size()); ++layer)
+        if ((p.layers & (1u << layer)) && t.m_detailTextures[layer])
             mask |= 1u << layer;
     return mask;
 }
@@ -183,21 +181,22 @@ double megabytes(uint64_t bytes)
 std::vector<uint64_t> terrainMapSources(const geom::Terrain& t)
 {
     std::vector<uint64_t> out;
-    const int total = t.m_patches && t.m_patchCount > 0 ? t.m_patchCount * t.m_patchCount : 0;
-    for (int i = 0; i < total; ++i)
-        if (const geom::QuadPatch* p = t.m_patches[i])
+    const TerrainFile* const f = t.m_vkFile;
+    if (!f)
+        return out;
+    for (const TerrainFilePatch& p : f->patches)
+    {
+        out.push_back(handle(p.colormap));
+        out.push_back(handle(p.detailMap[0]));
+        out.push_back(handle(p.detailMap[1]));
+        out.push_back(handle(p.lowDetailmap));
+        out.push_back(handle(p.lightmap));
+    }
+    for (const TerrainFileRing& r : f->ring)
+        if (r.present)
         {
-            out.push_back(handle(p->colormap));
-            out.push_back(handle(p->detailMap[0]));
-            out.push_back(handle(p->detailMap[1]));
-            out.push_back(handle(p->lowDetailmap));
-            out.push_back(handle(p->lightmap));
-        }
-    for (const geom::SurroundingPatch* r : t.m_surrounding)
-        if (r)
-        {
-            out.push_back(handle(r->colormap));
-            out.push_back(handle(r->lowDetailmap));
+            out.push_back(handle(r.colormap));
+            out.push_back(handle(r.lowDetailmap));
         }
     return out;
 }
@@ -218,7 +217,7 @@ void stitchTerrainMaps(const geom::Terrain& t, TerrainMaps& maps)
 
     // Cell sizes: the widest map of each kind, as loaded (the texture quality may have dropped mips).
     std::vector<void*> colours, weights, strengths, lightmaps, ringColours, ringStrengths;
-    for (const geom::QuadPatch* p : g.cells)
+    for (const TerrainFilePatch* p : g.cells)
         if (p)
         {
             colours.push_back(p->colormap);
@@ -229,7 +228,7 @@ void stitchTerrainMaps(const geom::Terrain& t, TerrainMaps& maps)
         }
     RingSlot slots[8];
     for (int i = 0; i < 8; ++i)
-        if (const geom::SurroundingPatch* r = t.m_surrounding[i])
+        if (const TerrainFileRing* r = t.m_vkFile->ring[i].present ? &t.m_vkFile->ring[i] : nullptr)
         {
             slots[i] = ringSlot(t, *r, g);
             if (slots[i].cell < 0)
@@ -252,7 +251,9 @@ void stitchTerrainMaps(const geom::Terrain& t, TerrainMaps& maps)
     weight.name = "terrain weights";
     weight.kind = compose::Kind::weights;
     weight.cellSize = cellSizeOf(weights, 256);
-    weight.layerCount = static_cast<uint32_t>(std::min<size_t>(kRetailLayers, t.m_detailTextures.size()));
+    // At low terrain quality the surface has no layers (Import/Terrain.h): no weights are built.
+    weight.layerCount =
+        t.m_lowQualityB ? 0u : static_cast<uint32_t>(std::min<size_t>(kRetailLayers, t.m_detailTextures.size()));
     for (uint32_t i = 0; i < weight.layerCount; ++i)
     {
         weight.layers[i].source = static_cast<uint8_t>(i / 3);
@@ -261,7 +262,7 @@ void stitchTerrainMaps(const geom::Terrain& t, TerrainMaps& maps)
 
     std::vector<compose::Cell> colourCells(n * n), weightCells(n * n), strengthCells(n * n), lightCells(n * n);
     for (int i = 0; i < n * n; ++i)
-        if (const geom::QuadPatch* p = g.cells[i])
+        if (const TerrainFilePatch* p = g.cells[i])
         {
             colourCells[i].sources[0] = gpu(p->colormap);
             strengthCells[i].sources[0] = gpu(p->lowDetailmap);
