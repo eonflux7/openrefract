@@ -13,7 +13,7 @@ task can move as long as those come first.
 | ----- | ------------------------------------------------------- | ------ | ------------- |
 | M5.1  | [World census](m5/01-world-census.md)                   | done   |               |
 | M5.2  | [GPU-resident scene](m5/02-gpu-resident-scene.md)       | done   | M5.1          |
-| M5.3  | [Scene walk split](m5/03-scene-walk-split.md)           | todo   | M5.2          |
+| M5.3  | [Scene walk split](m5/03-scene-walk-split.md)           | done   | M5.2          |
 | M5.4  | [Foliage surface](m5/04-foliage-surface.md)             | todo   | M5.1          |
 | M5.5  | [Trees](m5/05-trees.md)                                 | todo   | M5.3, M5.4    |
 | M5.6  | [Foliage levels and impostors](m5/06-foliage-levels.md) | todo   | M5.5          |

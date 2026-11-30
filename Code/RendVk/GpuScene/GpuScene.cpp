@@ -645,6 +645,27 @@ Mesh* meshOf(MeshId id)
     return &s.meshes[id.index];
 }
 
+// The open dry run (beginDryRun): its report, or null.
+DryRunReport g_dryRun = nullptr;
+void* g_dryRunUser = nullptr;
+
+// The changes made so far (changeCount).
+uint64_t g_changes = 0;
+
+// Called by every change where it would change something. In a dry run, reports that `what` of the
+// instance would change and returns true: the caller then changes nothing. Otherwise counts the
+// change and returns false.
+bool dry(InstanceId id, const char* what)
+{
+    if (!g_dryRun)
+    {
+        ++g_changes;
+        return false;
+    }
+    g_dryRun(id, what, g_dryRunUser);
+    return true;
+}
+
 Instance* instanceOf(InstanceId id)
 {
     State& s = state();
@@ -1359,6 +1380,8 @@ InstanceId addInstance(const InstanceDesc& desc)
     Mesh* const m = meshOf(desc.mesh);
     if (!m || desc.variant >= m->variants.size() || !desc.transform)
         return InstanceId();
+    if (dry(InstanceId(), "added"))
+        return InstanceId();
     uint32_t index;
     if (!s.freeInstances.empty())
     {
@@ -1486,7 +1509,7 @@ void setTransform(InstanceId id, const float* transform)
     float columns[3][4];
     writeColumns(columns, transform);
     InstanceRecord& r = s.instanceRecords.rows[id.index];
-    if (std::memcmp(columns, r.transform, sizeof(columns)) == 0)
+    if (std::memcmp(columns, r.transform, sizeof(columns)) == 0 || dry(id, "transform"))
         return;
     beginMove(*inst, id.index);
     std::memcpy(r.transform, columns, sizeof(columns));
@@ -1498,7 +1521,7 @@ void setVariant(InstanceId id, uint32_t variant)
 {
     State& s = state();
     Instance* const inst = instanceOf(id);
-    if (!inst || inst->variant == variant || variant >= s.meshes[inst->mesh].variants.size())
+    if (!inst || inst->variant == variant || variant >= s.meshes[inst->mesh].variants.size() || dry(id, "variant"))
         return;
     if (inst->binned)
     {
@@ -1514,7 +1537,7 @@ void setOpacity(InstanceId id, float opacity)
 {
     State& s = state();
     Instance* const inst = instanceOf(id);
-    if (!inst || inst->opacity == opacity)
+    if (!inst || inst->opacity == opacity || dry(id, "opacity"))
         return;
     inst->opacity = opacity;
     s.instanceRecords.rows[id.index].opacity = opacity;
@@ -1526,7 +1549,7 @@ void setBaked(InstanceId id, const Baked& baked)
 {
     State& s = state();
     Instance* const inst = instanceOf(id);
-    if (!inst || sameBaked(inst->baked, baked))
+    if (!inst || sameBaked(inst->baked, baked) || dry(id, "baked"))
         return;
     inst->baked = baked;
     writeBaked(s.instanceRecords.rows[id.index], baked);
@@ -1549,7 +1572,8 @@ void setWorldBounds(InstanceId id, const float* boundsMin, const float* boundsMa
         }
         lo[3] = 1.0f;
     }
-    if (std::memcmp(lo, r.boundsMin, sizeof(lo)) == 0 && std::memcmp(hi, r.boundsMax, sizeof(hi)) == 0)
+    if ((std::memcmp(lo, r.boundsMin, sizeof(lo)) == 0 && std::memcmp(hi, r.boundsMax, sizeof(hi)) == 0)
+        || dry(id, "bounds"))
         return;
     std::memcpy(r.boundsMin, lo, sizeof(lo));
     std::memcpy(r.boundsMax, hi, sizeof(hi));
@@ -1559,7 +1583,7 @@ void setWorldBounds(InstanceId id, const float* boundsMin, const float* boundsMa
 void setLayer(InstanceId id, Layer layer)
 {
     Instance* const inst = instanceOf(id);
-    if (!inst || inst->layer == layer)
+    if (!inst || inst->layer == layer || dry(id, "layer"))
         return;
     inst->layer = layer;
     refresh(id.index);
@@ -1572,7 +1596,7 @@ void setCull(InstanceId id, const Cull& cull)
         return;
     InstanceRecord& r = s.instanceRecords.rows[id.index];
     const float values[4] = {cull.radius, cull.size, cull.keepDistance, cull.fadeBand};
-    if (std::memcmp(values, r.cull, sizeof(values)) == 0)
+    if (std::memcmp(values, r.cull, sizeof(values)) == 0 || dry(id, "cull"))
         return;
     std::memcpy(r.cull, values, sizeof(values));
     s.instanceRecords.mark(id.index);
@@ -1581,7 +1605,7 @@ void setCull(InstanceId id, const Cull& cull)
 void setHidden(InstanceId id, bool hidden)
 {
     Instance* const inst = instanceOf(id);
-    if (!inst || inst->hidden == hidden)
+    if (!inst || inst->hidden == hidden || dry(id, hidden ? "hidden" : "shown"))
         return;
     inst->hidden = hidden;
     refresh(id.index);
@@ -1594,7 +1618,7 @@ void setCastsShadow(InstanceId id, bool castsShadow)
         return;
     InstanceRecord& r = s.instanceRecords.rows[id.index];
     const uint32_t flags = castsShadow ? r.flags | kFlagCastsShadow : r.flags & ~kFlagCastsShadow;
-    if (flags == r.flags)
+    if (flags == r.flags || dry(id, "casts shadow"))
         return;
     r.flags = flags;
     s.instanceRecords.mark(id.index);
@@ -1606,7 +1630,7 @@ void setVisibility(InstanceId id, const Visibility& visibility)
     if (!instanceOf(id))
         return;
     InstanceRecord& r = s.instanceRecords.rows[id.index];
-    if (r.sunVisibility == visibility.sun && r.skyVisibility == visibility.sky)
+    if ((r.sunVisibility == visibility.sun && r.skyVisibility == visibility.sky) || dry(id, "visibility"))
         return;
     r.sunVisibility = visibility.sun;
     r.skyVisibility = visibility.sky;
@@ -1622,6 +1646,8 @@ void setJoints(InstanceId id, const float* const* joints, uint32_t count)
     InstanceRecord& r = s.instanceRecords.rows[id.index];
     if (r.jointCount != count)
     {
+        if (dry(id, "joints"))
+            return;
         // A new run, with every joint's previous transform its transform.
         giveRun(s.freeData, r.firstJoint, r.jointCount * kJointRows);
         r.firstJoint = takeRun(s.dataRows, s.freeData, count * kJointRows);
@@ -1647,6 +1673,8 @@ void setJoints(InstanceId id, const float* const* joints, uint32_t count)
         writeColumns(columns, joints[j]);
         if (std::memcmp(&s.dataRows.rows[row], columns, sizeof(columns)) == 0)
             continue;
+        if (dry(id, "joints"))
+            return;
         beginMove(*inst, id.index);
         std::memcpy(&s.dataRows.rows[row], columns, sizeof(columns));
         for (uint32_t k = 0; k < 3; ++k)
@@ -1663,6 +1691,8 @@ void setTextureTransforms(InstanceId id, const float* transforms, uint32_t count
     InstanceRecord& r = s.instanceRecords.rows[id.index];
     if (r.textureTransformCount != count)
     {
+        if (dry(id, "texture transforms"))
+            return;
         giveRun(s.freeData, r.firstTextureTransform, r.textureTransformCount * kTextureTransformRows);
         r.firstTextureTransform = takeRun(s.dataRows, s.freeData, count * kTextureTransformRows);
         r.textureTransformCount = count;
@@ -1677,10 +1707,29 @@ void setTextureTransforms(InstanceId id, const float* transforms, uint32_t count
         const uint32_t row = r.firstTextureTransform + t * kTextureTransformRows;
         if (std::memcmp(&s.dataRows.rows[row], rows, sizeof(rows)) == 0)
             continue;
+        if (dry(id, "texture transforms"))
+            return;
         std::memcpy(&s.dataRows.rows[row], rows, sizeof(rows));
         s.dataRows.mark(row);
         s.dataRows.mark(row + 1);
     }
+}
+
+void beginDryRun(DryRunReport report, void* user)
+{
+    g_dryRun = report;
+    g_dryRunUser = user;
+}
+
+void endDryRun()
+{
+    g_dryRun = nullptr;
+    g_dryRunUser = nullptr;
+}
+
+uint64_t changeCount()
+{
+    return g_changes;
 }
 
 void beginFrame()

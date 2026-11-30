@@ -303,6 +303,13 @@ public:
     void updateObjectInCuller(IObject* object);
     void removeObjectFromCuller(IObject* object);
 
+    // [CHOSEN, not recovered] rend-rewrite M5.3: read-only views of the update lists for the
+    // Vulkan renderer's scene walk (Code/RendVk/Adapter/SceneWalk.cpp), which syncs the objects
+    // whose simulation runs (m_updateObjects) or that have a per-frame update (m_frameUpdateObjects)
+    // every frame. Keyed by object id. Not part of retail's class.
+    const std::map<unsigned int, IObject*>& updateObjectsView() const { return m_updateObjects; }
+    const std::map<unsigned int, IObject*>& frameUpdateObjectsView() const { return m_frameUpdateObjects; }
+
 private:
     void getObjectsFromGridByRadiusInternal(bool collisionObjects, bool latencyObjects,
                                             const Vec3& centre, float radius,

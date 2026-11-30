@@ -1,16 +1,27 @@
-// rend-rewrite M5.2: where the GPU scene's changes come from. Retail layer (README, Rules). Design:
-// docs/rend-rewrite/ (M5.2).
+// rend-rewrite M5.2, M5.3: where the GPU scene's changes come from. Retail layer (README, Rules).
+// Design: docs/rend-rewrite/ (M5.2, M5.3).
 //
 // The scene draws every registered instance until it is hidden or removed (GpuScene/GpuScene.h), so
 // the retail layer hands it each geometry's state whether the camera sees it or not. The engine's
 // walk visits only what is in the camera's frustum and past its distance cull, so it is not the
-// source: at the end of the adapter's deferred pass, sceneWalk walks every object the object manager
-// holds in its grids, down their trees, and hands each geometry over through its type's sync. An
-// object is drawn only while it and every object above it are enabled and visible, as the engine's
-// walk prunes its trees; an instance that no sync showed this frame is hidden. Objects the engine's
-// walk did not visit get the transform push it would have made (without the decal call), so their
-// geometries see their current matrices. Each object's cull is retail's distance cull converted
-// into the scene's terms (gpuscene::Cull).
+// source: at the end of the adapter's deferred pass, sceneWalk syncs object trees from their roots
+// in the object manager's grids, handing each geometry over through its type's sync. An object is
+// drawn only while it and every object above it are enabled and visible, as the engine's walk
+// prunes its trees. Objects the engine's walk did not visit get the transform push it would have
+// made (without the decal call), so their geometries see their current matrices. Each object's cull
+// is retail's distance cull converted into the scene's terms (gpuscene::Cull).
+//
+// Since M5.3 the walk syncs only the trees that can change each frame: those holding an object of
+// the object manager's update lists (whose simulation or per-frame update runs), those the engine's
+// walk visited (it just changed their levels and visual state), and the next frame those that were
+// dynamic or whose sync changed the scene (parked vehicles move parts outside the update lists, and
+// a root that left the lists is synced once more). Every other root is re-synced by a sweep, a share each frame so that each
+// is reached within 32 frames, which catches changes made from outside (a game mode moving a
+// static, a flag set by script) with that delay. Each instance keeps the verdict of the last sync
+// that reached it: a synced root's instances that its sync no longer showed are hidden. Changed
+// cull constants, and new roots found when the sweep's list is refreshed, are synced at once.
+// BF2_REND_VK_WALK_CHECK=1 runs the full walk after the split one as a dry run of the scene and
+// logs every object whose hand-over would still have differed after the sweep's delay.
 #ifndef RENDVK_ADAPTER_SCENEWALK_H
 #define RENDVK_ADAPTER_SCENEWALK_H
 

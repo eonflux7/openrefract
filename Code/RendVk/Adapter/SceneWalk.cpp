@@ -16,6 +16,10 @@
 #include "../Scene/Scene.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <unordered_map>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -66,19 +70,80 @@ public:
     bool predicate(world::IObject*) override { return true; }
 };
 
+// The share of the other roots the safety net re-checks each frame: every root within this many
+// frames.
+constexpr uint32_t kSweepFrames = 32;
+
+// The frames a difference may last in the check mode: the sweep's period, and the frame it began in.
+constexpr uint64_t kCheckTolerance = kSweepFrames + 1;
+
+// One instance's last showing: the frame, the root whose sync showed it and its generation (an
+// instance index is reused once removed).
+struct Slot
+{
+    uint64_t frame = 0;
+    world::IObject* owner = nullptr;
+    uint32_t generation = 0;
+};
+
+// A root the walk has synced: its object id (to tell a new object at a freed address) and the
+// instances its last sync showed, some of which a later sync of another root may have taken over.
+struct RootRecord
+{
+    unsigned int id = 0;
+    std::vector<gs::InstanceId> shown;
+};
+
+// A root to sync again the next frame, by pointer and object id: the registry tells whether it is
+// still the same object.
+struct Again
+{
+    unsigned int id = 0;
+    world::IObject* object = nullptr;
+};
+
+// A difference the check mode found, by object: since when it lasts, and whether it was logged.
+struct CheckMiss
+{
+    uint64_t first = 0;
+    uint64_t last = 0;
+    bool logged = false;
+};
+
 struct Walk
 {
     uint64_t frame = 0;
-    std::vector<world::IObject*> roots;
+    std::vector<world::IObject*> roots;      // the grid query's
     std::vector<world::IObject*> rootsNoCollision;
-    std::vector<world::IObject*> visited;  // sorted
-    std::vector<gs::InstanceId> shownLast;
-    std::vector<gs::InstanceId> shownNow;
-    std::vector<uint64_t> stamp;  // by instance index: the frame it was last shown in
+    std::vector<world::IObject*> visited;    // sorted
+    std::vector<world::IObject*> due;        // this frame's roots to sync
+    std::vector<gs::InstanceId> scratch;     // what the root being synced shows
+    std::vector<gs::InstanceId> leftovers;   // shown before by a synced root, not this time
+    std::vector<Slot> slots;                 // by instance index
+    std::unordered_map<world::IObject*, RootRecord> records;
+    std::vector<Again> again;                // synced next frame: dynamic, or changed by their sync
+    std::vector<Again> againNext;
+    std::vector<world::IObject*> dynamic;    // this frame's dynamic roots, sorted
+    // The sweep: the object ids of the roots at the last refresh, by id modulo kSweepFrames, so
+    // that a root keeps its frame in every pass.
+    std::vector<unsigned int> sweep[kSweepFrames];
+    bool swept = false;                      // a refresh has run
+    world::IObject* root = nullptr;          // the root being synced
     Constants constants;
+    bool constantsKnown = false;
     uint32_t objects = 0;
     uint32_t geometries = 0;
     uint32_t pushes = 0;
+    uint32_t shownCount = 0;
+
+    // The check mode (BF2_REND_VK_WALK_CHECK=1).
+    bool checking = false;
+    world::IObject* checkObject = nullptr;   // the object whose sync runs
+    std::vector<gs::InstanceId> checkShown;  // sorted by index after the check walk
+    std::unordered_map<world::IObject*, CheckMiss> misses;
+    std::unordered_map<world::IObject*, std::string> missWhat;
+    uint64_t checkDiffers = 0;
+    uint64_t longestMiss = 0;
 };
 
 Walk& walk()
@@ -129,12 +194,21 @@ void shown(Walk& w, gs::InstanceId id)
 {
     if (!id)
         return;
-    if (w.stamp.size() <= id.index)
-        w.stamp.resize(size_t(id.index) + 1, 0);
-    if (w.stamp[id.index] == w.frame)
+    if (w.checking)
+    {
+        w.checkShown.push_back(id);
         return;
-    w.stamp[id.index] = w.frame;
-    w.shownNow.push_back(id);
+    }
+    if (w.slots.size() <= id.index)
+        w.slots.resize(size_t(id.index) + 1);
+    Slot& slot = w.slots[id.index];
+    if (slot.frame == w.frame && slot.generation == id.generation)
+        return;
+    slot.frame = w.frame;
+    slot.owner = w.root;
+    slot.generation = id.generation;
+    w.scratch.push_back(id);
+    ++w.shownCount;
 }
 
 // One geometry of an object's chain: its type's sync, or nothing for a geometry that is not a mesh
@@ -159,6 +233,7 @@ void sync(Walk& w, void* geometry, const gs::Cull& cull)
 // invisible object hides its whole tree.
 void visit(Walk& w, world::IObject* object, CullScope scope, bool root)
 {
+    w.checkObject = object;
     const unsigned int flags = object->getFlags();
     if ((flags & world::IObject::OFIsDisabled) != 0 || (flags & world::IObject::OFIsVisible) == 0)
         return;
@@ -183,69 +258,323 @@ void visit(Walk& w, world::IObject* object, CullScope scope, bool root)
             ++w.pushes;
         }
     }
+    // The objects below first: a geometry with parts (a vehicle's) reads their matrices, which their
+    // push brings up to date.
+    for (world::IObject* child = object->getChild(); child; child = child->getSibling())
+        visit(w, child, scope, false);
     if (geometry)
     {
         const gs::Cull cull = cullOf(object, scope, w.constants);
         typedef void* (__thiscall* NextFn)(void*);
         for (void* g = geometry; g; g = reinterpret_cast<NextFn>((*reinterpret_cast<void***>(g))[0xCC / 4])(g))
+        {
+            w.checkObject = object;
             sync(w, g, cull);
+        }
     }
-    for (world::IObject* child = object->getChild(); child; child = child->getSibling())
-        visit(w, child, scope, false);
+}
+
+world::IObject* rootOf(world::IObject* object)
+{
+    while (object->getParent())
+        object = object->getParent();
+    return object;
+}
+
+// Whether the object is a root in the object manager's grids, which every drawn tree hangs from.
+bool inGrid(world::IObject* object)
+{
+    return !object->getParent() && object->getGridCullerObject() != nullptr;
+}
+
+// The grid query: every root in the collision and the no-collision grids, a sphere over the whole
+// world each. The predicate takes every object, and its 0x01000000 flag keeps the query from adding
+// children, which the walk reaches itself. (getAllObjectsFromGrid rebuilds a map of every
+// registered object on each call, which measured 4.7 ms a frame.)
+void queryRoots(Walk& w, world::ObjectManager* manager)
+{
+    static RootPredicator predicator;
+    const Vec3 centre = {0.0f, 0.0f, 0.0f};
+    w.roots.clear();
+    manager->getObjectsFromGrid(centre, kWorldRadius, w.roots, reinterpret_cast<world::ObjectPredicator*>(&predicator));
+    w.rootsNoCollision.clear();
+    manager->getNoCollisionObjectsFromGrid(centre, kWorldRadius, w.rootsNoCollision,
+                                           reinterpret_cast<world::ObjectPredicator*>(&predicator));
+    w.roots.insert(w.roots.end(), w.rootsNoCollision.begin(), w.rootsNoCollision.end());
+    w.roots.erase(std::remove_if(w.roots.begin(), w.roots.end(),
+                                 [](world::IObject* o) { return !o || o->getParent(); }),
+                  w.roots.end());
+    std::sort(w.roots.begin(), w.roots.end());
+    w.roots.erase(std::unique(w.roots.begin(), w.roots.end()), w.roots.end());
+}
+
+// The instances of the record that its root showed last and that no sync has shown since, as
+// leftovers to hide once every due root is synced.
+void collectLeftovers(Walk& w, world::IObject* root, const RootRecord& record)
+{
+    for (const gs::InstanceId id : record.shown)
+    {
+        const Slot& slot = w.slots[id.index];
+        if (slot.owner == root && slot.generation == id.generation && slot.frame != w.frame)
+            w.leftovers.push_back(id);
+    }
+}
+
+// Syncs one root and its tree: what it shows now replaces what its record held. A root that left
+// the grids shows nothing. A dynamic root, or one whose sync changed the scene, is synced again the
+// next frame: what changes keeps being synced while it changes, and a root that leaves the update
+// lists is synced once more.
+void syncRoot(Walk& w, world::IObject* root)
+{
+    const uint64_t changesBefore = gs::changeCount();
+    RootRecord& record = w.records[root];
+    const unsigned int id = root->getObjectId();
+    if (record.id != id)
+    {
+        // A new object at the address of one the walk knew: that one's geometries are gone, and
+        // their instances with them.
+        record.id = id;
+        record.shown.clear();
+    }
+    w.root = root;
+    w.scratch.clear();
+    if (inGrid(root))
+        visit(w, root, CullScope(), true);
+    collectLeftovers(w, root, record);
+    record.shown.swap(w.scratch);
+    w.root = nullptr;
+    if (gs::changeCount() != changesBefore || std::binary_search(w.dynamic.begin(), w.dynamic.end(), root))
+        w.againNext.push_back(Again{id, root});
+}
+
+// The check mode's report (gpuscene::beginDryRun): a hand-over of the full walk that would have
+// changed the scene.
+void checkReport(gs::InstanceId, const char* what, void* user)
+{
+    Walk& w = *static_cast<Walk*>(user);
+    world::IObject* const object = w.checkObject;
+    ++w.checkDiffers;
+    CheckMiss& miss = w.misses[object];
+    if (miss.last + 1 < w.frame || miss.first == 0)
+    {
+        miss.first = w.frame;
+        miss.logged = false;
+        w.missWhat[object].clear();
+    }
+    miss.last = w.frame;
+    std::string& whatList = w.missWhat[object];
+    if (whatList.find(what) == std::string::npos)
+    {
+        if (!whatList.empty())
+            whatList += ", ";
+        whatList += what;
+    }
+}
+
+bool checkEnabled()
+{
+    static const bool enabled = [] {
+        const char* const env = std::getenv("BF2_REND_VK_WALK_CHECK");
+        return env && env[0] == '1';
+    }();
+    return enabled;
+}
+
+// The check mode: the full M5.2 walk over every root, as a dry run of the scene, after the split
+// walk; logs, once per lasting difference, each object whose hand-over would have changed the scene
+// for longer than the sweep's delay.
+void check(Walk& w, world::ObjectManager* manager)
+{
+    const ::rendvk::scene::CpuTimer timer("scene walk check");
+    queryRoots(w, manager);
+    w.checking = true;
+    w.checkShown.clear();
+    gs::beginDryRun(&checkReport, &w);
+    for (world::IObject* root : w.roots)
+        visit(w, root, CullScope(), true);
+    // Shown by the split walk but by no sync of the full one: it would have hidden them.
+    std::sort(w.checkShown.begin(), w.checkShown.end(),
+              [](gs::InstanceId a, gs::InstanceId b) { return a.index < b.index; });
+    for (const auto& entry : w.records)
+        for (const gs::InstanceId id : entry.second.shown)
+        {
+            const Slot& slot = w.slots[id.index];
+            if (slot.owner != entry.first || slot.generation != id.generation)
+                continue;
+            const auto it = std::lower_bound(w.checkShown.begin(), w.checkShown.end(), id,
+                                             [](gs::InstanceId a, gs::InstanceId b) { return a.index < b.index; });
+            if (it != w.checkShown.end() && it->index == id.index)
+                continue;
+            w.checkObject = entry.first;
+            gs::setHidden(id, true);
+        }
+    gs::endDryRun();
+    w.checking = false;
+    w.checkObject = nullptr;
+
+    for (auto it = w.misses.begin(); it != w.misses.end();)
+    {
+        CheckMiss& miss = it->second;
+        if (miss.last != w.frame)
+        {
+            w.missWhat.erase(it->first);
+            it = w.misses.erase(it);
+            continue;
+        }
+        const uint64_t lasted = w.frame - miss.first + 1;
+        w.longestMiss = std::max(w.longestMiss, lasted);
+        if (lasted > kCheckTolerance && !miss.logged)
+        {
+            miss.logged = true;
+            // The object may be gone when the difference is a hidden one of a root that left;
+            // only a live registered object is named.
+            world::IObject* const object = it->first;
+            const auto record = w.records.find(object);
+            world::IObject* const live = record != w.records.end()
+                                             ? manager->getRegisteredObject(static_cast<int>(record->second.id))
+                                             : object;
+            if (live == object && object)
+                std::fprintf(stderr, "[rend-vk] walk check: differs for more than %llu frames: %s (template class 0x%08X, id %u): %s\n",
+                             static_cast<unsigned long long>(kCheckTolerance), object->getTemplate()->getName().c_str(),
+                             object->getTemplate()->getClassID(), object->getObjectId(), w.missWhat[object].c_str());
+            else
+                std::fprintf(stderr, "[rend-vk] walk check: differs for more than %llu frames: a root no longer registered: %s\n",
+                             static_cast<unsigned long long>(kCheckTolerance), w.missWhat[object].c_str());
+            std::fflush(stderr);
+        }
+        ++it;
+    }
+    if (::rendvk::gfx::Device* const device = ::rendvk::bridge::device())
+    {
+        device->addCount("scene walk check differs", w.checkDiffers);
+        device->addCount("scene walk check longest", w.longestMiss);
+    }
+    w.checkDiffers = 0;
 }
 
 } // namespace
 
 void sceneWalk(const std::vector<world::IObject*>& visible, const std::vector<world::IObject*>& drawn)
 {
-    const ::rendvk::scene::CpuTimer timer("scene walk");
+    world::ObjectManager* const manager = static_cast<world::ObjectManager*>(static_cast<void*>(objectManager));
+    if (!manager)
+        return;
     Walk& w = walk();
+    {
+    const ::rendvk::scene::CpuTimer timer("scene walk");
     ++w.frame;
-    w.objects = w.geometries = w.pushes = 0;
+    w.objects = w.geometries = w.pushes = w.shownCount = 0;
     w.visited.assign(visible.begin(), visible.end());
     w.visited.insert(w.visited.end(), drawn.begin(), drawn.end());
     std::sort(w.visited.begin(), w.visited.end());
 
-    world::ObjectManager* const manager = static_cast<world::ObjectManager*>(static_cast<void*>(objectManager));
-    if (manager)
-    {
-        w.constants.cullConst = manager->getDistanceCullConst();
-        w.constants.cullConstPco = manager->getDistanceCullConstPCO();
-        w.constants.minCull = manager->getMinCullDistance();
-        // Every root object in the grids: a sphere over the whole world in the collision and the
-        // no-collision grids. The predicate takes every object, and its 0x01000000 flag keeps the
-        // query from adding children, which the walk reaches itself. (getAllObjectsFromGrid
-        // rebuilds a map of every registered object on each call, which measured 4.7 ms a frame.)
-        static RootPredicator predicator;
-        const Vec3 centre = {0.0f, 0.0f, 0.0f};
-        w.roots.clear();
-        manager->getObjectsFromGrid(centre, kWorldRadius, w.roots, reinterpret_cast<world::ObjectPredicator*>(&predicator));
-        w.rootsNoCollision.clear();
-        manager->getNoCollisionObjectsFromGrid(centre, kWorldRadius, w.rootsNoCollision,
-                                               reinterpret_cast<world::ObjectPredicator*>(&predicator));
-        for (world::IObject* root : w.roots)
-            if (root && !root->getParent())
-                visit(w, root, CullScope(), true);
-        for (world::IObject* root : w.rootsNoCollision)
-            if (root && !root->getParent())
-                visit(w, root, CullScope(), true);
-    }
+    Constants k;
+    k.cullConst = manager->getDistanceCullConst();
+    k.cullConstPco = manager->getDistanceCullConstPCO();
+    k.minCull = manager->getMinCullDistance();
+    const bool constantsChanged = !w.constantsKnown || k.cullConst != w.constants.cullConst
+                                  || k.cullConstPco != w.constants.cullConstPco || k.minCull != w.constants.minCull;
+    w.constants = k;
+    w.constantsKnown = true;
 
-    // What no sync showed this frame is hidden: under a hidden object, out of the grids, or refused
-    // by its type's switches.
-    for (const gs::InstanceId id : w.shownLast)
-        if (id.index >= w.stamp.size() || w.stamp[id.index] != w.frame)
+    // This frame's roots: those of the update lists' objects and of the objects the engine's walk
+    // visited; the last frame's dynamic roots and those its syncs changed (syncRoot); the sweep's
+    // share of the rest; and, when the sweep is refreshed, every root without a record (new objects,
+    // a new level). Changed cull constants sync every root.
+    w.due.clear();
+    w.leftovers.clear();
+    for (const auto& entry : manager->updateObjectsView())
+        w.due.push_back(rootOf(entry.second));
+    for (const auto& entry : manager->frameUpdateObjectsView())
+        w.due.push_back(rootOf(entry.second));
+    w.dynamic.assign(w.due.begin(), w.due.end());
+    std::sort(w.dynamic.begin(), w.dynamic.end());
+    // The roots to sync again: still registered, or gone from the registry (destroyed, or taken into
+    // the object cache), when their instances are hidden now rather than at the sweep's refresh.
+    for (const Again& a : w.again)
+    {
+        if (manager->getRegisteredObject(static_cast<int>(a.id)) == a.object)
+        {
+            w.due.push_back(a.object);
+            continue;
+        }
+        const auto record = w.records.find(a.object);
+        if (record != w.records.end() && record->second.id == a.id)
+        {
+            collectLeftovers(w, a.object, record->second);
+            w.records.erase(record);
+        }
+    }
+    w.again.clear();
+    for (world::IObject* object : w.visited)
+        w.due.push_back(rootOf(object));
+
+    // The sweep: one bucket a frame, refreshed from the grids at the start of each pass.
+    const uint32_t bucket = static_cast<uint32_t>(w.frame % kSweepFrames);
+    const bool refresh = constantsChanged || !w.swept || bucket == 0;
+    if (refresh)
+    {
+        queryRoots(w, manager);
+        for (std::vector<unsigned int>& b : w.sweep)
+            b.clear();
+        for (world::IObject* root : w.roots)
+        {
+            const unsigned int id = root->getObjectId();
+            w.sweep[id % kSweepFrames].push_back(id);
+            if (constantsChanged || w.records.find(root) == w.records.end())
+                w.due.push_back(root);
+        }
+        w.swept = true;
+    }
+    for (const unsigned int id : w.sweep[bucket])
+        if (world::IObject* const object = manager->getRegisteredObject(static_cast<int>(id)))
+            w.due.push_back(rootOf(object));
+
+    std::sort(w.due.begin(), w.due.end());
+    w.due.erase(std::unique(w.due.begin(), w.due.end()), w.due.end());
+    for (world::IObject* root : w.due)
+        syncRoot(w, root);
+    w.again.swap(w.againNext);
+
+    // At a refresh, the records of objects that are no longer roots in the grids (destroyed, taken
+    // into the object cache or under another object) go, their instances as leftovers.
+    if (refresh)
+        for (auto it = w.records.begin(); it != w.records.end();)
+        {
+            if (std::binary_search(w.roots.begin(), w.roots.end(), it->first))
+            {
+                ++it;
+                continue;
+            }
+            collectLeftovers(w, it->first, it->second);
+            it = w.records.erase(it);
+        }
+
+    // What a synced root showed before but no sync showed this frame is hidden: under a hidden
+    // object, out of the grids, or refused by its type's switches. An instance taken over by another
+    // root this frame was stamped by its sync.
+    for (const gs::InstanceId id : w.leftovers)
+    {
+        Slot& slot = w.slots[id.index];
+        if (slot.generation == id.generation && slot.frame != w.frame)
+        {
             gs::setHidden(id, true);
-    w.shownLast.swap(w.shownNow);
-    w.shownNow.clear();
+            slot.owner = nullptr;
+        }
+    }
 
     if (::rendvk::gfx::Device* const device = ::rendvk::bridge::device())
     {
+        device->addCount("scene walk roots", static_cast<uint64_t>(w.due.size()));
         device->addCount("scene walk objects", w.objects);
         device->addCount("scene walk geometries", w.geometries);
-        device->addCount("scene walk shown", static_cast<uint64_t>(w.shownLast.size()));
+        device->addCount("scene walk shown", w.shownCount);
         device->addCount("scene walk pushes", w.pushes);
+        device->addCount("scene walk records", static_cast<uint64_t>(w.records.size()));
     }
+    }
+    if (checkEnabled())
+        check(w, manager);
 }
 
 } // namespace geom

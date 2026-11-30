@@ -420,6 +420,18 @@ and the culling pass only removed those outside the view. Occlusion culling is M
   engine does not animate soldiers it does not draw: their joints and transforms stay as last drawn
   while out of view, and are current again the frame they come back, since the walk runs before the
   culling pass (`tools/rendvk/scene-views.txt`). M6's shadow views will see them as last drawn.
+  Since M5.3 the walk syncs only the trees that can change each frame: those holding an object of
+  the object manager's update lists, those the engine's frustum walk visited (its draw updates
+  their state, such as a bundled mesh's height over the ground), and, the next frame, those that
+  were dynamic or whose sync changed the scene (`gpuscene::changeCount`; parked vehicles move
+  parts outside the update lists). A sweep re-syncs every other root once every 32 frames (the
+  roots by object id in 32 buckets, refreshed from the grids each pass; new roots are synced at the
+  refresh), which bounds how late a change made from outside shows. Each instance keeps the verdict
+  of the last sync that reached it; a root that leaves the registry has its instances hidden at
+  once. An object's geometries are synced after the objects below it, whose matrices a vehicle's
+  parts read. `BF2_REND_VK_WALK_CHECK=1` runs the full walk after the split one as a dry run of the
+  scene (`gpuscene::beginDryRun`) and logs each object whose hand-over would differ for longer than
+  the sweep's delay.
 - *Culling by projected size* (`gpuscene::Cull`): each instance carries a radius, a cull size, a
   keep distance and a fade band; each view gives its zoom and its range. Retail's distance cull is
   converted into it per object (`SceneWalk.cpp`), and the fade is a stateless dither around the
@@ -450,8 +462,9 @@ and the culling pass only removed those outside the view. Occlusion culling is M
   placed mesh, until M5.7's scatter replaces it. `BF2_REND_VK_CULL_IGNORE_ZOOM=1` culls as if
   unmagnified, for checking that a zoomed view draws further (until M5.14).
 The timing file's counts add `gpuscene prepass bins`, `gpuscene stream rows`, the blended draws and
-the dropped blended draws (past the list's capacity), and the walk's `scene walk objects`,
-`geometries`, `shown` and `pushes`.
+the dropped blended draws (past the list's capacity), and the walk's `scene walk roots` (synced
+this frame), `objects`, `geometries`, `shown`, `pushes` and `records` (roots known), with the check
+mode's `scene walk check differs` and `longest` (frames).
 
 **Levels of detail (M3.8).** A variant may carry a chain of coarser levels, each a set of parts and
 its error: the largest distance of its surface from the variant's, in the mesh's units. Each frame

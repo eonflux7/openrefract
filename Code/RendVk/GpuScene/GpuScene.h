@@ -227,6 +227,21 @@ void setJoints(InstanceId instance, const float* const* joints, uint32_t count);
 // instance does not have reads the identity.
 void setTextureTransforms(InstanceId instance, const float* transforms, uint32_t count);
 
+// A dry run (since M5.3), for checks that compare a source of changes with another: while one is
+// open, every change above and addInstance compare with what the scene holds and call `report` for
+// each that would change something (`what` names the change: "transform", "variant", "opacity",
+// "baked", "layer", "cull", "hidden", "shown", "casts shadow", "bounds", "visibility", "joints",
+// "texture transforms", or "added" with the null handle), and change nothing; addInstance returns
+// the null handle. Dry runs do not nest.
+using DryRunReport = void (*)(InstanceId instance, const char* what, void* user);
+void beginDryRun(DryRunReport report, void* user);
+void endDryRun();
+
+// The number of changes made since the start (since M5.3): each call above and each addInstance
+// that changed something counts one. A source of changes compares it before and after its work to
+// learn whether that work changed the scene.
+uint64_t changeCount();
+
 // A transient instance stream (since M5.2): a run of the instance table that a producer on the GPU
 // writes each frame, for content regenerated every frame (the scatter, mesh particles). Its
 // instances are culled, levelled, binned and shaded as registered ones are, for the frame they are
