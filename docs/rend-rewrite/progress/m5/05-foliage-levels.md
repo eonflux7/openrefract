@@ -20,8 +20,12 @@ Far trees that stay full and cheap (decision 4).
   serve M6's shadow views as well.
 - **Crossfade.** Levels change with the dithered crossfade the culling pass chooses (M5.2), tuned
   here so trees do not pop at a level change or at the impostor.
-- Memory and bake time against M5.1's budget; the bake is cached with the other load caches if it is
-  slow.
+- Memory and bake time against M5.1's budget (32 MB); the bake is cached with the other load caches
+  if it is slow.
+- Why: M5.1 counts at most about 1,440 trees within 500 m of one spot, at a median 745 triangles at
+  lod 0, so the trees' triangles are not M5's load. The levels and impostors pay for M6's draw
+  distance and shadow views. This task starts from M5.4's measured tree cost and records what it
+  saves against it; if M5.4's trees already fit M5's budget, it may move after M5.11.
 
 ## Done when
 

@@ -1462,3 +1462,16 @@ Newest last. A decision that replaces an earlier one says so.
   queries about particles are answered from CPU emitter state, never by readback. Per-cluster
   culling and a visibility buffer are left to M6 with occlusion: cut-out foliage, most of M5's
   pixels, gains little from a visibility buffer (owner decision, M5 review).
+- 2026-11-30: From the review of M5.1's census (progress/m5-world.md, decision 11 and the amended
+  6, 7, 8 and 10). The GPU scene's changes come from the objects, not the engine's walk, which
+  visits only the camera's frustum: transforms, joints, levels and flags are handed over whether an
+  object is in view or not, so other views (M6's shadows) never see stale state, and the hidden flag
+  comes from the engine's flags and object tree only. Instances cull by a projected size, with zoom
+  and far plane per view, not by a draw distance; the retail adapter converts retail's threshold and
+  the overgrowth's view distance; the fade is stateless and retail's rate limit is dropped. The
+  cut-out prepass is built (M5.1's overdraw). A decal attached to an instance applies only to that
+  instance's pixels, replacing the collision-face clipping, and `DecalObject`'s drawn-last-frame test
+  is answered from the GPU visibility bits (the 2026-11-28 decision, first built for it). Particles
+  collide with the depth buffer and an owner's plane, may hold to a plane's height, and take the
+  sun's visibility. Water reads the depth in place and copies only the colour. The ground overlay
+  keeps a coarse whole-terrain level under the clipmap (owner decision, M5.1 review).

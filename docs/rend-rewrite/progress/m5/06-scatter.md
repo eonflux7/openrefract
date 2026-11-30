@@ -20,7 +20,9 @@ A native scatter system for ground cover, and the vanilla undergrowth through it
 - **Drawing** with the foliage surface and its wind, the baked shadow and occlusion from the
   terrain's world-space inputs.
 - **The import.** `Undergrowth.cfg`, `.raw` and `.dat` become layers, types and pool meshes, with
-  densities that give about retail's amount of grass (M5.1). The undergrowth's per-patch reads of
+  densities that give about retail's amount of grass. The import converts retail's lattice into a
+  plain density in instances per m² (M5.1: floor(√d × 17.07)² / 17.07² for a type's density d) and
+  the material-id map into one density layer per material; the scatter knows no lattice. The undergrowth's per-patch reads of
   `terraindata.raw` through the terrain adapter go (M4.6).
 - The view's range and density scale are native quality settings.
 

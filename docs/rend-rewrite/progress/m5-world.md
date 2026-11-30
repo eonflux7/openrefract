@@ -28,7 +28,7 @@ task can move as long as those come first.
 ## Decisions
 
 Owner decisions of 2026-11-30 (decision 10 and the changes to 2, 4 and 7 from the plan's review the
-same day). The full entries, dated, are in the
+same day; decision 11 and the changes to 6, 7, 8 and 10 from the review of M5.1's census). The full entries, dated, are in the
 [README's decisions](../README.md#decisions); tasks cite them by number.
 
 1. **Trees are placed, not generated.** Every vanilla tree is a placed object (`Object.isOvergrowth
@@ -59,19 +59,22 @@ same day). The full entries, dated, are in the
    roads, so nothing floats, sinks or fights in depth at any level of the ground.
 6. **Decals are clustered.** A decal is an oriented box, optionally attached to an instance; boxes
    are binned into a froxel grid on the GPU, and a surface whose material accepts decals applies
-   them to its inputs before lighting. No clipped geometry. The froxel grid is generic; M6's
-   clustered lights use it.
+   them to its inputs before lighting. No clipped geometry: a decal attached to an instance
+   applies only to that instance's pixels, which replaces retail's clipping to the collision face.
+   The froxel grid is generic; M6's clustered lights use it.
 7. **Particles live on the GPU.** Native emitters (spawn, initial ranges, forces, curves as small
    tables, heightfield collision; billboard, velocity-aligned, ribbon and mesh draws) are simulated
    in compute, sorted by depth in the scene's one GPU sort of blended draws (decision 10), so they
    interleave with transparent meshes, and drawn premultiplied so additive and blended particles
-   share one stream; lit by the sun and the ambient, softened against depth (M6's clustered lights
-   are looked up on the froxel grid). The engine's queries are answered from the emitters' CPU
+   share one stream; lit by the sun and the ambient with the sun's visibility at the particle (the
+   terrain's baked shadow now, M6's cascades later), softened against depth (M6's clustered lights
+   are looked up on the froxel grid). Particles collide with the depth buffer and with a plane the
+   owner may set, and may be held to a plane's height (the water surface). The engine's queries are answered from the emitters' CPU
    state, never by reading the GPU back. The retail import converts the templates; an adapter
    implements `IParticleSystemManager`.
 8. **Water is a surface material.** Scrolling normals, Fresnel against the captured sky cube,
-   refraction and absorption from a copy of the opaque scene's colour and depth, shore depth from
-   the heightfield; with an optional infinite plane (a sea level) for M6's draw distance. The retail
+   refraction and absorption from a copy of the opaque scene's colour (the depth is read in place,
+   bound read-only while water tests against it), shore depth from the heightfield; with an optional infinite plane (a sea level) for M6's draw distance. The retail
    import converts the water statics and the terrain object's water settings.
 9. **Weather is out of scope.** Storms, lightning and rain are not ported; their pass stays logged
    and skipped. Rain cannot be reached in 1.50 anyway (`Rain/RainManager.h`).
@@ -85,8 +88,17 @@ same day). The full entries, dated, are in the
     bins and shading. Blended draws, transparent mesh parts and particles alike, are sorted by depth
     in one GPU sort and drawn in that order. Culling takes a list of views, so M6's shadow cascades
     reuse it. Per-cluster culling, a visibility buffer and occlusion stay M6's, decided with its
-    two-phase occlusion. A depth prepass for cut-out surfaces comes with the scene if M5.1's
-    overdraw numbers for grass and leaves ask for one.
+    two-phase occlusion. A depth prepass for cut-out surfaces comes with the scene (M5.1 measured
+    7 to 17 shaded fragments per covered pixel in grass).
+11. **The scene's changes come from the objects, and culling is by projected size.** The engine's
+    walk visits only what is in the camera's frustum, so it is not the source of the scene's
+    changes: the adapter hands over each object's transform, joints, level and flags whether it is
+    in view or not, and the hidden flag comes from the engine's flags and the object tree only, never
+    from the walk having skipped an object. Each instance carries a cull size (a projected size)
+    rather than a draw distance; each view gives its zoom and far plane, so zoom and shadow views
+    cull correctly. The retail adapter converts retail's screen-coverage threshold and the
+    overgrowth's view distance into it. The fade is stateless (a dithered band); retail's
+    rate-limited fade is dropped.
 
 ## Summary
 
@@ -117,3 +129,23 @@ Starting points, from M3, M4 and a first read (nothing run yet; M5.1 checks it):
   scale and its GPU producers need it GPU-resident first (decision 10, M5.2).
 - Retail sizes, for scale: overgrowth about 5k lines, undergrowth 4k, roads 5k, decals 4k, particles
   about 13k.
+
+### 2026-11-30 — M5.1 review
+
+The census against the plan. Kept: the flat cull pass, the cut-out prepass (now built, not
+conditional), `OvergrowthShadowmap.raw` as instance visibility, particle queries from CPU state, the
+capacities and the 190 MB budget. Changed (decision 11, amended 6 to 8 and 10; the task files say
+how):
+
+- M5.2 takes changes from the objects, not the walk: the walk is frustum-bound, so it would leave
+  out-of-view objects stale for M6's shadow views and mistake "not walked" for hidden. Culling is by
+  projected size per view, with retail's threshold converted; the fade is stateless.
+- M5.3: tree sway weights from height alone; the leaf occlusion is imported per vertex.
+- M5.5 is justified by M6's draw distance and shadows rather than M5's tree load (about 1,440 trees
+  in range at most); it starts from M5.4's measured cost and may move after M5.11.
+- M5.6: the import converts retail's lattice into a plain density.
+- M5.7: a coarse whole-terrain level under the clipmap, so roads reach beyond it.
+- M5.8: decals filter by owner instead of face clipping; the drawn-last-frame test reads the GPU
+  visibility bits.
+- M5.9: depth-buffer and plane collision, held to a plane's height, the sun's visibility.
+- M5.11: no depth copy; the colour copy at half resolution unless that shows.

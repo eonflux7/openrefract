@@ -15,9 +15,11 @@ vegetation and any other thin, cut-out plant content.
   step for cut-out materials, done where the textures load.
 - Wind: a vertex-shader module that bends the surface by a per-vertex weight (stiffness) and a
   per-instance phase under a global wind (direction, strength, gusts) the frame constants carry. The
-  retail import fills the weights from what M5.1 finds (the undergrowth's sway; for trees, from the
-  vertex's height and distance from the trunk); the default wind is the native settings', not
-  retail's.
+  retail import fills the weights from what M5.1 found: for trees from the vertex's height alone
+  (retail sways by (R + y)²), for the undergrowth from `Undergrowth.dat`'s per-vertex sway (0 at the
+  root) times its sway scales; the default wind is the native settings', not retail's.
+- The optional occlusion is per vertex as well as per texel: the import fills it from the trees'
+  baked leaf occlusion (the vertex's w in retail, M5.1).
 - A start-up check like the other surfaces (`Material/Check`): a known input gives a known lit
   result, front and back.
 - The previous transform and the wind's previous frame both feed the motion vector's inputs, so M6's

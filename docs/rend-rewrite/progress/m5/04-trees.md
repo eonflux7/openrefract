@@ -12,12 +12,15 @@ The vanilla trees, drawn where the level places them (decisions 1 and 2).
   fade distance); its load reads what the trees need and nothing else. At load it adopts each
   object with `getIsOvergrowth` as retail does (the geometry component cleared, so the engine
   adapter's walk does not touch it) and registers its geometry once as a scene instance with the
-  object's transform, its view distance as the draw distance (M5.2). `OvergrowthShadowmap.raw`
-  becomes each instance's sun visibility (`setVisibility`) if M5.1 finds it worth keeping. Nothing
+  object's transform, the view distance converted into the instance's cull size from its radius
+  (decision 11, M5.2). `OvergrowthShadowmap.raw`
+  becomes each instance's visibility (`setVisibility`: sun f², sky f, sampled once at load), as M5.1
+  found it worth keeping; M6 decides whether its cascades replace it near the camera. Nothing
   is handed to the scene per frame. Instances leave with the level.
 - **The import.** The static import translates the trees' vegetation techniques (leaf and trunk) into
   the foliage surface and the standard surface, with the wind weights M5.3 sets.
-- The adapter's occlusion queries are answered as M5.1 finds they must be.
+- The adapter's occlusion queries (+0x38, +0x3C): M5.1 found nothing calls +0x38 outside the drawer
+  and only the retail undergrowth render calls +0x3C, so they go with the retail render.
 
 ## Done when
 

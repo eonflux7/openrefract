@@ -9,7 +9,10 @@ Roads, and anything else painted onto the ground, through an overlay the ground 
 - **The overlay.** Clipmap levels centred on the camera, each holding colour, normal, roughness and
   coverage at twice the previous level's texel size; resolution and level count from M5.1. Levels
   scroll toroidally: when the camera moves, only the uncovered rows and columns are redrawn, under a
-  budget per frame. Built for several views as the ground is (M4 decision 7).
+  budget per frame. Built for several views as the ground is (M4 decision 7). Under the clipmap,
+  one coarse level covers the whole terrain (about 0.5 m a texel), rendered once at load and
+  when a writer changes, so roads stay on the ground beyond the clipmap's reach (M5.1: roads span
+  the whole map; M6's draw distance goes beyond the finest levels).
 - **Writers.** Overlay geometry is drawn from above into the levels with blending, in an order the
   writer gives (a road over another). Writers are general meshes with an overlay material (colour,
   normal and roughness maps and a coverage mask, with a texture mapping of their own); the overlay
