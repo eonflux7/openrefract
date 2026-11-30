@@ -12,21 +12,23 @@ task can move as long as those come first.
 | ID    | Task                                                    | Status | After         |
 | ----- | ------------------------------------------------------- | ------ | ------------- |
 | M5.1  | [World census](m5/01-world-census.md)                   | todo   |               |
-| M5.2  | [Foliage surface](m5/02-foliage-surface.md)             | todo   | M5.1          |
-| M5.3  | [Trees](m5/03-trees.md)                                 | todo   | M5.2          |
-| M5.4  | [Foliage levels and impostors](m5/04-foliage-levels.md) | todo   | M5.3          |
-| M5.5  | [Scatter](m5/05-scatter.md)                             | todo   | M5.2          |
-| M5.6  | [Ground overlay and roads](m5/06-ground-overlay.md)     | todo   | M5.1          |
-| M5.7  | [Clustered decals](m5/07-clustered-decals.md)           | todo   | M5.1          |
-| M5.8  | [GPU particles](m5/08-gpu-particles.md)                 | todo   | M5.1          |
-| M5.9  | [Particle import](m5/09-particle-import.md)             | todo   | M5.8          |
-| M5.10 | [Water](m5/10-water.md)                                 | todo   | M5.1          |
-| M5.11 | [Retail world out](m5/11-retail-world-out.md)           | todo   | M5.3 to M5.10 |
-| M5.12 | [Close](m5/12-close.md)                                 | todo   | all           |
+| M5.2  | [GPU-resident scene](m5/02-gpu-resident-scene.md)       | todo   | M5.1          |
+| M5.3  | [Foliage surface](m5/03-foliage-surface.md)             | todo   | M5.1          |
+| M5.4  | [Trees](m5/04-trees.md)                                 | todo   | M5.2, M5.3    |
+| M5.5  | [Foliage levels and impostors](m5/05-foliage-levels.md) | todo   | M5.4          |
+| M5.6  | [Scatter](m5/06-scatter.md)                             | todo   | M5.2, M5.3    |
+| M5.7  | [Ground overlay and roads](m5/07-ground-overlay.md)     | todo   | M5.1          |
+| M5.8  | [Clustered decals](m5/08-clustered-decals.md)           | todo   | M5.1          |
+| M5.9  | [GPU particles](m5/09-gpu-particles.md)                 | todo   | M5.2          |
+| M5.10 | [Particle import](m5/10-particle-import.md)             | todo   | M5.9          |
+| M5.11 | [Water](m5/11-water.md)                                 | todo   | M5.1          |
+| M5.12 | [Retail world out](m5/12-retail-world-out.md)           | todo   | M5.4 to M5.11 |
+| M5.13 | [Close](m5/13-close.md)                                 | todo   | all           |
 
 ## Decisions
 
-Owner decisions of 2026-11-30. The full entries, dated, are in the
+Owner decisions of 2026-11-30 (decision 10 and the changes to 2, 4 and 7 from the plan's review the
+same day). The full entries, dated, are in the
 [README's decisions](../README.md#decisions); tasks cite them by number.
 
 1. **Trees are placed, not generated.** Every vanilla tree is a placed object (`Object.isOvergrowth
@@ -35,9 +37,10 @@ Owner decisions of 2026-11-30. The full entries, dated, are in the
    from their collision. Replaces PLAN.md's "overgrowth generated on the GPU"; only the undergrowth
    is generated (decision 3).
 2. **Trees are GPU-scene instances.** No vegetation system of their own: an overgrowth adapter in the
-   Vulkan flavour adopts the tree objects as retail does and registers each once as a *persistent*
-   instance (live without a touch, culled on the GPU), a general scene concept. Its foliage material
-   comes from the static import. Retail's baked tree shadow becomes the instance's visibility.
+   Vulkan flavour adopts the tree objects as retail does and registers each once as an instance of
+   the GPU-resident scene (decision 10), live without a touch. Its foliage material comes from the
+   static import. Retail's baked tree shadow becomes the instance's visibility if M5.1 finds it still
+   worth having beside M6's cascaded shadows.
 3. **Undergrowth is scattered on the GPU each frame.** A native scatter system: layers of density
    textures in world space with rules (meshes, density, scale range, normal alignment, ground tint),
    generated each frame for the cells within range by a compute pass with a deterministic hash per
@@ -46,8 +49,10 @@ Owner decisions of 2026-11-30. The full entries, dated, are in the
    hardware includes GPUs without them).
 4. **Foliage levels end in impostors.** Leaf cards are thinned with their area kept rather than
    simplified by meshoptimizer, and the last level is an octahedral impostor baked on the GPU at
-   load, levels crossfaded by dithering. The impostor level is generic: any mesh may end its chain
-   with one, which M6's draw distance reuses. Retail's `_lod` templates stay unused.
+   load, levels crossfaded by dithering on the GPU. The impostor level is generic: any mesh may end
+   its chain with one, as a level whose part is a quad with an impostor material, drawn through the
+   scene's bins like any other level; M6's draw distance reuses it. Retail's `_lod` templates stay
+   unused.
 5. **Roads draw into a ground overlay.** Clipmap levels around the camera hold colour, normal,
    roughness and coverage; road meshes are rendered into them from above as the camera moves, and
    the ground blends them into its inputs before lighting. The ground knows overlay layers, not
@@ -58,15 +63,30 @@ Owner decisions of 2026-11-30. The full entries, dated, are in the
    clustered lights use it.
 7. **Particles live on the GPU.** Native emitters (spawn, initial ranges, forces, curves as small
    tables, heightfield collision; billboard, velocity-aligned, ribbon and mesh draws) are simulated
-   in compute, sorted by depth in one GPU sort, and drawn premultiplied so additive and blended
-   particles share one stream; lit by the sun and the ambient, softened against depth. The retail
-   import converts the templates; an adapter implements `IParticleSystemManager`.
+   in compute, sorted by depth in the scene's one GPU sort of blended draws (decision 10), so they
+   interleave with transparent meshes, and drawn premultiplied so additive and blended particles
+   share one stream; lit by the sun and the ambient, softened against depth (M6's clustered lights
+   are looked up on the froxel grid). The engine's queries are answered from the emitters' CPU
+   state, never by reading the GPU back. The retail import converts the templates; an adapter
+   implements `IParticleSystemManager`.
 8. **Water is a surface material.** Scrolling normals, Fresnel against the captured sky cube,
    refraction and absorption from a copy of the opaque scene's colour and depth, shore depth from
    the heightfield; with an optional infinite plane (a sea level) for M6's draw distance. The retail
    import converts the water statics and the terrain object's water settings.
 9. **Weather is out of scope.** Storms, lightning and rain are not ported; their pass stays logged
    and skipped. Rain cannot be reached in 1.50 anyway (`Rain/RainManager.h`).
+10. **The scene is GPU-resident.** The CPU hands the scene changes only: instances added, removed,
+    moved, shown or hidden, and their per-instance parameters (fade and draw distances, opacity,
+    flags). Instances stay live until hidden or removed, with no touch per frame; what the engine's
+    walk still decides each frame is handed over as changes. The GPU decides each frame what draws:
+    view and distance culling, the fade, the level and its crossfade, and the draws are compacted
+    by a count pass and a prefix sum, so the CPU sizes no bin. Producers on the GPU (the scatter,
+    mesh particles) write ranges of a transient instance stream read by the same culling, levels,
+    bins and shading. Blended draws, transparent mesh parts and particles alike, are sorted by depth
+    in one GPU sort and drawn in that order. Culling takes a list of views, so M6's shadow cascades
+    reuse it. Per-cluster culling, a visibility buffer and occlusion stay M6's, decided with its
+    two-phase occlusion. A depth prepass for cut-out surfaces comes with the scene if M5.1's
+    overdraw numbers for grass and leaves ask for one.
 
 ## Summary
 
@@ -91,6 +111,9 @@ Starting points, from M3, M4 and a first read (nothing run yet; M5.1 checks it):
 - The undergrowth's load reads per-patch records of `terraindata.raw` through the terrain adapter
   (M4.6); its scatter takes the world-space textures instead (M4 decision 8).
 - The adapter's overgrowth and undergrowth occlusion queries (`+0x38`, `+0x3C`) answer "not
-  occluded" (M3.7); M5.3 and M5.5 find out whether anything still asks.
+  occluded" (M3.7); M5.4 and M5.6 find out whether anything still asks.
+- The scene is CPU-planned: each live instance is touched every frame, the CPU sums each bin's
+  capacity and sorts and records the transparent draws, and only the CPU writes instances. M5's
+  scale and its GPU producers need it GPU-resident first (decision 10, M5.2).
 - Retail sizes, for scale: overgrowth about 5k lines, undergrowth 4k, roads 5k, decals 4k, particles
   about 13k.

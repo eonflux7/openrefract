@@ -1,6 +1,6 @@
-# M5.9 Particle import
+# M5.10 Particle import
 
-Status: see the [index](../m5-world.md). After M5.8.
+Status: see the [index](../m5-world.md). After M5.9.
 
 ## Scope
 
@@ -13,7 +13,8 @@ The vanilla effects through the native particles (decision 7).
   retail's sake. What is not converted is listed in the notes.
 - **The adapter.** `IParticleSystemManager` and the particle systems the engine creates implemented
   over native emitter instances: creation, attachment, placement, stop, the engine's queries
-  answered as M5.1 finds they must be, and level unload. Retail's CPU simulation is not run.
+  answered from the emitters' CPU state as M5.1 finds they must be, and level unload. Retail's CPU
+  simulation is not run.
 - First-person effects (muzzle flashes, the held weapon's smoke) through the overlay.
 
 ## Done when

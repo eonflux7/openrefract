@@ -79,7 +79,9 @@ the foliage shading model and far levels that end in impostors; the undergrowth 
 GPU, not by retail's per-cell CPU placement; roads draw into a ground overlay that the ground shades
 with its own inputs; decals are clustered, projected onto any surface that accepts them; particles
 are simulated, sorted and drawn on the GPU, first-person ones included; and water draws with its own
-surface material. All of it through the native materials and the GPU scene, on several maps, with
+surface material. All of it through the native materials and the GPU scene, made GPU-resident
+first: the CPU hands it changes only, the GPU decides what draws and sorts every blended draw, and
+compute can add instances to it. On several maps, with
 retail's draw units for these systems out of the Vulkan build. Weather (storms, lightning and rain)
 is out of scope: its pass stays logged and skipped.
 
@@ -90,7 +92,8 @@ Tasks: [progress/m5-world.md](progress/m5-world.md)
 Goal: the look we want.
 
 Done when: clustered lighting for point lights on M5's froxel grid (replacing retail's per-object
-light gathering), two-phase occlusion culling against a depth pyramid (moved from M3), cascaded shadows, ambient
+light gathering), two-phase occlusion culling against a depth pyramid (moved from M3), with
+per-cluster culling or a visibility buffer decided alongside it, cascaded shadows, ambient
 occlusion, anti-aliasing, fog, glow and the sun flare, a physical sky and atmosphere with clouds
 (replacing the sky dome), reflections (screen-space over the captured sky cube, with local probes
 and ray tracing unlikely, since the renderer targets mid-budget PCs), and tonemapping are in, and the visual

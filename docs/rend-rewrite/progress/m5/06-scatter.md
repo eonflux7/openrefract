@@ -1,6 +1,6 @@
-# M5.5 Scatter
+# M5.6 Scatter
 
-Status: see the [index](../m5-world.md). After M5.2.
+Status: see the [index](../m5-world.md). After M5.2 and M5.3.
 
 ## Scope
 
@@ -13,8 +13,10 @@ A native scatter system for ground cover, and the vanilla undergrowth through it
 - **Generation.** Each frame a compute pass walks the cells within range of the view, places
   candidates in each cell by a deterministic hash of the cell (stable as the camera moves), keeps
   those the density allows, puts them on the heightfield with its normal (M4 decision 8), thins and
-  fades them with distance, culls them against the view and writes indirect draws. Nothing is kept
-  between frames; a cache is added only if measurements ask for one.
+  fades them with distance and writes them into its range of the scene's transient instance stream
+  (M5.2), which culls them for each view, chooses their levels and draws them with the rest. Nothing
+  is kept between frames; a cache is added only if measurements ask for one. The generation keeps
+  to cells within range of the camera; the shadow views (M6) cull the same instances.
 - **Drawing** with the foliage surface and its wind, the baked shadow and occlusion from the
   terrain's world-space inputs.
 - **The import.** `Undergrowth.cfg`, `.raw` and `.dat` become layers, types and pool meshes, with

@@ -1,4 +1,4 @@
-# M5.12 Close
+# M5.13 Close
 
 Status: see the [index](../m5-world.md). After every other M5 task.
 
@@ -9,7 +9,8 @@ one), with bots and vehicles:
 
 - the scripted fly-overs and ground-level walks, extended through trees, grass, roads and water, and
   a firefight for decals and particles; validation-clean with synchronization validation;
-- Release frame times against M4.7's, with each M5 system's GPU and CPU parts listed, and its GPU
+- Release frame times against M4.7's, with each M5 system's GPU and CPU parts listed (the scene's
+  CPU cost per frame among them, which no longer grows with the static instances), and its GPU
   memory against M5.1's budgets;
 - a map reload, leaving no M5 resources behind;
 - the menu over the scene;

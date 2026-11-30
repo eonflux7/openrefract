@@ -1437,3 +1437,13 @@ Newest last. A decision that replaces an earlier one says so.
   premultiplied on the GPU. Water is a surface material with refraction from a copy of the opaque
   scene and an optional infinite sea plane. Weather (storms, lightning, rain) is out of scope and
   stays skipped (owner decision, M5).
+- 2026-11-30: The GPU scene becomes GPU-resident before M5 builds on it (progress/m5-world.md,
+  decision 10; new task M5.2, later tasks renumbered). CPU-written instance data stays (the engine
+  owns the game state), but the CPU hands over changes only: no per-frame touch, no CPU bin sizing.
+  The GPU culls by view and draw distance, fades, chooses levels and their dithered crossfade, and
+  compacts the draws with a prefix sum; compute producers (scatter, mesh particles) write a transient
+  instance stream through the same path; transparent parts and particles share one GPU depth sort;
+  culling takes a list of views for M6's shadows. Impostors are an ordinary last level. Engine
+  queries about particles are answered from CPU emitter state, never by readback. Per-cluster
+  culling and a visibility buffer are left to M6 with occlusion: cut-out foliage, most of M5's
+  pixels, gains little from a visibility buffer (owner decision, M5 review).
