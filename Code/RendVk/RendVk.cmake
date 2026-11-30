@@ -73,7 +73,9 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Scatter/Scatter.cpp"
         "${BF2_REND_VK_DIR}/Overlay/Overlay.cpp"
         "${BF2_REND_VK_DIR}/Froxel/Froxel.cpp"
-        "${BF2_REND_VK_DIR}/Decal/Decal.cpp")
+        "${BF2_REND_VK_DIR}/Decal/Decal.cpp"
+        "${BF2_REND_VK_DIR}/Particle/Particle.cpp"
+        "${BF2_REND_VK_DIR}/Scene/ParticleTest.cpp")
 
     foreach(rel IN LISTS BF2_REND_VK_REPLACED)
         list(FIND BF2_RENDDX9_STATIC_SOURCES "${BF2_ROOT}/${rel}" found)
@@ -185,7 +187,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     # with C++ that material.slang and lighting.slang include (Material/Blocks.h, Light/Blocks.h), through -I on Code/RendVk.
     set(BF2_REND_VK_SHADERS check ui scene standardscene staticlayersscene sky materialcheck
         terrainsurfacecheck environment cull lightcheck spheres heightfieldpasses compose groundpasses grounddraw
-        sort blended foliagescene coverage scatter overlaywrite froxelbin decalcull)
+        sort blended foliagescene coverage scatter overlaywrite froxelbin decalcull particlesim)
     set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/rendvk_shaders")
 
     # The blended pipeline's switch over the models' functions (sources stage,
@@ -253,7 +255,7 @@ public SurfaceInputs blendedSurface(uint model, MeshPush push, MeshDraw d, Surfa
     # write results through it from compute. Vulkan allows the aliasing, which is of one descriptor
     # type; for them alone warning 39001 ("explicit binding overlap") is off.
     set(BF2_REND_VK_WRITABLE_BUFFERS heightfieldpasses compose groundpasses grounddraw coverage scatter froxelbin
-        decalcull)
+        decalcull particlesim)
     foreach(name IN LISTS BF2_REND_VK_SHADERS)
         set(src "${BF2_REND_VK_DIR}/Shaders/${name}.slang")
         set(spv "${shader_dir}/${name}.spv")

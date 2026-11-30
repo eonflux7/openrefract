@@ -484,6 +484,13 @@ and the culling pass only removed those outside the view. Occlusion culling is M
   its statistics in the count buffer, read back with them (`gpuscene::wasVisible`, up to three frames
   old); an instance added with `worldDecals` takes world decals (Decals below), and `tables()` hands a
   GPU pass the instance and data tables.
+- *Quad draws (M5.9)*: one producer on the GPU, the particles (Particles below), appends its own
+  records and keys to the blended list during the culling pass (`setQuadWriter`), a record whose
+  first word has `kQuadRecord` set. The sort's draw pass makes a run of them one draw of up to
+  `kQuadRun` quads, its first instance its sorted place with that bit, and `blended.slang` draws
+  such a draw through the particles' path (`MeshPush::blendedValues` names the sorted values).
+  The writer also fills a second list for the overlay, sorted and drawn in the overlay bucket after
+  its parts.
 The timing file's counts add `gpuscene prepass bins`, `gpuscene stream rows`, the blended draws and
 the dropped blended draws (past the list's capacity), and the walk's `scene walk roots` (synced
 this frame), `objects`, `geometries`, `shown`, `pushes` and `records` (roots known), with the check
@@ -1222,6 +1229,77 @@ The timing file's counts add `decals live`, its `cpu:decals` item times the CPU 
 are timed as `decal cull` and `froxel bin`. `tools/rendvk/decals.txt` fires bursts into the ground and
 around the spawn on Dalian Plant and then waits through three minutes of the bots' fight.
 
+### Particles
+
+Since M5.9 particles are simulated, sorted and drawn on the GPU (`Particle/Particle.h`,
+`Shaders/particlesim.slang`, `particle.slang`, `particledraw.slang`; M5 decisions 7 and 17). An
+*emitter* is a description and an *instance* is one placed by its owner:
+
+- **The emitter.** Spawning by a rate, by bursts (a time, a count, an interval, repeats) and by the
+  distance its instance moves, for a duration after a delay (0: until stopped); the shape new
+  particles start in (a point, a sphere, a box, a disc), a cone about a direction, ranges of speed,
+  lifetime, size, rotation, spin and colour (a random mix of two), and a share of the instance's
+  velocity; gravity, and drag towards the wind's velocity times a share (the wind's direction at the
+  speed its gusts travel, Wind); curves over the life (colour, opacity, size, spin, gravity, drag),
+  piecewise linear keys baked into 32 samples each; collision, bounce (with friction) or die, with
+  the opaque depth and with the instance's plane, and holding to that plane; living in its
+  instance's space (no collision); a texture with a grid of frames (over the life, at a rate, or one
+  at random; no texture is a soft disc); and how it draws: a billboard, a velocity-aligned quad, a
+  quad across the emitter's x and z axes (oriented), a ribbon through its particles in spawn order,
+  or a GPU-scene mesh; lit (a share of the sun and the sky), emissive (cd/m² per unit of its
+  colour), additive (0 to 1), with a volume (the corners' normals lean outward) and a softness.
+- **The instance** has its transform (set when it moves; its velocity is the move over the frame),
+  an optional plane, opacity, spawn, speed and size scales and a layer. `stop` ends its spawning,
+  `release` hands it over to be removed once finished (and stops one that spawns until stopped),
+  `remove` takes it at once; `finished` is known from the emitter's settings: no more spawning, and
+  the last spawn older than the longest life.
+- **Rings.** Each instance reserves a run of the pool (65,536 particles of 64 bytes) of its
+  emitter's capacity: given, or the rate (and the distance spawns at 60 m/s) times the longest life
+  plus the bursts that overlap a life, with a tenth spare, at most 8,192. Each frame the CPU counts
+  every live instance's spawns and uploads its record (176 bytes); new particles take the ring's
+  next slots in spawn order, overwriting the oldest, each drawn from a hash of its ordinal. 4,096
+  instances and 2,048 emitters at most.
+- **Simulation** (before the culling pass, `particle::update` from `scene::begin`): `csUpdate`, a
+  workgroup per live instance walking its ring, ages, moves and collides the live particles; depth
+  collisions reproject the particle with the last frame's camera, read the world's depth there
+  (`scene::previousDepth`) and rebuild the surface and its normal from three samples, so they
+  happen where the particle was on screen. `csEmit` then writes the new particles along the
+  instance's path over the frame, each aged by its share of the frame.
+- **Drawing.** During the culling pass the GPU scene calls the particles' quad writer
+  (`gpuscene::setQuadWriter`): `csKeys` writes each live particle in the view (each ribbon segment,
+  from a particle to the next ordinal) as a quad record and a depth key into the blended list,
+  which is sorted with the transparent parts. The sort's draw pass makes each run of quad records
+  one draw of up to 64 quads (`kQuadRun`), and the blended pipeline draws a quad's six corners
+  through `particleCorner`: the corner for the draw mode (a ribbon's ends take the tangent from
+  their neighbours, so segments meet), the frames, and the light at the corner, the sun with its
+  visibility at the particle (a map over the ground: the terrain's baked lightmap, green, handed
+  over by the terrain adapter each frame until M6's cascades) and the sky's irradiance along the
+  corner's normal leaning outward by the volume, times the colour and its curves, plus the emission.
+  The fragment stage blends two frames (or draws the soft disc), fades the particle over its
+  softness into the world's depth and towards the near plane, and writes it premultiplied through
+  the air hook, an additive one with alpha 0. Mesh particles are rows of a transient stream that
+  lists every mesh emitter's variant (8,192 rows), turned about an axis of their own, their colour
+  the tint and their opacity the instance's (below 1 the GPU scene sorts them as blended).
+- **The overlay.** An instance in the overlay layer is keyed into a second blended list, sorted and
+  drawn after the overlay bucket's parts with the overlay's frame constants, not softened. Mesh
+  particles draw in the world.
+- **The world's depth during the blended draws.** The scene depth is sampled since M5.9: before the
+  transparent bucket the world half calls `scene::readDepth`, which ends the scene pass and opens
+  it again with the depth read-only (`gfx::DepthAttachment::readOnly`; a sampled depth target rests
+  in the read-only depth layout), and the overlay draws over a depth target of its own
+  (`scene::overlay`, a pass of its own), so the world's depth survives the frame for the next
+  frame's collisions. The timing file names the passes `scene`, `scene blended` and `scene overlay`.
+
+The timing file's counts add `particles instances`, `ring slots`, `spawned`, and, read back up to
+three frames late, `alive`, `keys`, `overlay keys`, `mesh rows` and `mesh dropped`; its
+`cpu:particles` item times the CPU side and the passes are timed as `particle update`, `particle
+emit`, `particle keys`, `particle keys overlay` and `particle mesh rows`.
+`BF2_REND_VK_PARTICLE_DEBUG=1` draws every particle quad opaque magenta, `2` turns the softening off
+(until M5.14). With
+`BF2_REND_VK_PARTICLE_TEST=<n>` the scene places a row of test emitters ahead of the camera, every
+spawn times n (`Scene/ParticleTest.h`); `tools/rendvk/particles.txt` views it on Dalian Plant.
+M5.10 converts the retail templates and implements `IParticleSystemManager` over them.
+
 ### Sky
 
 Since M2.10 the sky dome draws into the scene where retail draws it, after the world queues and the
@@ -1526,6 +1604,11 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   shaders are `Shaders/decal.slang` (applied by the surfaces) and `decalcull.slang` (the frame's
   pass). The adapter is `Adapter/Decals.{h,cpp}`, with its hooks in `Geom/DecalSystem/DecalObject.cpp`
   (add) and `DecalManager.{h,cpp}` (freeRecord, resetPool).
+- `Code/RendVk/Particle/` is the particles (M5.9, Particles above): emitters, instances, rings and
+  the frame's passes (`Particle.{h,cpp}`) and the blocks shared with Slang (`Blocks.h`); its shaders
+  are `Shaders/particle.slang` (shared), `particlesim.slang` (the simulation, keys and mesh rows) and
+  `particledraw.slang` (the blended pipeline's particle path). The test scene is
+  `Scene/ParticleTest.{h,cpp}`.
 - `Code/RendVk/Scatter/` is the scatter (M5.6, Scatter above): layers, types, the ground's inputs,
   the stream and its writer (`Scatter.{h,cpp}`); its shader is `Shaders/scatter.slang`.
 - `Code/RendVk/Wind/` is the wind (M5.4, Lighting's Wind above): the settings and the frame's state

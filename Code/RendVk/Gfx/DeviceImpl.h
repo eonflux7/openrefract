@@ -166,10 +166,17 @@ struct TextureRecord
 };
 
 // Where a sampled texture rests between passes and copies: the shader-read layout, or the general
-// layout for a storage texture, which dispatches write and draws sample in the same layout (M4.2).
+// layout for a storage texture, which dispatches write and draws sample in the same layout (M4.2),
+// or for a depth target the read-only depth layout, in which a pass can test against it while its
+// draws sample it (M5.9, DepthAttachment::readOnly).
 inline VkImageLayout restLayout(const TextureDesc& desc)
 {
-    return has(desc.usage, TextureUsage::storage) ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    if (has(desc.usage, TextureUsage::storage))
+        return VK_IMAGE_LAYOUT_GENERAL;
+    const FormatInfo* const fi = formatInfo(desc.format);
+    if (fi && fi->depth)
+        return VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    return VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 }
 
 // The serial of garbage released while a frame is being recorded: that frame's, which is only

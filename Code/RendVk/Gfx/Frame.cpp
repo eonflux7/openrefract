@@ -430,6 +430,8 @@ bool CommandList::beginPass(const PassDesc& desc)
             return refuse("a stale depth target");
         if (!has(depth->desc.usage, TextureUsage::depthTarget))
             return refuse("a depth target that was not made with depthTarget");
+        if (desc.depth.readOnly && (desc.depth.depthLoad != LoadOp::load || desc.depth.stencilLoad != LoadOp::load))
+            return refuse("a read-only depth target that is not loaded");
         sizes[desc.colourCount] = {depth->desc.width, depth->desc.height};
     }
     const VkExtent2D area = sizes[0];  // the first colour target's, else the depth target's
@@ -475,11 +477,16 @@ bool CommandList::beginPass(const PassDesc& desc)
         const VkImageView view = d.attachmentView(*depth, 0, 0);
         if (!view)
             return refuse("no view for a depth target");
-        d.transition(*depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        // A read-only target is bound in the layout a sampled depth target rests in (restLayout), so
+        // the pass's draws can sample it; the barrier at the end of the pass that wrote it made those
+        // writes visible.
+        const VkImageLayout layout = desc.depth.readOnly ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                                                         : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        d.transition(*depth, layout);
         depthInfo.imageView = view;
-        depthInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        depthInfo.imageLayout = layout;
         depthInfo.loadOp = vkLoad(desc.depth.depthLoad);
-        depthInfo.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        depthInfo.storeOp = desc.depth.readOnly ? VK_ATTACHMENT_STORE_OP_NONE : VK_ATTACHMENT_STORE_OP_STORE;
         depthInfo.clearValue.depthStencil = {desc.depth.clearDepth, desc.depth.clearStencil};
         stencilInfo = depthInfo;
         stencilInfo.loadOp = vkLoad(desc.depth.stencilLoad);

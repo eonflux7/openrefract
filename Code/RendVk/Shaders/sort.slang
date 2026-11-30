@@ -149,17 +149,45 @@ void csScatter(uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID)
     }
 }
 
+// A quad record (GpuScene.h, kQuadRecord, M5.9): the particles' draws, six vertices each.
+static const uint kQuadRecord = 0x80000000;
+static const uint kQuadRun = 64;
+
+bool isQuad(uint place)
+{
+    const uint record = g_rw[push.valuesIn].Load(place * 4);
+    return (g_rw[push.records].Load(record * 16) & kQuadRecord) != 0;
+}
+
 // The draws in sorted order: draw i is the record its value names, as many vertices as its part has
-// indices, its record's index as its first instance (blended.slang).
+// indices, its record's index as its first instance (blended.slang). Since M5.9 a run of quad records
+// is one draw of a quad per instance, at most kQuadRun of them and never across a multiple of
+// kQuadRun places, its first instance its first place with kQuadRecord set; the places it covers
+// after its first write empty draws.
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void csEmit(uint3 id : SV_DispatchThreadID)
 {
     const uint count = keyCount();
-    if (id.x >= count)
+    const uint i = id.x;
+    if (i >= count)
         return;
-    const uint record = g_rw[push.valuesIn].Load(id.x * 4);
+    const uint record = g_rw[push.valuesIn].Load(i * 4);
+    const uint first = g_rw[push.records].Load(record * 16);
+    if ((first & kQuadRecord) != 0)
+    {
+        if (i % kQuadRun != 0 && isQuad(i - 1))
+        {
+            g_rw[push.args].Store4(i * 16, uint4(0, 0, 0, 0));
+            return;
+        }
+        uint n = 1;
+        while (i + n < count && (i + n) % kQuadRun != 0 && isQuad(i + n))
+            ++n;
+        g_rw[push.args].Store4(i * 16, uint4(6, n, 0, kQuadRecord | i));
+        return;
+    }
     const uint part = g_rw[push.records].Load(record * 16 + 4);
     const uint indexCount = g_rw[push.parts].Load(part * 32 + 12);
-    g_rw[push.args].Store4(id.x * 16, uint4(indexCount, 1, 0, record));
+    g_rw[push.args].Store4(i * 16, uint4(indexCount, 1, 0, record));
 }

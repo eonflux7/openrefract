@@ -9,12 +9,14 @@
 #include "../GpuScene/GpuScene.h"
 #include "../Ground/Ground.h"
 #include "../Heightfield/Heightfield.h"
+#include "../Particle/Particle.h"
 #include "../Scatter/Scatter.h"
 #include "../Overlay/Overlay.h"
 #include "../Texture/Compose.h"
 #include "../Texture/Coverage.h"
 #include "../Wind/Wind.h"
 #include "../Sky/Sky.h"
+#include "ParticleTest.h"
 #include "Spheres.h"
 
 #include <algorithm>
@@ -42,8 +44,9 @@ struct FrameConstants
     wind::gpu::WindState previousWind;
     froxel::gpu::FroxelGrid froxel;
     decal::gpu::DecalFrame decals;
+    particle::gpu::ParticleFrame particles;
 };
-static_assert(sizeof(FrameConstants) == 432, "FrameConstants matches frame.slang");
+static_assert(sizeof(FrameConstants) == 496, "FrameConstants matches frame.slang");
 
 // Shaders/scene.slang, Push.
 struct Push
@@ -62,6 +65,7 @@ struct State
 {
     gfx::Texture colour;
     gfx::Texture depth;
+    gfx::Texture overlayDepth;  // the overlay's own (M5.9), so the world's depth outlives the frame
     uint32_t width = 0;
     uint32_t height = 0;
     gfx::Pipeline tonemap;
@@ -69,13 +73,54 @@ struct State
     bool gridOn = false;
     float gridHeight = 0.0f;
     bool open = false;  // begin() opened the scene pass this frame
+    bool depthReadOnly = false;  // readDepth() opened it again with its depth read-only (M5.9)
     FrameRef frame;
     View view;
+    float viewProjection[4][4];  // the frame's, as the frame constants hold it
+    particle::gpu::ParticleFrame particles{};  // the frame's, for the overlay's constants
+    PreviousDepth previous;      // what the depth target holds from the last frame (M5.9)
     light::gpu::LightFrame light{};
     wind::gpu::WindState wind{};          // this frame's (M5.4), for the overlay's constants
     wind::gpu::WindState previousWind{};
     float ev100 = 15.0f;
 };
+
+// The inverse of the 4 by 4 matrix `m` (columns as FrameConstants holds them, or rows: the inverse of
+// the transpose is the transpose of the inverse). Zero when it has none.
+void invert(const float m[4][4], float out[4][4])
+{
+    double a[4][8];
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 8; ++c)
+            a[r][c] = c < 4 ? double(m[r][c]) : (c - 4 == r ? 1.0 : 0.0);
+    for (int c = 0; c < 4; ++c)
+    {
+        int pivot = c;
+        for (int r = c + 1; r < 4; ++r)
+            if (std::fabs(a[r][c]) > std::fabs(a[pivot][c]))
+                pivot = r;
+        if (std::fabs(a[pivot][c]) < 1e-30)
+        {
+            std::memset(out, 0, sizeof(float) * 16);
+            return;
+        }
+        for (int k = 0; k < 8; ++k)
+            std::swap(a[c][k], a[pivot][k]);
+        const double scale = 1.0 / a[c][c];
+        for (int k = 0; k < 8; ++k)
+            a[c][k] *= scale;
+        for (int r = 0; r < 4; ++r)
+            if (r != c && a[r][c] != 0.0)
+            {
+                const double f = a[r][c];
+                for (int k = 0; k < 8; ++k)
+                    a[r][k] -= f * a[c][k];
+            }
+    }
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c)
+            out[r][c] = float(a[r][c + 4]);
+}
 
 State& state()
 {
@@ -192,12 +237,14 @@ bool preparePipelines()
 bool prepareTargets(gfx::Device& device, uint32_t width, uint32_t height)
 {
     State& s = state();
-    if (s.colour && s.depth && s.width == width && s.height == height)
+    if (s.colour && s.depth && s.overlayDepth && s.width == width && s.height == height)
         return true;
     device.destroy(s.colour);
     device.destroy(s.depth);
+    device.destroy(s.overlayDepth);
     s.colour = gfx::Texture();
     s.depth = gfx::Texture();
+    s.overlayDepth = gfx::Texture();
 
     gfx::TextureDesc colour;
     colour.format = kColourFormat;
@@ -207,11 +254,18 @@ bool prepareTargets(gfx::Device& device, uint32_t width, uint32_t height)
     colour.name = "scene colour";
     gfx::TextureDesc depth = colour;
     depth.format = kDepthFormat;
-    depth.usage = gfx::TextureUsage::depthTarget;
+    // Sampled since M5.9: read in place by the blended draws (readDepth) and by the next frame's
+    // particle collisions (previousDepth).
+    depth.usage = gfx::TextureUsage::depthTarget | gfx::TextureUsage::sampled;
     depth.name = "scene depth";
+    s.previous.valid = false;
+    gfx::TextureDesc overlayDepth = depth;
+    overlayDepth.usage = gfx::TextureUsage::depthTarget;
+    overlayDepth.name = "scene overlay depth";
     s.colour = device.createTexture(colour);
     s.depth = device.createTexture(depth);
-    if (!s.colour || !s.depth)
+    s.overlayDepth = device.createTexture(overlayDepth);
+    if (!s.colour || !s.depth || !s.overlayDepth)
         return false;  // logged by the graphics layer
     s.width = width;
     s.height = height;
@@ -335,6 +389,7 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
 {
     State& s = state();
     s.open = false;
+    s.depthReadOnly = false;
     gfx::Device* device = bridge::device();
     if (!device || !preparePipelines())
     {
@@ -366,6 +421,11 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     // The view's froxel grid and the decals its surfaces apply (M5.8).
     f.froxel = froxel::grid(view, width, height);
     f.decals = decal::frame();
+    // The particles (M5.9), with the scene's depth, read while readDepth() holds it read-only.
+    f.particles = particle::frame();
+    f.particles.refs.x = device->descriptor(s.depth);
+    s.particles = f.particles;
+    std::memcpy(s.viewProjection, f.viewProjection, sizeof(s.viewProjection));
 
     // The native light, pre-exposed (Light/Blocks.h).
     const Light& l = lighting.light;
@@ -398,6 +458,13 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     spheres::update(view);
     // The scatter's stream, made again if its layers changed (M5.6).
     scatter::update();
+    // The particles' simulation (M5.9), before the culling pass keys and streams them, against the
+    // depth the last frame left.
+    {
+        const CpuTimer particleTimer("particles");
+        particletest::update(view);
+        particle::update(*cmd, view);
+    }
     {
         const CpuTimer cullTimer("gpu scene cull");
         gpuscene::cull(*cmd);
@@ -463,20 +530,71 @@ bool overlay(const View& view, FrameRef& out)
         return false;  // logged by the graphics layer
     FrameConstants f;
     writeCamera(f, view, s.width, s.height);
-    // The overlay has no grid: decals are the camera's.
+    // The overlay has no grid: decals are the camera's. Its particles are not softened: its depth is
+    // being written.
     f.froxel = froxel::gpu::FroxelGrid{};
     f.decals = decal::gpu::DecalFrame{};
+    f.particles = s.particles;
+    f.particles.refs.x = 0;
     f.light = s.light;
     f.wind = s.wind;
     f.previousWind = s.previousWind;
     std::memcpy(constants.data, &f, sizeof(f));
     out.buffer = device->descriptor(constants.buffer);
     out.offset = static_cast<uint32_t>(constants.offset);
-    gfx::ClearValues clear;
-    clear.depth = true;
-    clear.depthValue = 0.0f;  // reverse-Z: the far plane
-    cmd->clear(clear);
+    // Since M5.9 the overlay draws over a depth of its own, cleared to the far plane (reverse-Z), in a
+    // pass of its own: the world's depth stays as the world left it.
+    cmd->endPass();
+    s.depthReadOnly = false;
+    gfx::PassDesc pass;
+    pass.name = "scene overlay";
+    pass.colourCount = 1;
+    pass.colour[0].texture = s.colour;
+    pass.colour[0].load = gfx::LoadOp::load;
+    pass.depth.texture = s.overlayDepth;
+    pass.depth.depthLoad = gfx::LoadOp::clear;
+    pass.depth.clearDepth = 0.0f;
+    if (!cmd->beginPass(pass))
+    {
+        cmd->endPass();  // logged by the graphics layer
+        s.open = false;
+        return false;
+    }
     return true;
+}
+
+bool readDepth()
+{
+    State& s = state();
+    gfx::Device* const device = bridge::device();
+    gfx::CommandList* const cmd = s.open && device ? device->beginFrame() : nullptr;
+    if (!cmd)
+        return false;
+    if (s.depthReadOnly)
+        return true;
+    cmd->endPass();
+    gfx::PassDesc pass;
+    pass.name = "scene blended";
+    pass.colourCount = 1;
+    pass.colour[0].texture = s.colour;
+    pass.colour[0].load = gfx::LoadOp::load;
+    pass.depth.texture = s.depth;
+    pass.depth.depthLoad = gfx::LoadOp::load;
+    pass.depth.stencilLoad = gfx::LoadOp::load;
+    pass.depth.readOnly = true;
+    if (!cmd->beginPass(pass))
+    {
+        cmd->endPass();  // logged by the graphics layer
+        s.open = false;
+        return false;
+    }
+    s.depthReadOnly = true;
+    return true;
+}
+
+const PreviousDepth& previousDepth()
+{
+    return state().previous;
 }
 
 const light::gpu::LightFrame& light()
@@ -512,6 +630,17 @@ void end()
     if (!cmd)
         return;
     cmd->endPass();
+    s.depthReadOnly = false;
+    // What the depth target now holds, the world's (the overlay has its own), for the next frame's
+    // passes before its scene (M5.9).
+    PreviousDepth& p = s.previous;
+    p.valid = true;
+    p.depth = device->descriptor(s.depth);
+    p.width = s.width;
+    p.height = s.height;
+    p.view = s.view;
+    std::memcpy(p.viewProjection, s.viewProjection, sizeof(p.viewProjection));
+    invert(s.viewProjection, p.clipToWorld);
     light::update(*cmd);
 
     gfx::PassDesc pass;
@@ -568,6 +697,8 @@ void prepare()
     gpuscene::prepare();
     froxel::prepare();
     decal::prepare();
+    particle::prepare();
+    particletest::prepare();
     heightfield::prepare();
     ground::prepare();
     overlay::prepare();
@@ -584,6 +715,8 @@ void addCpuTime(const char* name, double ms)
 void release()
 {
     spheres::release();
+    particletest::release();
+    particle::release();
     scatter::release();
     gpuscene::release();
     decal::release();
@@ -601,9 +734,12 @@ void release()
     {
         device->destroy(s.colour);
         device->destroy(s.depth);
+        device->destroy(s.overlayDepth);
     }
     s.colour = gfx::Texture();
     s.depth = gfx::Texture();
+    s.overlayDepth = gfx::Texture();
+    s.previous.valid = false;
     s.width = s.height = 0;
 }
 

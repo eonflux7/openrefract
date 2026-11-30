@@ -99,6 +99,7 @@
 #include "../../RendVk/Overlay/Overlay.h"     // rend-rewrite: the ground overlay's frame counts (M5.7)
 #include "../../RendVk/Adapter/Roads.h"       // rend-rewrite: the roads' frame call (M5.7)
 #include "../../RendVk/Adapter/Decals.h"      // rend-rewrite: the decals' frame call (M5.8)
+#include "../../RendVk/Particle/Particle.h"  // rend-rewrite: the particles' clock and frame counts (M5.9)
 #endif
 
 #include <cstdlib>

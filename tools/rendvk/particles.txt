@@ -1,0 +1,74 @@
+# rend-rewrite particles (M5.9): the native particles' test scene (BF2_REND_VK_PARTICLE_TEST,
+# Scene/ParticleTest.h) on Dalian Plant single player, spawned at Construction Site as in spawn.txt.
+# The row of test emitters is placed 14 m ahead of the first camera, which on the spawn screen stands
+# still above the base: the row is captured there and held for 25 s for the timing (--timing: the
+# "steady" phase, the "particle" passes, the "particles" counts). The spawn then moves the camera,
+# which places the row again ahead of the soldier; spawn points inside the group are random, so the
+# new row may stand in a slope. Those captures show the first-person glow (the overlay layer). Run
+# with --skip-intros and --singleplayer-map Dalian_plant. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ env BF2_REND_VK_PARTICLE_TEST=1
+#@ expect-count 1 device destroyed after
+#@ expect particle test: row placed
+#@ show particle test:
+#@ show particle:
+timeout 300
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME.
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+capture spawn-screen
+wait-ms 1000
+capture spawn-screen-later
+# The spawn screen's camera stands still above the base: the row's steady cost.
+phase steady
+wait-ms 25000
+capture steady
+phase spawning
+# Kit 0 (Special Forces), Construction Site, DONE.
+hud-click 130 107
+wait-ms 1500
+hud-click 514 280
+wait-ms 1500
+hud-click 790 547
+wait-ms 10000
+phase spawned
+exec renderer.drawHud 0
+wait-ms 500
+# The soldier spawns looking down; positive mouse y looks up.
+move-rel 0 240
+wait-ms 500
+capture raised
+move-rel 0 240
+wait-ms 6000
+capture row
+wait-ms 1000
+capture row-later
+move-rel -300 0
+wait-ms 1500
+capture left
+move-rel 600 0
+wait-ms 1500
+capture right
+move-rel -300 0
+wait-ms 500
+phase walk
+key w 2500
+wait-ms 1000
+capture near
+phase quit
+exec renderer.drawHud 1
+key escape
+wait-ms 3000
+click 1083 19
+wait-ms 2000
+log particles: confirming the quit
+click 693 407
+wait-ms 30000
+end

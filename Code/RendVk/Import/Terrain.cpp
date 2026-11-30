@@ -9,6 +9,7 @@
 #include "TerrainMaps.h"
 
 #include "../Ground/Ground.h"
+#include "../Particle/Particle.h"
 #include "../Texture/Texture.h"
 
 #include <algorithm>
@@ -313,6 +314,7 @@ void terrainRelease(const geom::Terrain& t)
     if (s.terrain != &t)
         return;
     terrainHeightsRelease();
+    particle::setShade(particle::Shade());  // its lightmap goes below (M5.9)
     ground::releaseTree();
     ground::setSurface(kPrimaryRegion, material::Instance());
     ground::setSurface(kRingRegion, material::Instance());

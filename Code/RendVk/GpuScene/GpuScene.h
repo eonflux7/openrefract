@@ -328,6 +328,44 @@ enum class Bucket : uint8_t
     overlay,
 };
 
+// Quad draws (since M5.9): a producer on the GPU keys its own draws into the blended list, so they
+// sort with the transparent parts and are drawn by the one blended pipeline in their place. A quad
+// record is a draw record (16 bytes) whose first word has kQuadRecord set; the blended pipeline
+// draws it as one camera-facing quad of six vertices through the particles' path
+// (Shaders/particledraw.slang, Particle/Particle.h), the only producer: the rest of the record is
+// theirs. Neighbouring quad records after the sort are drawn as one draw of up to kQuadRun quads.
+// The writer is called each frame during the culling pass, once for the camera's list and once for
+// the overlay's (drawn in the overlay bucket after its parts, with the overlay's frame constants), and
+// records compute work on `cmd` that appends to the target: a record at `records`, a key (larger
+// first: ~asuint(distance) from the camera) at `keys` and the record's index as the value at
+// `values`, each at the place it takes from the count word with an atomic add; a place at or past
+// `capacity` is not written, and the writer adds one to the dropped word instead.
+constexpr uint32_t kQuadRecord = 0x80000000u;
+constexpr uint32_t kQuadRun = 64;
+
+enum class QuadList : uint8_t
+{
+    world,    // the camera's view
+    overlay,  // the overlay bucket's
+};
+
+struct QuadTarget
+{
+    QuadList list = QuadList::world;
+    uint32_t records = 0;      // bindless buffer indices
+    uint32_t keys = 0;
+    uint32_t values = 0;
+    uint32_t countBuffer = 0;  // the list's length at countOffset, the dropped count at countOffset + 4
+    uint32_t countOffset = 0;
+    uint32_t capacity = 0;
+    const scene::View* view = nullptr;  // the camera; for the overlay, the camera the keys measure from
+};
+
+using QuadWriter = void (*)(gfx::CommandList& cmd, const QuadTarget& target, void* user);
+
+// Sets the one quad writer (null: none).
+void setQuadWriter(QuadWriter writer, void* user);
+
 // Gives `model` its function in the one blended pipeline: `module`, a module the build lists in
 // BF2_REND_VK_BLENDED_MODELS (RendVk.cmake), which defines <module>Texcoords and <module>Surface
 // (Shaders/standardblended.slang is the pattern). A blended draw of a model without one is not

@@ -47,6 +47,7 @@
 #include "../Ground/Ground.h"
 #include "../Import/Terrain.h"
 #include "../Import/TerrainFile.h"
+#include "../Particle/Particle.h"
 #include "../Scene/Scene.h"
 
 #include <cmath>
@@ -507,10 +508,22 @@ void Terrain::updateWaterConstants() { ::rendvk::scene::skip("Terrain::updateWat
 void Terrain::releaseWater() {}
 
 // The world pass's first arm: the terrain, the ring included, drawn by the ground with the import's
-// surfaces (the draw gate is the console's drawPrimaryLightmaps), then the water.
+// surfaces (the draw gate is the console's drawPrimaryLightmaps), then the water. Since M5.9 it also
+// hands the particles the sun's visibility over the ground, the lightmap's green, for the next frame.
 void Terrain::renderWorldPassBegin()
 {
     update();
+    {
+        const ::rendvk::retail::TerrainGround g = ::rendvk::retail::terrainGround();
+        ::rendvk::particle::Shade shade;
+        shade.texture = g.baked.texture;
+        shade.channel = g.sunChannel;
+        shade.originX = g.baked.originX;
+        shade.originZ = g.baked.originZ;
+        shade.spacingX = g.baked.spacingX;
+        shade.spacingZ = g.baked.spacingZ;
+        ::rendvk::particle::setShade(shade);
+    }
     if (m_drawMain)
     {
         const ::rendvk::scene::CpuTimer timer("ground draw");

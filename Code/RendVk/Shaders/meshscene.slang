@@ -32,7 +32,9 @@ public struct MeshPush
     public uint drawOffset;
     public uint materialBuffer;  // material::buffer()
     public uint dataBuffer;      // the instances' joints and texture transforms
-    public uint pad0;
+    // The blended pipeline (M5.9): the sorted list's values, the record at each place, which a quad
+    // draw (GpuScene.h, kQuadRecord) reads by its place
+    public uint blendedValues;
     public uint pad1;
     public uint pad2;
 };

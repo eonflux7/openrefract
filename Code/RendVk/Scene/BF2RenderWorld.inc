@@ -41,6 +41,8 @@
                 geom::particleSystemManagerBeginFrame(
                     geom::asParticleSystemManager(geom::g_ParticleSystemManager));
             }
+            // The native particles' clock (M5.9); their simulation runs when the scene begins.
+            ::rendvk::particle::advance(static_cast<float>(m_frameTime));
 
             // The water clock, which the terrain's water reads (the D3D9 half advances it with the
             // Ra table's time).
@@ -145,9 +147,12 @@
             if (geom::g_DecalManager)
                 geom::decalAdapterFrame(static_cast<float>(m_frameTime), sw(1696));
             if (sw(1695) && geom::g_ParticleSystemManager)
-                ::rendvk::scene::skip("ParticleSystemManager::onPathDraw", "M3");
-            ::rendvk::scene::skip("queue RSMTWater", "M3");
-            if (sceneCommands)
+                ::rendvk::scene::skip("ParticleSystemManager::onPathDraw", "M5.10");
+            ::rendvk::scene::skip("queue RSMTWater", "M5.11");
+            // The blended draws read the world's depth (M5.9: the particles soften against it), so the
+            // scene pass continues with its depth read-only; the native particles are keyed into the
+            // transparent bucket's sort.
+            if (sceneCommands && ::rendvk::scene::readDepth())
                 ::rendvk::gpuscene::draw(*sceneCommands, ::rendvk::gpuscene::Bucket::transparent);
             ::rendvk::scene::skip("queue additive (the bundled glows)", "M6");
             ::rendvk::scene::skip("queue RSMTFogTransparentPass", "M3");
@@ -185,10 +190,11 @@
                 if (overlayOpen)
                     ::rendvk::gpuscene::draw(*sceneCommands, ::rendvk::gpuscene::Bucket::overlay, &overlayFrame);
             }
-            ::rendvk::scene::skip("first-person queues (particles)", "M5");
+            ::rendvk::scene::skip("first-person queues (particles)", "M5.10");
             renderQueuesDiscard();
             ::rendvk::gpuscene::endFrame();
             ::rendvk::scatter::endFrame();
+            ::rendvk::particle::endFrame();
             ::rendvk::overlay::endFrame();
 
             if (sceneCommands)

@@ -115,10 +115,36 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting);
 // The constants of the scene begun last (frame.slang).
 FrameRef frame();
 
-// Starts the overlay inside the open scene pass (M3.11): clears depth and writes frame constants
-// for `view`, with the scene's light, into `frame`. What is drawn with them after this sits over
-// the world. Returns false, and clears nothing, when the scene is not open this frame.
+// Starts the overlay inside the open scene (M3.11): writes frame constants for `view`, with the
+// scene's light, into `frame`, and continues the scene's colour in a pass over a depth of the
+// overlay's own, cleared (since M5.9; before, the world's depth was cleared), so the world's depth
+// outlives the frame. What is drawn with them after this sits over the world. Returns false when the
+// scene is not open this frame.
 bool overlay(const View& view, FrameRef& frame);
+
+// Lets the draws from here on read the world's depth (M5.9: the particles' softening; water later):
+// the scene pass is ended and opened again with its depth read-only, which the frame constants'
+// particle block names (Particle/Blocks.h, ParticleFrame::refs.x). Nothing drawn after it may write
+// depth until overlay(). Returns false when the scene is not open; later calls in the frame do
+// nothing.
+bool readDepth();
+
+// The scene's depth as the last frame left it, for passes before this frame's scene pass that read
+// it (M5.9: the particles' collisions): the depth target (bindless index, read-only depth layout),
+// that frame's camera and the world-to-clip matrix it was drawn with and its inverse (both columns,
+// y down, as the frame constants hold them). `valid` is false before a first frame, after the
+// targets were made again and in a frame the scene did not draw.
+struct PreviousDepth
+{
+    bool valid = false;
+    uint32_t depth = 0;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    View view;
+    float viewProjection[4][4];
+    float clipToWorld[4][4];
+};
+const PreviousDepth& previousDepth();
 
 // The light block of the scene begun last (Light/Blocks.h), as the frame constants hold it.
 const light::gpu::LightFrame& light();

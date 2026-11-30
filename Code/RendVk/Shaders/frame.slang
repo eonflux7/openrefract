@@ -2,7 +2,8 @@
 // the shaders that draw into the scene. They live in the frame's transient memory and are read
 // through the bindless table: a pass gets the buffer index and byte offset (scene::frame()) in its
 // push constants. Since M5.2 it holds the air hook too (air); since M5.4 the wind; since M5.8 the
-// view's froxel grid and the decals the surfaces apply (decal.slang).
+// view's froxel grid and the decals the surfaces apply (decal.slang); since M5.9 what the particles
+// draw with (particledraw.slang).
 module frame;
 
 import bindless;
@@ -11,6 +12,7 @@ import wind;
 import froxel;
 
 #include "Decal/Blocks.h"
+#include "Particle/Blocks.h"
 
 public struct FrameConstants
 {
@@ -33,6 +35,10 @@ public struct FrameConstants
     // the overlay's frame has none.
     public FroxelGrid froxel;
     public DecalFrame decals;
+
+    // The particles (M5.9, Particle/Blocks.h): their buffers, the scene's depth while it is read-only,
+    // and the sun's visibility over the ground.
+    public ParticleFrame particles;
 };
 
 public FrameConstants loadFrame(uint buffer, uint offset)

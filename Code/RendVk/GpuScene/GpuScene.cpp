@@ -174,7 +174,8 @@ struct Push
     uint32_t drawOffset;
     uint32_t materialBuffer;
     uint32_t dataBuffer;
-    uint32_t pad[3];
+    uint32_t blendedValues;  // the blended pipeline: the sorted list's values (M5.9, quad draws)
+    uint32_t pad[2];
 };
 static_assert(sizeof(Push) == 48, "Push matches meshscene.slang");
 
@@ -636,6 +637,11 @@ struct State
     gfx::Pipeline cullPipeline;
     // What the culling pass writes for each view: the camera's now, M6's shadow views later.
     std::vector<ViewOutput> views = std::vector<ViewOutput>(1);
+    // The quad writer (setQuadWriter, M5.9) and the overlay's blended list, which holds its quads
+    // alone (its statistics at offset 0 of its count buffer).
+    QuadWriter quadWriter = nullptr;
+    void* quadUser = nullptr;
+    ViewOutput overlayQuads;
 
     uint32_t changedTransforms = 0;
     uint32_t changedJoints = 0;
@@ -1883,6 +1889,7 @@ void beginFrame()
     s.built = false;
     for (ViewOutput& v : s.views)
         v.culled = v.blendedReady = false;
+    s.overlayQuads.blendedReady = false;
     s.movedLast.swap(s.moved);
     s.moved.clear();
     s.overlay.clear();
@@ -2082,6 +2089,20 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& view)
             push.visibilityOffset = 0;
             cmd.dispatch(s.cullPipeline, &push, sizeof(push), (st.capacity + 63) / 64, 1, 1, "cull stream");
         }
+    // The quads keyed into the same list (M5.9).
+    if (s.quadWriter)
+    {
+        QuadTarget t;
+        t.list = QuadList::world;
+        t.records = push.blendedRecords;
+        t.keys = push.blendedKeys;
+        t.values = push.blendedValues;
+        t.countBuffer = push.countBuffer;
+        t.countOffset = static_cast<uint32_t>(v.statsOffset + kBlendedCountOffset);
+        t.capacity = kBlendedCapacity;
+        t.view = &view;
+        s.quadWriter(cmd, t, s.quadUser);
+    }
     v.culled = true;
     sortBlended(cmd, v);
     if (v.statsReadback[ring] && cmd.copy(v.counts.buffer, v.statsOffset, v.statsReadback[ring], 0, statsBytes))
@@ -2132,6 +2153,30 @@ void writeStreams(gfx::CommandList& cmd)
         t.frame = s.frame;
         st.writer(cmd, t, st.user);
     }
+}
+
+// The overlay's blended list (M5.9): the quad writer's overlay quads alone, sorted back to front from
+// the camera `view`. Not drawn this frame when a buffer cannot be had.
+void sortOverlayQuads(gfx::CommandList& cmd, const scene::View& view)
+{
+    State& s = state();
+    gfx::Device* const device = bridge::device();
+    ViewOutput& v = s.overlayQuads;
+    if (!s.quadWriter || !makeBlended(*device, v) || !v.counts.reserve(*device, sizeof(GpuStats)))
+        return;
+    v.statsOffset = 0;
+    cmd.fill(v.counts.buffer, 0, sizeof(GpuStats), 0);
+    QuadTarget t;
+    t.list = QuadList::overlay;
+    t.records = device->descriptor(v.blendedRecords);
+    t.keys = device->descriptor(v.blendedKeys[0]);
+    t.values = device->descriptor(v.blendedValues[0]);
+    t.countBuffer = device->descriptor(v.counts.buffer);
+    t.countOffset = kBlendedCountOffset;
+    t.capacity = kBlendedCapacity;
+    t.view = &view;
+    s.quadWriter(cmd, t, s.quadUser);
+    sortBlended(cmd, v);
 }
 
 // The culling pass over a list of views, each into its own outputs (State::views): the camera's
@@ -2192,6 +2237,7 @@ void cull(gfx::CommandList& cmd)
     }
     writeStreams(cmd);
     cullViews(cmd, &view, 1);
+    sortOverlayQuads(cmd, view);
 }
 
 namespace {
@@ -2223,7 +2269,8 @@ uint32_t drawItems(gfx::CommandList& cmd, std::vector<Item>& items, const scene:
               static_cast<uint32_t>(table.offset),
               material::buffer(),
               device->descriptor(s.dataRows.buffer),
-              {0u, 0u, 0u}};
+              0u,
+              {0u, 0u}};
     uint32_t pipeline = 0;
     bool own = false;
     uint32_t boundMesh = ~0u;
@@ -2278,7 +2325,8 @@ void draw(gfx::CommandList& cmd, Bucket bucket, const scene::FrameRef* overlayFr
                         0u,
                         material::buffer(),
                         device->descriptor(s.dataRows.buffer),
-                        {0u, 0u, 0u}};
+                        0u,
+                        {0u, 0u}};
         // The cut-out bins' depth first, so every bin after it is shaded only where it is seen.
         uint32_t pipeline = 0;
         for (uint32_t b : s.drawOrder)
@@ -2318,7 +2366,29 @@ void draw(gfx::CommandList& cmd, Bucket bucket, const scene::FrameRef* overlayFr
     }
     if (bucket == Bucket::overlay)
     {
-        s.overlayDraws += drawItems(cmd, s.overlay, frame, overlayFrame ? *overlayFrame : frame);
+        const scene::FrameRef own = overlayFrame ? *overlayFrame : frame;
+        s.overlayDraws += drawItems(cmd, s.overlay, frame, own);
+        // The overlay's quads after its parts, with the overlay's view (M5.9).
+        ViewOutput& q = s.overlayQuads;
+        if (q.blendedReady && s.blendedPipeline)
+        {
+            q.blendedReady = false;
+            const Push push{own.buffer,
+                            own.offset,
+                            device->descriptor(s.meshRecords.buffer),
+                            device->descriptor(s.partRecords.buffer),
+                            device->descriptor(s.instanceRecords.buffer),
+                            device->descriptor(q.blendedRecords),
+                            0u,
+                            material::buffer(),
+                            device->descriptor(s.dataRows.buffer),
+                            device->descriptor(q.blendedValues[0]),
+                            {0u, 0u}};
+            cmd.setPipeline(s.blendedPipeline);
+            cmd.pushConstants(&push, sizeof(push));
+            cmd.drawIndirect(q.blendedArgs, 0, q.counts.buffer, kBlendedCountOffset, kBlendedCapacity);
+            s.transparentDraws += 1;
+        }
         return;
     }
     // The blended list, sorted back to front, in the one blended pipeline.
@@ -2334,7 +2404,8 @@ void draw(gfx::CommandList& cmd, Bucket bucket, const scene::FrameRef* overlayFr
                     0u,
                     material::buffer(),
                     device->descriptor(s.dataRows.buffer),
-                    {0u, 0u, 0u}};
+                    device->descriptor(v.blendedValues[0]),
+                    {0u, 0u}};
     cmd.setPipeline(s.blendedPipeline);
     cmd.pushConstants(&push, sizeof(push));
     cmd.drawIndirect(v.blendedArgs, 0, v.counts.buffer, v.statsOffset + kBlendedCountOffset, kBlendedCapacity);
@@ -2368,6 +2439,7 @@ void endFrame()
     s.overlay.clear();
     for (ViewOutput& v : s.views)
         v.culled = v.blendedReady = false;
+    s.overlayQuads.blendedReady = false;
     gfx::Device* const device = bridge::device();
     if (device)
     {
@@ -2488,6 +2560,7 @@ void release()
     s.binRecords.release(device);
     for (ViewOutput& v : s.views)
         v.release(device);
+    s.overlayQuads.release(device);
     if (device)
         device->destroy(s.streamCounts);
     s.streamCounts = gfx::Buffer();
@@ -2508,6 +2581,13 @@ void release()
         for (auto& v : m.variantBins)
             v.clear();
     }
+}
+
+void setQuadWriter(QuadWriter writer, void* user)
+{
+    State& s = state();
+    s.quadWriter = writer;
+    s.quadUser = user;
 }
 
 bool wasVisible(InstanceId id)

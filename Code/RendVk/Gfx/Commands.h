@@ -74,6 +74,11 @@ struct DepthAttachment
     LoadOp stencilLoad = LoadOp::load;
     float clearDepth = 1.0f;
     uint8_t clearStencil = 0;
+    // Tested but never written (since M5.9): the pass binds it in the read-only depth layout, where a
+    // depth target made with TextureUsage::sampled also rests, so the pass's draws may sample it
+    // (Device::descriptor) while they test against it. Its loads must be `load`, and no pipeline
+    // drawn in the pass may write depth or stencil.
+    bool readOnly = false;
 };
 
 // The render area is the size of the first colour target at its mip level (of the depth target if
