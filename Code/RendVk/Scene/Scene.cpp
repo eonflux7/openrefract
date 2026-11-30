@@ -8,6 +8,7 @@
 #include "../Ground/Ground.h"
 #include "../Heightfield/Heightfield.h"
 #include "../Scatter/Scatter.h"
+#include "../Overlay/Overlay.h"
 #include "../Texture/Compose.h"
 #include "../Texture/Coverage.h"
 #include "../Wind/Wind.h"
@@ -405,6 +406,11 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     compose::update(*cmd);
     // Cut-out textures queued for coverage-preserving mips since the last frame (M5.4).
     coverage::update(*cmd);
+    // The ground overlay's levels around the camera (M5.7), which the ground's draw reads.
+    {
+        const CpuTimer overlayTimer("overlay update");
+        overlay::update(*cmd, view);
+    }
 
     gfx::PassDesc pass;
     pass.name = "scene";
@@ -547,6 +553,7 @@ void prepare()
     gpuscene::prepare();
     heightfield::prepare();
     ground::prepare();
+    overlay::prepare();
     compose::prepare();
     sky::prepare();
 }
@@ -562,6 +569,7 @@ void release()
     spheres::release();
     scatter::release();
     gpuscene::release();
+    overlay::release();
     ground::release();
     heightfield::release();
     compose::release();

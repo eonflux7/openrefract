@@ -120,11 +120,11 @@
             if (sceneCommands)
                 ::rendvk::scene::drawDebugViews(*sceneCommands);
 
-            // The roads (M3). The compiled-road queue the ObjectDrawer filled is emptied whether or
-            // not the pass is on: nothing else drains it, and it holds raw pointers into the level.
-            if (sw(1700))
-                ::rendvk::scene::skip("roads (roadQueuePass, RoadCompiledRenderer, RoadEditableRenderer)",
-                                      "M3");
+            // The roads (M5.7) draw through the ground overlay, which the ground blended in above: the
+            // frame's call places the compiled roads' writers and switches the overlay with the pass's
+            // switch and the renderer's drawRoads (Adapter/Roads.cpp). The compiled-road queue is
+            // emptied unread: nothing else drains it, and it holds raw pointers into the level.
+            ::rendvk::retail::roadsRender(sw(1700) && rendererRenderSwitch(0x6A4) != 0);
             geom::roadCompiledRendererDiscard();
 
             // The sky dome (M2.10) into the pixels nothing drew, then the flare's pass 0, which draws
@@ -185,6 +185,7 @@
             renderQueuesDiscard();
             ::rendvk::gpuscene::endFrame();
             ::rendvk::scatter::endFrame();
+            ::rendvk::overlay::endFrame();
 
             if (sceneCommands)
             {

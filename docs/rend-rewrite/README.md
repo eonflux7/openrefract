@@ -775,7 +775,7 @@ What the object keeps, with retail's console semantics: the sun and GI colours (
 and a half, clamped), the ambient and GI high and low colours, the far tiling, the draw gates and
 render style, and the water's colours, scroll, speed, normal map and specular values in its record
 and material block. The native lighting takes its sun from the light manager (`Scene/SceneLight.cpp`);
-the roads and the water statics read the terrain's until M5. The per-patch answers (height range,
+the water statics read the terrain's until M5 (the roads no longer do since M5.7: the ground lights them). The per-patch answers (height range,
 colour map, lightmap, no-detail flag) that only retail's undergrowth read stop with a log line since
 M5.6, whose undergrowth reads the stitched maps instead (Scatter below). The water's setup, constants and draw are logged once and not done (M5). The slots only
 retail's own load and draw reach (`buildSurroundingGeometry`, `buildLegacyBaseGridVertexTable`,
@@ -1086,6 +1086,74 @@ upload, and the editor's rebuild for a level without `Undergrowth.dat` (logged).
 `tools/rendvk/grass.txt` views Dalian Plant's ambient grass standing, prone, in the wind, after a
 step, from above, zoomed, and with the range halved and the grass switched off.
 
+### Ground overlay
+
+Since M5.7 what is painted onto the ground (roads, flat markings) is drawn into the ground overlay
+(`Overlay/Overlay.h`, `Shaders/overlay.slang`, `overlaywrite.slang`; M5 decisions 5 and 15) and the
+ground blends it into its own inputs, so nothing floats, sinks or fights the ground in depth.
+
+- **Levels.** A clipmap of 1024² levels from 2 cm a texel, each twice the one before, as many as
+  reach past the view's range (8 for retail's ranges: out to 1.3 km, 64 MB): two layers of two 2D
+  arrays, the colour (RGBA8 sRGB, premultiplied, alpha the coverage) and the material (the normal's
+  x and z as n × 0.5 + 0.5 and the roughness, premultiplied). A level's window follows the camera in
+  steps of 16 texels and scrolls toroidally: a texel holds whichever world texel of the window falls
+  on it modulo 1024, and the ground samples with wrapping, so a move redraws only the rows and columns
+  it uncovered.
+- **Drawing.** Before the scene pass (`overlay::update`, after the composed textures) each level that
+  moved or has changed rectangles opens a pass on its layers and, for each rectangle (split where the
+  window wraps), clears it and draws the writers' pieces that reach it from above, in order, blended
+  "over" with premultiplied results. At most two levels' worth of texels a frame, finest first; a level
+  past the budget keeps its window and what it holds, and one never drawn is not sampled.
+- **Writers.** A mesh is a vertex range of the geometry pool read through attribute descriptions
+  (position, two texture coordinate sets, a coverage) and 16-bit indices, cut into pieces with their
+  bounds and a standard surface each; a writer places a mesh with a transform and an order. The
+  write pass evaluates the standard surface as on a mesh facing up (its tangent frame from the screen
+  derivatives): its base colour, normal and roughness are what the writer leaves, its coverage the
+  vertex's times the surface's alpha (blended; 1 opaque; 0 where a cut-out clips). A surface's set 0
+  reads the mesh's first set, any other its second. Adding or removing a writer redraws its
+  rectangle; `invalidate` redraws everything (materials whose blocks changed).
+- **The ground.** `psGround` takes the level whose texel matches the pixel's footprint across its
+  narrower axis (the sampler's 16× anisotropy covers the longer one; one mip per level), or a coarser
+  one where that level's window does not hold the point 8 texels from its edge; it crossfades to the
+  next level as the footprint grows and over the 32 texels before the edge, and fades out past the
+  last. The overlay replaces the ground's base colour and roughness by its coverage, and tilts the
+  normal towards the heightfield's normal plus the writers' normals, before lighting; the baked shadow
+  and occlusion stay the ground's.
+
+The timing file's counts add `overlay writers`, `levels drawn`, `levels waiting`, `texels` and
+`draws`, and its `cpu:overlay update` item times the CPU side; the passes are timed as `overlay`.
+
+### Roads
+
+The roads are overlay writers (M5.7). The Vulkan flavour replaces `Geom/RoadCompiled.cpp` with
+`Adapter/Roads.cpp`; the bodies both build (the tables, counting, bounds, chunk visibility, queue
+insert and transform) moved unchanged into `Geom/RoadCompiledShared.inc`, which both include. The
+template (`RoadCompiledTemplate.cpp`, its textures, blend, fade and priority) and the road renderer
+stay retail's units; the world half empties the renderer's queue unread, so `RoadCompiled::draw`,
+which only its walk reaches, stops.
+
+- **Compiled roads.** `loadMesh` reads the file as retail's does into memory, keeps the chunk table,
+  and puts the vertices (position, two UV sets, the edge alpha as coverage) and indices in the pool;
+  each road is an overlay mesh in pieces of 1,536 indices, with one standard surface over the
+  template's primary texture, blended by its alpha, roughness 0.85. Retail's second texture, mixed in
+  at 1 - the blend factor (0.15), is not drawn: it is another colour texture, often the primary itself,
+  which the standard surface's detail multiply would darken. Retail's distance fade-off is not native:
+  roads draw at every distance. `roadsRender`, from the world half where retail's road pass was,
+  places each road's writer by its transform, in retail's order (the template's priority, then the
+  road's order), rebuilds the materials when a texture got an image (and invalidates the overlay), and
+  switches the overlay with `sw(1700)` and `renderer.drawRoads`.
+- **Static roads** (templates under `objects/roads/`). Blended by their base colour's alpha (opaque
+  for the "noBlend" ones), their detail texture multiplied in, as retail's road shaders. A flat one
+  (lod 0 at most 10 cm tall: the intersections) becomes an overlay mesh of its geom 0, lod 0 (the
+  template's own pool geometry and part instances), and each placed StaticMesh a writer, after every
+  compiled road (`staticRoadSync`, from the scene's sync in place of an instance); on Dalian Plant,
+  FuShe Pass and Strike at Karkand every road template is flat, the concrete slabs of airstrips and
+  pads included (0 m). A taller one would stay a scene instance as any static mesh, drawn where it
+  stands (logged; no vanilla map checked has one).
+
+`tools/rendvk/roads.txt` views Dalian Plant's reactor roads standing, from above at three heights,
+after a 700 m jump, zoomed, and with `renderer.drawRoads` off and on.
+
 ### Sky
 
 Since M2.10 the sky dome draws into the scene where retail draws it, after the world queues and the
@@ -1379,6 +1447,10 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   checks (`Check.{h,cpp}`, `TerrainCheck.cpp`); its shaders are `Shaders/material.slang`,
   `standard.slang`, `terrainsurface.slang`, `foliage.slang`, `foliagescene.slang`,
   `foliageblended.slang`, `materialcheck.slang` and `terrainsurfacecheck.slang`.
+- `Code/RendVk/Overlay/` is the ground overlay (M5.7, Ground overlay above): levels, meshes,
+  writers and the view's block (`Overlay.{h,cpp}`, `Blocks.h`); its shaders are
+  `Shaders/overlay.slang` (the ground's sampling) and `overlaywrite.slang` (the writers). The roads'
+  adapter is `Adapter/Roads.{h,cpp}`.
 - `Code/RendVk/Scatter/` is the scatter (M5.6, Scatter above): layers, types, the ground's inputs,
   the stream and its writer (`Scatter.{h,cpp}`); its shader is `Shaders/scatter.slang`.
 - `Code/RendVk/Wind/` is the wind (M5.4, Lighting's Wind above): the settings and the frame's state

@@ -17,7 +17,7 @@ task can move as long as those come first.
 | M5.4  | [Foliage surface](m5/04-foliage-surface.md)             | done   | M5.1          |
 | M5.5  | [Trees](m5/05-trees.md)                                 | done   | M5.3, M5.4    |
 | M5.6  | [Scatter](m5/06-scatter.md)                             | done   | M5.2, M5.4    |
-| M5.7  | [Ground overlay and roads](m5/07-ground-overlay.md)     | todo   | M5.1          |
+| M5.7  | [Ground overlay and roads](m5/07-ground-overlay.md)     | done   | M5.1          |
 | M5.8  | [Clustered decals](m5/08-clustered-decals.md)           | todo   | M5.1          |
 | M5.9  | [GPU particles](m5/09-gpu-particles.md)                 | todo   | M5.2          |
 | M5.10 | [Particle import](m5/10-particle-import.md)             | todo   | M5.9          |

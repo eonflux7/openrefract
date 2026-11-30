@@ -265,6 +265,10 @@ material::standard::Desc standardDesc(const geom::StaticMeshTemplate& t, const S
     d.texcoordSet = 0;
     d.detailTexcoordSet = static_cast<uint8_t>(s.detailSet > 0 ? s.detailSet : 0);
     d.state.alpha = s.cutout ? material::AlphaMode::cutout : material::AlphaMode::opaque;
+    // A road's surface is drawn into the ground overlay (M5.7), blended by its base colour's alpha as
+    // retail's road shader blends it, or whole for the "noBlend" ones.
+    if (t.m_isRoad)
+        d.state.alpha = t.m_roadNoBlend ? material::AlphaMode::opaque : material::AlphaMode::blended;
     return d;
 }
 
@@ -320,6 +324,10 @@ material::foliage::Desc foliageDesc(const geom::StaticMeshTemplate& t, const Sou
     d.volumeNormals = !t.m_keepVegetationNormals;
     d.state = material::foliage::Desc::defaultState();
     d.state.alpha = s.cutout ? material::AlphaMode::cutout : material::AlphaMode::opaque;
+    // A road's surface is drawn into the ground overlay (M5.7), blended by its base colour's alpha as
+    // retail's road shader blends it, or whole for the "noBlend" ones.
+    if (t.m_isRoad)
+        d.state.alpha = t.m_roadNoBlend ? material::AlphaMode::opaque : material::AlphaMode::blended;
     return d;
 }
 
@@ -647,6 +655,92 @@ void staticWind(geom::StaticMeshTemplate& t, void* out)
     t.m_import.windReach = 2.0f * bendMax + flutterMax;
 }
 
+// A road template at most this tall (its lod 0's bounds) is flat: painted into the ground overlay.
+constexpr float kFlatRoadHeight = 0.1f;
+
+// An attribute of the template's pool geometry for the overlay: the element of `usage` and `index` in
+// whichever stream holds it; absent when none does.
+overlay::Attribute geometryAttribute(const mesh::Geometry& g, mesh::Usage usage, int index)
+{
+    overlay::Attribute a;
+    for (const mesh::Stream& st : g.streams)
+        if (st.stride)
+            for (uint8_t e = 0; e < st.elementCount; ++e)
+                if (st.elements[e].usage == usage && st.elements[e].index == index)
+                {
+                    a.offset = st.offset + st.elements[e].offset;
+                    a.stride = st.stride;
+                    a.type = st.elements[e].type;
+                    return a;
+                }
+    return a;
+}
+
+// A road template's overlay mesh (M5.7): geom 0, lod 0, each part with its standard surface and the
+// lod's bounds. The overlay's second set is the detail set the parts read (the write pass reads any
+// set but 0 from it).
+void buildRoadMesh(geom::StaticMeshTemplate& t)
+{
+    StaticTemplate& imported = t.m_import;
+    overlay::removeMesh(imported.roadMesh);
+    imported.roadMesh = overlay::MeshId();
+    if (t.m_materials.empty() || t.m_materials[0].empty() || t.m_geoms.empty() || t.m_geoms[0].lods.empty())
+        return;
+    // Only a flat road template paints the ground (the intersections and the concrete slabs); a
+    // taller one stays a mesh of the scene, drawn where it stands.
+    const geom::MeshBounds& bounds = t.m_geoms[0].lods[0].bounds;
+    const float height = bounds.max.y - bounds.min.y;
+    if (height > kFlatRoadHeight)
+    {
+        ::renddx9abi::logf("StaticMesh import: road %s is %.2f m tall: drawn as a mesh, not in the ground overlay",
+                           t.m_name.c_str(), height);
+        return;
+    }
+    const mesh::Geometry& g = t.m_gpuGeometry;
+    std::vector<overlay::Piece> pieces;
+    int detailSet = -1;
+    for (const geom::StaticMeshMaterial& m : t.m_materials[0][0])
+    {
+        StaticPart* const part = findPart(imported, m);
+        if (!part || !part->instance)
+            continue;
+        if (detailSet < 0)
+        {
+            const int set = readSource(t, m).detailSet;
+            if (set > 0)
+                detailSet = set;
+        }
+        overlay::Piece piece;
+        piece.firstIndex = part->firstIndex;
+        piece.indexCount = part->indexCount;
+        piece.vertexOffset = part->vertexOffset;
+        piece.material = part->instance;
+        piece.boundsMin[0] = bounds.min.x;
+        piece.boundsMin[1] = bounds.min.y;
+        piece.boundsMin[2] = bounds.min.z;
+        piece.boundsMax[0] = bounds.max.x;
+        piece.boundsMax[1] = bounds.max.y;
+        piece.boundsMax[2] = bounds.max.z;
+        pieces.push_back(piece);
+    }
+    if (pieces.empty())
+        return;
+    overlay::MeshDesc md;
+    md.vertices = g.vertices;
+    md.indices = g.indices;
+    md.position = geometryAttribute(g, mesh::Usage::position, 0);
+    md.texcoord[0] = geometryAttribute(g, mesh::Usage::texcoord, 0);
+    md.texcoord[1] = geometryAttribute(g, mesh::Usage::texcoord, detailSet > 0 ? detailSet : 0);
+    std::memcpy(md.positionScale, g.positionScale, sizeof(md.positionScale));
+    md.texcoordScale = g.texcoordScale;
+    md.pieces = pieces.data();
+    md.pieceCount = static_cast<uint32_t>(pieces.size());
+    md.name = t.m_name.c_str();
+    imported.roadMesh = overlay::addMesh(md);
+    ::renddx9abi::logf("StaticMesh import: road %s is %.2f m tall: %u parts in the ground overlay", t.m_name.c_str(),
+                       height, static_cast<unsigned>(pieces.size()));
+}
+
 void staticMaterials(geom::StaticMeshTemplate& t)
 {
     StaticTemplate& imported = t.m_import;
@@ -667,6 +761,8 @@ void staticMaterials(geom::StaticMeshTemplate& t)
     }
     live().insert(&t);
     registerMesh(t);
+    if (t.m_isRoad)
+        buildRoadMesh(t);
     g_totals.standard += standard;
     g_totals.layers += layers;
     g_totals.foliage += foliage;
@@ -687,16 +783,33 @@ uint32_t staticVariant(const geom::StaticMeshTemplate& t, unsigned int geom, uns
     return imported.firstVariant[geom] + lod;
 }
 
+void staticRoadSync(const geom::StaticMeshTemplate& t, StaticInstance& instance, const float* m)
+{
+    if (!t.m_import.roadMesh)
+        return;
+    const float transform[12] = {m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10], m[12], m[13], m[14]};
+    if (instance.road && std::memcmp(transform, instance.roadPlaced, sizeof(transform)) == 0)
+        return;
+    overlay::removeWriter(instance.road);
+    // After every compiled road (whose orders are their templates' priorities, Adapter/Roads.cpp).
+    instance.road = overlay::addWriter(t.m_import.roadMesh, transform, int64_t(1) << 62);
+    std::memcpy(instance.roadPlaced, transform, sizeof(transform));
+}
+
 void staticInstanceRelease(StaticInstance& instance)
 {
     gpuscene::removeInstance(instance.id);
     instance.id = gpuscene::InstanceId();
+    overlay::removeWriter(instance.road);
+    instance.road = overlay::WriterId();
 }
 
 void staticRelease(geom::StaticMeshTemplate& t)
 {
     gpuscene::removeMesh(t.m_import.mesh);
     t.m_import.mesh = gpuscene::MeshId();
+    overlay::removeMesh(t.m_import.roadMesh);  // and its writers
+    t.m_import.roadMesh = overlay::MeshId();
     std::vector<uint32_t>().swap(t.m_import.firstVariant);
     std::vector<uint32_t>().swap(t.m_import.generatedVariant);
     std::vector<std::vector<float>>().swap(t.m_import.levelErrors);
@@ -715,7 +828,10 @@ void refresh()
         return;
     g_imagesSeen = images;
     uint32_t parts = 0;
+    bool roads = false;
     for (geom::StaticMeshTemplate* t : live())
+    {
+        roads = roads || static_cast<bool>(t->m_import.roadMesh);
         for (StaticPart& part : t->m_import.parts)
         {
             translate(*t, part);
@@ -724,6 +840,10 @@ void refresh()
                 gpuscene::setMaterial(t->m_import.mesh, level.scenePart, part.instance);
             ++parts;
         }
+    }
+    // The road surfaces' blocks changed in place: the overlay redraws (M5.7).
+    if (roads)
+        overlay::invalidate();
     static uint32_t refreshes = 0;
     if (parts && ++refreshes <= 4)
     {

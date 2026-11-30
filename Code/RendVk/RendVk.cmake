@@ -23,7 +23,9 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         Geom/Overgrowth/OverGrowth.cpp Geom/Overgrowth/OverGrowthLoad.cpp Geom/Overgrowth/OverGrowthCells.cpp
         Geom/Overgrowth/OverGrowthCellRender.cpp Geom/Overgrowth/OverGrowthRender.cpp
         # M5.6: the undergrowth (Adapter/Undergrowth.cpp); its console rows stay.
-        Geom/UndergrowthSystem.cpp Geom/UndergrowthSystemLoad.cpp Geom/UndergrowthSystemRender.cpp)
+        Geom/UndergrowthSystem.cpp Geom/UndergrowthSystemLoad.cpp Geom/UndergrowthSystemRender.cpp
+        # M5.7: the compiled road's mesh (Adapter/Roads.cpp); its tables are RoadCompiledShared.inc.
+        Geom/RoadCompiled.cpp)
 
     set(BF2_REND_VK_SOURCES
         "${BF2_REND_VK_DIR}/RendVk.cpp"
@@ -44,6 +46,7 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Adapter/Terrain.cpp"
         "${BF2_REND_VK_DIR}/Adapter/Overgrowth.cpp"
         "${BF2_REND_VK_DIR}/Adapter/Undergrowth.cpp"
+        "${BF2_REND_VK_DIR}/Adapter/Roads.cpp"
         "${BF2_REND_VK_DIR}/Import/StaticMesh.cpp"
         "${BF2_REND_VK_DIR}/Import/BundledMesh.cpp"
         "${BF2_REND_VK_DIR}/Import/SkinnedMesh.cpp"
@@ -66,7 +69,8 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Light/Check.cpp"
         "${BF2_REND_VK_DIR}/Scene/Spheres.cpp"
         "${BF2_REND_VK_DIR}/Sky/Sky.cpp"
-        "${BF2_REND_VK_DIR}/Scatter/Scatter.cpp")
+        "${BF2_REND_VK_DIR}/Scatter/Scatter.cpp"
+        "${BF2_REND_VK_DIR}/Overlay/Overlay.cpp")
 
     foreach(rel IN LISTS BF2_REND_VK_REPLACED)
         list(FIND BF2_RENDDX9_STATIC_SOURCES "${BF2_ROOT}/${rel}" found)
@@ -178,7 +182,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     # with C++ that material.slang and lighting.slang include (Material/Blocks.h, Light/Blocks.h), through -I on Code/RendVk.
     set(BF2_REND_VK_SHADERS check ui scene standardscene staticlayersscene sky materialcheck
         terrainsurfacecheck environment cull lightcheck spheres heightfieldpasses compose groundpasses grounddraw
-        sort blended foliagescene coverage scatter)
+        sort blended foliagescene coverage scatter overlaywrite)
     set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/rendvk_shaders")
 
     # The blended pipeline's switch over the models' functions (sources stage,

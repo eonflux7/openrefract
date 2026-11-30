@@ -1,10 +1,11 @@
-// rend-rewrite M4.5, M5.2 (the air hook): the ground drawn from a view's node list (Ground/Ground.cpp, draw), and the
+// rend-rewrite M4.5, M5.2 (the air hook), M5.7 (the overlay): the ground drawn from a view's node list (Ground/Ground.cpp, draw), and the
 // check that reads its vertices back (BF2_REND_VK_GROUND_CHECK).
 //
 // One shared grid mesh: the index buffer names vertices column + row * (kGridSquares + 1), and
 // there is no vertex buffer. Each item of the list is an instance; placeGroundVertex (ground.slang)
 // puts its vertices on the ground. The pixel shades the terrain surface of the item's region with
-// the region's normals, filtered with the mip the pixel's footprint chooses. Native (README, Rules).
+// the region's normals, filtered with the mip the pixel's footprint chooses, with the ground overlay
+// blended into its inputs before lighting (overlay.slang, M5.7). Native (README, Rules).
 import bindless;
 import frame;
 import ground;
@@ -12,6 +13,7 @@ import heightfield;
 import material;
 import terrainsurface;
 import lighting;
+import overlay;
 
 // The bindless table's buffer binding (bindless.slang), declared writable for the check's output.
 [[vk::binding(5, 0)]] RWByteAddressBuffer g_rw[];
@@ -33,6 +35,8 @@ struct DrawPush
     uint capacity;       // items of each kind the list holds
     uint checkOut;       // the check: its output buffer
     uint checkItems;     // the check: items of each kind it reads back
+    uint overlayBuffer;  // the view's OverlayView (Overlay/Blocks.h) from byte overlayOffset; 0: none
+    uint overlayOffset;
 };
 
 [[vk::push_constant]] ConstantBuffer<DrawPush> push;
@@ -75,6 +79,8 @@ float4 psGround(VsOut i) : SV_Target0
     const uint address = surfaces.Load(p.surfacesOffset + 4 + i.region * 4);
     float shadow;
     SurfaceInputs s = evaluateTerrain(materialBuffer, address, t, shadow);
+    if (p.overlayBuffer != 0)
+        applyOverlay(sampleOverlay(loadOverlayView(p.overlayBuffer, p.overlayOffset), i.world.xz, dx, dy), t.normal, s);
     LightInputs li;
     li.shadow = shadow;
     li.irradiance = float3(0.0, 0.0, 0.0);

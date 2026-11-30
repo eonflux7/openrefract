@@ -5,6 +5,7 @@
 #include "../D3D9Off/Bridge.h"
 #include "../Heightfield/Heightfield.h"
 #include "../Material/Material.h"
+#include "../Overlay/Overlay.h"
 #include "../Scene/Scene.h"
 
 #include <algorithm>
@@ -73,6 +74,8 @@ struct DrawPush
     uint32_t capacity;
     uint32_t checkOut;
     uint32_t checkItems;
+    uint32_t overlayBuffer;  // M5.7: the view's overlay block; 0 none
+    uint32_t overlayOffset;
 };
 static_assert(sizeof(DrawPush) <= 128, "DrawPush fits the push constants");
 
@@ -1194,6 +1197,9 @@ void draw(gfx::CommandList& cmd, const scene::FrameRef& frame, float zoom)
     push.normalSampler = s.normalSampler;
     push.zoom = zoom > 0.0f ? zoom : 1.0f;
     push.capacity = static_cast<uint32_t>(s.nodes.size());
+    // The ground overlay (M5.7), when the view has one this frame.
+    if (!overlay::viewBlock(overlay::ViewSlot::main, push.overlayBuffer, push.overlayOffset))
+        push.overlayBuffer = push.overlayOffset = 0;
     // Timed on its own inside the scene pass, whose time includes it.
     cmd.beginTiming("ground draw");
     cmd.setPipeline(s.drawPipeline);

@@ -29,12 +29,20 @@
 // "vegitation") import their leaf materials (retail's non-tiled ones, which its leaf shader draws)
 // as foliage surfaces (Material/Foliage.h) and carry wind weights (staticWind); every variant's
 // bounds are grown by how far the wind can move a vertex.
-// Design: docs/rend-rewrite/ (M3.5, M5.5).
+//
+// Since M5.7 road templates (StaticMeshTemplate::m_isRoad: paths under objects/roads/) are blended by
+// their base colour's alpha (opaque for the "noBlend" ones), as retail's road shaders. A flat one (lod
+// 0 at most 10 cm tall: the intersections) is not a scene instance: its first geom's lod 0 becomes a
+// mesh of the ground overlay (Overlay/Overlay.h), and each placed StaticMesh of it a writer
+// (staticRoadSync), drawn after the compiled roads. A solid one (the concrete slabs for airstrips and
+// pads, which have collision) is a scene instance as any static mesh.
+// Design: docs/rend-rewrite/ (M3.5, M5.5, M5.7).
 #ifndef RENDVK_IMPORT_STATIC_MESH_H
 #define RENDVK_IMPORT_STATIC_MESH_H
 
 #include "../GpuScene/GpuScene.h"
 #include "../Material/Material.h"
+#include "../Overlay/Overlay.h"
 
 #include <cstdint>
 #include <vector>
@@ -89,12 +97,17 @@ struct StaticTemplate
     // How far the wind can move a vertex at strength 1, in metres (M5.5): the variants' bounds grow
     // by it. 0 without wind weights.
     float windReach = 0.0f;
+    // M5.7: a road template's overlay mesh (its geom 0, lod 0); null for other templates.
+    overlay::MeshId roadMesh;
 };
 
 // A StaticMesh's place in the GPU scene (StaticMesh::m_scene): null until it is first drawn.
 struct StaticInstance
 {
     gpuscene::InstanceId id;
+    // M5.7: a road's writer in the ground overlay, and the transform it was placed with.
+    overlay::WriterId road;
+    float roadPlaced[12] = {};
 };
 
 // From the Vulkan StaticMeshTemplate::buildIndexBuffer, with the template's `count` file indices:
@@ -125,7 +138,12 @@ void staticMaterials(::dice::hfe::geom::StaticMeshTemplate& t);
 uint32_t staticVariant(const ::dice::hfe::geom::StaticMeshTemplate& t, unsigned int geom, unsigned int lod,
                        bool chosen);
 
-// Removes the StaticMesh's scene instance. Called from ~StaticMesh.
+// M5.7: places a road template's StaticMesh in the ground overlay with its world transform (a
+// row-vector 4 by 4 matrix), or moves it there when the transform changed. Called by the scene's sync
+// in place of a scene instance.
+void staticRoadSync(const ::dice::hfe::geom::StaticMeshTemplate& t, StaticInstance& instance, const float* transform);
+
+// Removes the StaticMesh's scene instance (and its road writer). Called from ~StaticMesh.
 void staticInstanceRelease(StaticInstance& instance);
 
 // Removes the template's scene mesh, destroys its material instances and forgets its parts. Called when the template releases its

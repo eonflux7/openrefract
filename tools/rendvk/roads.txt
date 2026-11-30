@@ -1,0 +1,98 @@
+# rend-rewrite roads (M5.7): Dalian Plant single player, held from the spawn screen with the HUD off,
+# on the reactor roads south of the plant (ReactorRoad1 from (-157, -161), CompiledRoads.con), which the
+# fly-over's road walk follows:
+# - standing at eye height looking along the road, and down at the feet (the finest level, 2 cm);
+# - from 30, 120 and 450 m above (the levels handing over, the coarse levels out to the far roads);
+# - a jump of 700 m, captured two frames after (the levels the budget held back are not sampled yet)
+#   and a second later (all drawn);
+# - zoomed along the road (15 degrees of field of view);
+# - renderer.drawRoads 0 (no roads) and back.
+# Run with --skip-intros and --singleplayer-map Dalian_plant. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ expect overlay: \d+ levels of 1024 texels
+#@ expect roads: \d+ roads placed in the ground overlay
+#@ reject overlay: .* not added
+#@ reject overlay: .*not a standard surface
+#@ reject \[FRONTIER\] dice::hfe::geom::RoadCompiled
+#@ show overlay:|roads:|road .* tall
+#@ expect-count 1 device destroyed after
+timeout 300
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME (Escape sometimes goes to the main menu instead).
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+exec renderer.drawHud 0
+camera-fov 60
+
+phase standing
+camera -157 155.0 -170 14 -5
+wait-frames 60
+capture standing-along
+wait-frames 2
+camera -157 155.0 -170 14 -60
+wait-frames 60
+capture standing-down
+wait-frames 2
+camera -150 155.0 -140 194 -8
+wait-frames 60
+capture standing-back
+wait-frames 2
+
+phase above
+camera -157 185 -190 14 -45
+wait-frames 60
+capture above-30
+wait-frames 2
+camera -157 275 -260 14 -45
+wait-frames 60
+capture above-120
+wait-frames 2
+camera -157 605 -500 14 -45
+wait-frames 60
+capture above-450
+wait-frames 2
+
+phase jump
+camera -393 350 -300 0 -25
+wait-frames 2
+capture jump-early
+wait-frames 60
+capture jump-late
+wait-frames 2
+
+phase zoom
+camera -157 155.0 -170 14 -3
+camera-fov 15
+wait-frames 60
+capture zoom-15
+wait-frames 2
+camera-fov 60
+
+phase settings
+camera -157 185 -190 14 -45
+exec renderer.drawRoads 0
+wait-frames 60
+capture above-no-roads
+wait-frames 2
+exec renderer.drawRoads 1
+wait-frames 60
+capture above-back
+wait-frames 2
+
+phase menu
+camera-off
+key escape
+wait-ms 3000
+phase quit
+click 1083 19
+wait-ms 2000
+log roads: confirming the quit
+click 693 407
+wait-ms 30000
+end

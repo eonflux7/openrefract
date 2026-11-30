@@ -11,7 +11,9 @@
 // replaces the engine's faded transparency. Retail's per-frame work is gone: no LOD choice (the scene
 // draws lod 0 with its generated levels, or the lod the engine set explicitly; M3.8), no object
 // parameters, no point-light gather (M6), no per-material frustum test (M3.9) and no statistics.
-// Water and road materials (M5) and the expansion pack's draw are logged once and not drawn.
+// Water materials (M5) and the expansion pack's draw are logged once and not drawn; flat road
+// templates draw into the ground overlay (M5.7, Import/StaticMesh.h, staticRoadSync), solid ones as
+// any static mesh.
 // Design: docs/rend-rewrite/ (M2.7, M3.5, M3.6, M5.2).
 
 // Mesh/StaticMeshScene.cpp. Declared here because this file is included inside namespace geom.
@@ -86,9 +88,11 @@ void StaticMesh::draw(void* renderView, void* occluder, int flag)
         staticMeshSkip("StaticMesh water arm (queue RSMTWater)", "M5");
         return ::rendvk::gpuscene::InstanceId();
     }
-    if (t->m_isRoad)
+    if (t->m_isRoad && t->m_import.roadMesh)
     {
-        staticMeshSkip("StaticMesh road arm (queue RSMTRoad)", "M5");
+        // A flat road draws into the ground overlay (M5.7), not as a scene instance; a solid one (a
+        // concrete slab) is handed over as any static mesh.
+        ::rendvk::retail::staticRoadSync(*t, mesh->m_scene, mesh->m_transform->m);
         return ::rendvk::gpuscene::InstanceId();
     }
     return staticMeshHandOver(mesh, cull);
