@@ -95,6 +95,7 @@
 #if defined(BF2_REND_VK)
 #include "../../RendVk/Scene/Scene.h"     // rend-rewrite: the scene frame (RendVk/Scene/BF2RenderWorld.inc)
 #include "../../RendVk/GpuScene/GpuScene.h"   // rend-rewrite: the GPU scene (M3.6)
+#include "../../RendVk/Scatter/Scatter.h"     // rend-rewrite: the scatter's frame counts (M5.6)
 #endif
 
 #include <cstdlib>

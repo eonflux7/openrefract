@@ -7,6 +7,7 @@
 #include "../GpuScene/GpuScene.h"
 #include "../Ground/Ground.h"
 #include "../Heightfield/Heightfield.h"
+#include "../Scatter/Scatter.h"
 #include "../Texture/Compose.h"
 #include "../Texture/Coverage.h"
 #include "../Wind/Wind.h"
@@ -387,6 +388,8 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     // timing file's "cpu:gpu scene cull" item.
     // The material spheres' test plant follows the camera (BF2_REND_VK_SPHERES, M5.4).
     spheres::update(view);
+    // The scatter's stream, made again if its layers changed (M5.6).
+    scatter::update();
     {
         const CpuTimer cullTimer("gpu scene cull");
         gpuscene::cull(*cmd);
@@ -557,6 +560,7 @@ void addCpuTime(const char* name, double ms)
 void release()
 {
     spheres::release();
+    scatter::release();
     gpuscene::release();
     ground::release();
     heightfield::release();

@@ -16,9 +16,8 @@
 // compiled roads) is logged once per class and skipped (M5). Then the scene walk (SceneWalk.h) hands
 // every geometry of every object in the world to the GPU scene, seen or not.
 //
-// The undergrowth's occlusion query (+0x3C) answers "not occluded", retail's own answer with no
-// occluders (ObjectDrawer.useOcclusion 0); the overgrowth's (+0x38) has no caller since M5.5 and
-// stops. The editor's entry points
+// The occlusion queries have no caller: the overgrowth's (+0x38) since M5.5, the undergrowth's
+// (+0x3C) since M5.6; both stop. The editor's entry points
 // (+0x1C, +0x20) stop: the editor stays on RendDX9.
 #include "../../RendDX9Abi/ThunkAbi.h"
 #include "../../RendDX9Abi/BfMemory.h"
@@ -279,11 +278,14 @@ bool RD9_THUNK dr_isGeometryOccluded(void* RD9_THUNK_EDX, void*)
     std::abort();
 }
 
-// +0x3C (a box): not occluded, for the undergrowth until M5.6 replaces it.
-
+// +0x3C (a box): only retail's undergrowth render asked, and the Vulkan build has none since M5.6
+// (Adapter/Undergrowth.cpp), so reaching it is a bug.
 bool RD9_THUNK dr_isBoundsOccluded(void* RD9_THUNK_EDX, void*)
 {
-    return false;
+    std::fprintf(stderr, "[FRONTIER] ObjectDrawer adapter +0x3C (bounds occlusion) has no caller since M5.6; "
+                         "stopping\n");
+    std::fflush(stderr);
+    std::abort();
 }
 
 // The ECCore handler subobject at +0x04.

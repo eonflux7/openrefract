@@ -30,9 +30,7 @@ public struct StreamInstance
     public float4 boundsMax;
     public float4 cull;          // GpuScene.h, Cull: radius, size, keep distance, fade band
     public uint flags;           // kStreamFlags
-    public uint pad0;
-    public uint pad1;
-    public uint pad2;
+    public float3 tint;          // (1, 1, 1): a linear RGB multiplier on the base colour (M5.6)
 };
 
 // An instance of `mesh`'s `variant` with the defaults above and `cull`, placed by `transform` now and
@@ -60,9 +58,7 @@ public StreamInstance streamInstance(uint mesh, uint variant, float4 transform[3
     r.boundsMax = float4(0.0, 0.0, 0.0, 0.0);
     r.cull = cull;
     r.flags = kStreamFlags;
-    r.pad0 = 0;
-    r.pad1 = 0;
-    r.pad2 = 0;
+    r.tint = float3(1.0, 1.0, 1.0);
     return r;
 }
 

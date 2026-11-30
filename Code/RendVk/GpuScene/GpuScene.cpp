@@ -122,7 +122,7 @@ struct InstanceRecord
     float boundsMax[4];
     float cull[4];       // Cull: radius, size, keep distance, fade band
     uint32_t flags;      // kFlag*
-    uint32_t pad[3];
+    float tint[3];       // linear RGB multiplier on the base colour (M5.6)
 };
 static_assert(sizeof(InstanceRecord) == 240, "InstanceRecord matches meshscene.slang and cull.slang");
 
@@ -419,12 +419,16 @@ struct Mesh
     std::string name;
 };
 
-// A transient stream (GpuScene.h): its rows of the instance table and its writer.
+// A transient stream (GpuScene.h): its rows of the instance table, the variants its writer may
+// write and its writer. Since M5.6 a stream lists several variants, of one mesh or several; it adds
+// its capacity times the most parts any of them puts in a bin to that bin's capacity, and keeps what
+// it added (`counted`) so it can take exactly that away again when one of its meshes is binned anew.
 struct Stream
 {
     uint32_t generation = 0;  // odd while alive
-    uint32_t mesh = 0;
-    uint32_t variant = 0;
+    std::vector<std::pair<uint32_t, uint32_t>> variants;  // (mesh index, variant)
+    std::vector<uint32_t> meshes;                         // the distinct meshes of `variants`
+    std::vector<std::pair<uint32_t, uint32_t>> counted;   // (bin, parts per row) added to the bins
     uint32_t firstRow = 0;
     uint32_t capacity = 0;
     StreamWriter writer = nullptr;
@@ -778,23 +782,31 @@ void dropInstance(uint32_t index)
         logf("empty: %u meshes, 0 instances", s.liveMeshes);
 }
 
-void countBins(const Mesh& m, uint32_t variant, int64_t times);
+void countStream(Stream& st, bool add);
 
 // Removes a stream: its capacity leaves the bins, and its rows, cleared, become free instance slots.
 void dropStream(uint32_t index)
 {
     State& s = state();
     Stream& st = s.streams[index];
-    Mesh& m = s.meshes[st.mesh];
     if (st.binned)
-        countBins(m, st.variant, -int64_t(st.capacity));
-    m.streams.erase(std::find(m.streams.begin(), m.streams.end(), index));
+        countStream(st, false);
+    for (uint32_t mi : st.meshes)
+    {
+        std::vector<uint32_t>& list = s.meshes[mi].streams;
+        list.erase(std::find(list.begin(), list.end(), index));
+    }
+    // The rows go to the front of the free list (since M5.6), which addInstance takes from the back,
+    // so they stay one run for the next stream (as at a level reload) while other slots are free.
+    std::vector<uint32_t> rows;
+    rows.reserve(st.capacity);
     for (uint32_t row = st.firstRow; row < st.firstRow + st.capacity; ++row)
     {
         s.instanceRecords.rows[row] = InstanceRecord{};
         s.instanceRecords.mark(row);
-        s.freeInstances.push_back(row);
+        rows.push_back(row);
     }
+    s.freeInstances.insert(s.freeInstances.begin(), rows.begin(), rows.end());
     s.streamRows -= st.capacity;
     --s.liveStreams;
     logf("stream %s removed (%u rows)", st.name.c_str(), st.capacity);
@@ -802,6 +814,9 @@ void dropStream(uint32_t index)
     st.writer = nullptr;
     st.user = nullptr;
     st.binned = false;
+    st.variants.clear();
+    st.meshes.clear();
+    st.counted.clear();
     st.name.clear();
     s.freeStreams.push_back(index);
 }
@@ -861,6 +876,44 @@ void countBins(const Mesh& m, uint32_t variant, int64_t times)
     }
     if (!m.variantBins[variant].empty())
         s.binsChanged = true;
+}
+
+// Adds a stream's worth to the bins' capacities (its capacity times, for each bin, the most parts any
+// of its variants can draw there), from its meshes' current bins, or takes away what it added.
+void countStream(Stream& st, bool add)
+{
+    State& s = state();
+    if (!add)
+    {
+        for (const auto& n : st.counted)
+        {
+            Bin& bin = s.bins[n.first];
+            bin.capacity = static_cast<uint32_t>(int64_t(bin.capacity) - int64_t(n.second) * st.capacity);
+        }
+        if (!st.counted.empty())
+            s.binsChanged = true;
+        st.counted.clear();
+        st.binned = false;
+        return;
+    }
+    std::map<uint32_t, uint32_t> most;
+    for (const auto& v : st.variants)
+    {
+        const Mesh& m = s.meshes[v.first];
+        if (v.second >= m.variantBins.size())
+            continue;
+        for (const auto& n : m.variantBins[v.second])
+            most[n.first] = std::max(most[n.first], n.second);
+    }
+    st.counted.assign(most.begin(), most.end());
+    for (const auto& n : st.counted)
+    {
+        Bin& bin = s.bins[n.first];
+        bin.capacity = static_cast<uint32_t>(int64_t(bin.capacity) + int64_t(n.second) * st.capacity);
+    }
+    if (!st.counted.empty())
+        s.binsChanged = true;
+    st.binned = true;
 }
 
 // Puts instance `index` in `set` or takes it out, keeping its index there in `slotOf`.
@@ -936,7 +989,7 @@ bool binParts(Mesh& m, uint32_t meshIndex)
             countBins(m, s.instances[i].variant, -1);
     for (uint32_t i : m.streams)
         if (s.streams[i].binned)
-            countBins(m, s.streams[i].variant, -int64_t(s.streams[i].capacity));
+            countStream(s.streams[i], false);
     bool complete = true;
     for (uint32_t p = 0; p < m.partCount; ++p)
     {
@@ -1033,10 +1086,7 @@ bool binParts(Mesh& m, uint32_t meshIndex)
         if (s.instances[i].binned)
             countBins(m, s.instances[i].variant, 1);
     for (uint32_t i : m.streams)
-    {
-        countBins(m, s.streams[i].variant, s.streams[i].capacity);
-        s.streams[i].binned = true;
-    }
+        countStream(s.streams[i], true);
     (void)meshIndex;
     return complete;
 }
@@ -1112,7 +1162,10 @@ void binQueued()
         for (Instance& inst : s.instances)
             inst.binned = false;
         for (Stream& st : s.streams)
+        {
             st.binned = false;
+            st.counted.clear();
+        }
         for (uint32_t m = 0; m < s.meshes.size(); ++m)
             if (isAlive(s.meshes[m].generation))
                 queueBin(s.meshes[m], m);
@@ -1421,6 +1474,7 @@ InstanceId addInstance(const InstanceDesc& desc)
     r.opacity = desc.opacity;
     r.sunVisibility = desc.visibility.sun;
     r.skyVisibility = desc.visibility.sky;
+    std::memcpy(r.tint, desc.tint, sizeof(r.tint));
     writeBaked(r, desc.baked);
     r.cull[0] = desc.cull.radius;
     r.cull[1] = desc.cull.size;
@@ -1443,13 +1497,19 @@ StreamId addStream(const StreamDesc& desc)
 {
     State& s = state();
     const char* const name = desc.name ? desc.name : "(unnamed)";
-    Mesh* const m = meshOf(desc.mesh);
-    if (!m || desc.variant >= m->variants.size() || !desc.capacity || !desc.writer)
+    const char* why = !desc.variantCount || !desc.variants ? "no variants"
+                      : !desc.capacity                     ? "no capacity"
+                      : !desc.writer                       ? "no writer"
+                                                           : nullptr;
+    for (uint32_t i = 0; !why && i < desc.variantCount; ++i)
     {
-        logf("stream %s not added: %s", name,
-             !m ? "a stale mesh" : desc.variant >= m->variants.size() ? "a variant the mesh does not have"
-                                 : !desc.capacity                     ? "no capacity"
-                                                                      : "no writer");
+        const Mesh* const m = meshOf(desc.variants[i].mesh);
+        why = !m ? "a stale mesh" : desc.variants[i].variant >= m->variants.size() ? "a variant the mesh does not have"
+                                                                                    : nullptr;
+    }
+    if (why)
+    {
+        logf("stream %s not added: %s", name, why);
         return StreamId();
     }
     uint32_t index;
@@ -1463,26 +1523,64 @@ StreamId addStream(const StreamDesc& desc)
         index = static_cast<uint32_t>(s.streams.size());
         s.streams.emplace_back();
     }
-    // A run at the end of the instance table; its slots in State::instances stay free (never alive),
-    // and the culling pass of the registered rows skips the rows the writer marks kFlagStream.
-    const uint32_t first = static_cast<uint32_t>(s.instances.size());
-    s.instances.resize(first + desc.capacity);
-    s.instanceRecords.resize(first + desc.capacity);
+    // A run of free rows (since M5.6: one a removed stream left, as at each level load, rather than
+    // growing the table), or else one at the end of the instance table. Its slots in State::instances
+    // stay free (never alive) and out of the free list while the stream holds them, and the culling
+    // pass of the registered rows skips the rows the writer marks kFlagStream.
+    uint32_t first = static_cast<uint32_t>(s.instances.size());
+    {
+        std::vector<uint32_t> free = s.freeInstances;
+        std::sort(free.begin(), free.end());
+        for (size_t i = 0; i + desc.capacity <= free.size();)
+        {
+            if (free[i + desc.capacity - 1] - free[i] == desc.capacity - 1)
+            {
+                first = free[i];
+                break;
+            }
+            // Skip to the first gap after i.
+            size_t j = i + 1;
+            while (j < free.size() && free[j] == free[j - 1] + 1)
+                ++j;
+            i = j;
+        }
+    }
+    if (first == s.instances.size())
+    {
+        s.instances.resize(first + desc.capacity);
+        s.instanceRecords.resize(first + desc.capacity);
+    }
+    else
+        s.freeInstances.erase(std::remove_if(s.freeInstances.begin(), s.freeInstances.end(),
+                                             [first, &desc](uint32_t r) { return r >= first && r < first + desc.capacity; }),
+                              s.freeInstances.end());
     Stream& st = s.streams[index];
     st.generation += 1;
-    st.mesh = desc.mesh.index;
-    st.variant = desc.variant;
+    st.variants.clear();
+    st.meshes.clear();
+    st.counted.clear();
+    for (uint32_t i = 0; i < desc.variantCount; ++i)
+    {
+        const uint32_t mi = desc.variants[i].mesh.index;
+        st.variants.emplace_back(mi, desc.variants[i].variant);
+        if (std::find(st.meshes.begin(), st.meshes.end(), mi) == st.meshes.end())
+            st.meshes.push_back(mi);
+    }
     st.firstRow = first;
     st.capacity = desc.capacity;
     st.writer = desc.writer;
     st.user = desc.user;
     st.binned = false;
     st.name = name;
-    m->streams.push_back(index);
-    queueBin(*m, desc.mesh.index);  // counts the stream's capacity in the bins
+    for (uint32_t mi : st.meshes)
+    {
+        s.meshes[mi].streams.push_back(index);
+        queueBin(s.meshes[mi], mi);  // counts the stream's capacity in the bins
+    }
     s.streamRows += desc.capacity;
     ++s.liveStreams;
-    logf("stream %s: %u rows from %u, mesh %s variant %u", name, desc.capacity, first, m->name.c_str(), desc.variant);
+    logf("stream %s: %u rows from %u, %u variants of %zu meshes", name, desc.capacity, first, desc.variantCount,
+         st.meshes.size());
     return StreamId{index, st.generation};
 }
 
@@ -1637,6 +1735,18 @@ void setVisibility(InstanceId id, const Visibility& visibility)
         return;
     r.sunVisibility = visibility.sun;
     r.skyVisibility = visibility.sky;
+    s.instanceRecords.mark(id.index);
+}
+
+void setTint(InstanceId id, const float* tint)
+{
+    State& s = state();
+    if (!instanceOf(id) || !tint)
+        return;
+    InstanceRecord& r = s.instanceRecords.rows[id.index];
+    if (std::memcmp(r.tint, tint, sizeof(r.tint)) == 0 || dry(id, "tint"))
+        return;
+    std::memcpy(r.tint, tint, sizeof(r.tint));
     s.instanceRecords.mark(id.index);
 }
 
@@ -1931,137 +2041,6 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& view)
         v.statsFrame[ring] = s.frame;
 }
 
-// [TEMP] [CHOSEN, not recovered] The test producer of a transient stream, for M5.2's check
-// (BF2_REND_VK_TEST_STREAM=<instances>; Shaders/streamtest.slang). Once the level's instance count
-// has held for 60 frames and a mesh qualifies, it picks the variant of a mesh with the most world
-// instances among those with levels, and streams a grid of that many turning copies of it, culled by
-// the cull of its first instance and centred at BF2_REND_VK_TEST_STREAM_AT=<x>,<y>,<z> or else two
-// grid widths beside that instance. Logged with its centre.
-// [RETIRE-WHEN: m5-scatter] M5.6's scatter is a real producer of the stream; the test goes then.
-struct TestStream
-{
-    bool done = false;
-    uint32_t lastCount = 0;
-    uint32_t stableFrames = 0;
-    StreamId id;
-    gfx::Pipeline pipeline;
-    float origin[4] = {};  // centre, spacing
-    float cull[4] = {};
-};
-
-TestStream& testState()
-{
-    static TestStream t;
-    return t;
-}
-
-// Shaders/streamtest.slang, TestPush.
-struct TestPush
-{
-    uint32_t instanceBuffer, firstRow, capacity, countBuffer, countOffset, mesh, variant, frame;
-    float origin[4];
-    float cull[4];
-};
-static_assert(sizeof(TestPush) == 64, "TestPush matches streamtest.slang");
-
-void writeTestStream(gfx::CommandList& cmd, const StreamTarget& t, void*)
-{
-    TestStream& ts = testState();
-    gfx::Device* const device = bridge::device();
-    if (!ts.pipeline)
-    {
-        gfx::ComputePipelineDesc cd;
-        cd.module = "streamtest";
-        cd.name = "gpuscene stream test";
-        ts.pipeline = device->createComputePipeline(cd);
-        if (!ts.pipeline)
-            return;  // logged by the graphics layer; the count stays 0
-    }
-    TestPush push{t.instanceBuffer, t.firstRow, t.capacity, t.countBuffer, t.countOffset, t.mesh, t.variant,
-                  static_cast<uint32_t>(t.frame), {}, {}};
-    std::memcpy(push.origin, ts.origin, sizeof(push.origin));
-    std::memcpy(push.cull, ts.cull, sizeof(push.cull));
-    cmd.dispatch(ts.pipeline, &push, sizeof(push), (t.capacity + 63) / 64, 1, 1, "stream test");
-}
-
-void testStream()
-{
-    TestStream& ts = testState();
-    if (ts.done)
-        return;
-    const char* const env = std::getenv("BF2_REND_VK_TEST_STREAM");
-    const int capacity = env ? std::atoi(env) : 0;
-    if (capacity <= 0)
-    {
-        ts.done = true;
-        return;
-    }
-    State& s = state();
-    if (s.liveInstances == 0 || s.liveInstances != ts.lastCount)
-    {
-        ts.lastCount = s.liveInstances;
-        ts.stableFrames = 0;
-        return;
-    }
-    if (++ts.stableFrames < 60)
-        return;
-    uint32_t best = ~0u, bestVariant = 0;
-    size_t most = 0;
-    std::map<uint32_t, size_t> perVariant;
-    for (uint32_t m = 0; m < s.meshes.size(); ++m)
-    {
-        const Mesh& mesh = s.meshes[m];
-        if (!isAlive(mesh.generation))
-            continue;
-        perVariant.clear();
-        for (uint32_t i : mesh.instances)
-            if (s.instances[i].layer == Layer::world && mesh.variants[s.instances[i].variant].levelCount)
-                ++perVariant[s.instances[i].variant];
-        for (const auto& n : perVariant)
-            if (n.second > most)
-            {
-                most = n.second;
-                best = m;
-                bestVariant = n.first;
-            }
-    }
-    if (best == ~0u)
-    {
-        ts.stableFrames = 0;  // not loaded yet (the menus, or levels still being made): wait again
-        return;
-    }
-    ts.done = true;
-    Mesh& mesh = s.meshes[best];
-    const Variant& v = mesh.variants[bestVariant];
-    uint32_t first = 0;
-    for (uint32_t i : mesh.instances)
-        if (s.instances[i].layer == Layer::world && s.instances[i].variant == bestVariant)
-        {
-            first = i;
-            break;
-        }
-    const InstanceRecord& r = s.instanceRecords.rows[first];
-    const float width = std::max(v.boundsMax[0] - v.boundsMin[0], v.boundsMax[2] - v.boundsMin[2]);
-    const float spacing = std::max(width * 1.5f, 1.0f);
-    const float side = std::ceil(std::sqrt(float(capacity))) * spacing;
-    ts.origin[0] = r.transform[0][3] + 2.0f * side;
-    ts.origin[1] = r.transform[1][3];
-    ts.origin[2] = r.transform[2][3];
-    ts.origin[3] = spacing;
-    if (const char* at = std::getenv("BF2_REND_VK_TEST_STREAM_AT"))
-        std::sscanf(at, "%f,%f,%f", &ts.origin[0], &ts.origin[1], &ts.origin[2]);
-    std::memcpy(ts.cull, r.cull, sizeof(ts.cull));
-    StreamDesc desc;
-    desc.mesh = MeshId{best, mesh.generation};
-    desc.variant = bestVariant;
-    desc.capacity = static_cast<uint32_t>(capacity);
-    desc.writer = writeTestStream;
-    desc.name = "test";
-    ts.id = addStream(desc);
-    logf("stream test: %d instances of %s variant %u (%zu placed) around (%.1f, %.1f, %.1f), spacing %.1f, cull size %g", capacity,
-         mesh.name.c_str(), bestVariant, most, ts.origin[0], ts.origin[1], ts.origin[2], spacing, ts.cull[1]);
-}
-
 // Zeroes the streams' counts and runs their writers (GpuScene.h, StreamTarget). Streams are skipped
 // for the frame when the instance table or the count buffer cannot be had.
 void writeStreams(gfx::CommandList& cmd)
@@ -2100,8 +2079,6 @@ void writeStreams(gfx::CommandList& cmd)
         t.capacity = st.capacity;
         t.countBuffer = device->descriptor(s.streamCounts);
         t.countOffset = i * 4;
-        t.mesh = st.mesh;
-        t.variant = st.variant;
         t.frame = s.frame;
         st.writer(cmd, t, st.user);
     }
@@ -2163,7 +2140,6 @@ void cull(gfx::CommandList& cmd)
         cd.name = "gpuscene cull";
         s.cullPipeline = device->createComputePipeline(cd);
     }
-    testStream();
     writeStreams(cmd);
     cullViews(cmd, &view, 1);
 }
@@ -2466,7 +2442,6 @@ void release()
         device->destroy(s.streamCounts);
     s.streamCounts = gfx::Buffer();
     s.streamCountsCapacity = 0;
-    testState().pipeline = gfx::Pipeline();
     // Pipelines and bins go with the device; every mesh is binned again at the next cull.
     s.cullPipeline = gfx::Pipeline();
     s.blendedPipeline = s.sortCount = s.sortScan = s.sortScatter = s.sortEmit = gfx::Pipeline();

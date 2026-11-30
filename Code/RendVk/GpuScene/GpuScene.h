@@ -177,6 +177,9 @@ struct InstanceDesc
     Layer layer = Layer::world;
     Visibility visibility;
     Cull cull;
+    // A linear RGB multiplier on the base colour of everything the instance draws (since M5.6), and
+    // on its transmission; the result is kept within 1.
+    float tint[3] = {1.0f, 1.0f, 1.0f};
     bool hidden = false;               // registered but not drawn
     bool castsShadow = true;           // for the shadow views (M6)
 };
@@ -209,6 +212,8 @@ void setCastsShadow(InstanceId instance, bool castsShadow);
 // place of its variant's box placed by its transform. Null clears them.
 void setWorldBounds(InstanceId instance, const float* boundsMin, const float* boundsMax);
 void setVisibility(InstanceId instance, const Visibility& visibility);
+// Three floats, InstanceDesc::tint.
+void setTint(InstanceId instance, const float* tint);
 
 // Joints (since M3.11). A geometry with joint indices (mesh::Usage::joints) is jointed: each vertex
 // is placed by up to four of its instance's joints, weighted by its joint weights (one joint with
@@ -231,7 +236,7 @@ void setTextureTransforms(InstanceId instance, const float* transforms, uint32_t
 // open, every change above and addInstance compare with what the scene holds and call `report` for
 // each that would change something (`what` names the change: "transform", "variant", "opacity",
 // "baked", "layer", "cull", "hidden", "shown", "casts shadow", "bounds", "visibility", "joints",
-// "texture transforms", or "added" with the null handle), and change nothing; addInstance returns
+// "texture transforms", "tint", or "added" with the null handle), and change nothing; addInstance returns
 // the null handle. Dry runs do not nest.
 using DryRunReport = void (*)(InstanceId instance, const char* what, void* user);
 void beginDryRun(DryRunReport report, void* user);
@@ -245,8 +250,11 @@ uint64_t changeCount();
 // A transient instance stream (since M5.2): a run of the instance table that a producer on the GPU
 // writes each frame, for content regenerated every frame (the scatter, mesh particles). Its
 // instances are culled, levelled, binned and shaded as registered ones are, for the frame they are
-// written in only. A stream draws one variant of one mesh, and reserves `capacity` rows: its bound
-// on what it can draw, which the bins' space counts as that many instances. Each frame, after the
+// written in only. A stream lists the variants its writer may write (since M5.6: any number, of one
+// mesh or several; each row names its mesh by MeshId::index and its variant), and reserves
+// `capacity` rows: its bound on what it can draw, which each bin's space counts as that many rows of
+// whichever listed variant puts the most parts in that bin. A row of a variant the stream does not
+// list may find no space in its bins (counted as dropped draws). Each frame, after the
 // scene's changes are uploaded and before the culling pass, the scene zeroes the stream's count and
 // calls its writer, which records compute work on `cmd` that writes the instances (Shaders/
 // streamrecord.slang, storeStreamInstance) to rows firstRow to firstRow + count - 1 and the count
@@ -267,25 +275,30 @@ struct StreamTarget
     uint32_t capacity = 0;
     uint32_t countBuffer = 0;  // the stream's count: a word at countOffset, zero when the writer runs
     uint32_t countOffset = 0;
-    uint32_t mesh = 0;  // the values of StreamInstance::mesh and variant
-    uint32_t variant = 0;
     uint64_t frame = 0;  // the scene's frame number
+};
+
+struct StreamVariant
+{
+    MeshId mesh;
+    uint32_t variant = 0;
 };
 
 using StreamWriter = void (*)(gfx::CommandList& cmd, const StreamTarget& target, void* user);
 
 struct StreamDesc
 {
-    MeshId mesh;
-    uint32_t variant = 0;
+    const StreamVariant* variants = nullptr;  // copied
+    uint32_t variantCount = 0;
     uint32_t capacity = 0;
     StreamWriter writer = nullptr;
     void* user = nullptr;        // handed to the writer
     const char* name = nullptr;  // for logs; copied
 };
 
-// Reserves a stream's rows. Returns the null handle, after logging why, for a stale mesh, a variant
-// it does not have, no capacity or no writer. Removing the mesh removes its streams.
+// Reserves a stream's rows. Returns the null handle, after logging why, for no variants, a stale
+// mesh, a variant it does not have, no capacity or no writer. Removing any of its meshes removes the
+// stream.
 StreamId addStream(const StreamDesc& desc);
 void removeStream(StreamId stream);
 

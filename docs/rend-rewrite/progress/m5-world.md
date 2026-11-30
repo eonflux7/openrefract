@@ -16,7 +16,7 @@ task can move as long as those come first.
 | M5.3  | [Scene walk split](m5/03-scene-walk-split.md)           | done   | M5.2          |
 | M5.4  | [Foliage surface](m5/04-foliage-surface.md)             | done   | M5.1          |
 | M5.5  | [Trees](m5/05-trees.md)                                 | done   | M5.3, M5.4    |
-| M5.6  | [Scatter](m5/06-scatter.md)                             | todo   | M5.2, M5.4    |
+| M5.6  | [Scatter](m5/06-scatter.md)                             | done   | M5.2, M5.4    |
 | M5.7  | [Ground overlay and roads](m5/07-ground-overlay.md)     | todo   | M5.1          |
 | M5.8  | [Clustered decals](m5/08-clustered-decals.md)           | todo   | M5.1          |
 | M5.9  | [GPU particles](m5/09-gpu-particles.md)                 | todo   | M5.2          |
@@ -30,7 +30,7 @@ task can move as long as those come first.
 
 Owner decisions of 2026-11-30 (decision 10 and the changes to 2, 4 and 7 from the plan's review the
 same day; decision 11 and the changes to 6, 7, 8 and 10 from the review of M5.1's census; decision 12 the
-same day; decision 13 before M5.4). The full entries, dated, are in the
+same day; decision 13 before M5.4; decision 14 before M5.6). The full entries, dated, are in the
 [README's decisions](../README.md#decisions); tasks cite them by number.
 
 1. **Trees are placed, not generated.** Every vanilla tree is a placed object (`Object.isOvergrowth
@@ -127,6 +127,18 @@ same day; decision 13 before M5.4). The full entries, dated, are in the
     instance's phase is a hash of its id. The frame constants carry this frame's wind and the
     last's for the motion vectors. The wind is native settings only: retail's `WindManager` is not
     read (M5.10 may bring it in for the particles that react to wind).
+14. **The scatter's shape.** A transient stream lists the mesh variants its writer may write, and
+    each bin's space is its capacity times the most parts any of them puts there, so one stream
+    carries every ground-cover type. An instance carries a tint (a linear RGB multiplier on its
+    base colour); the scatter writes the ground's macro colour at the root into it, scaled by each
+    type's ground tint, and the ground's baked sun and sky into its visibility, so no material knows
+    the terrain. Each scattered instance gets its own cull distance from its hash, spread over the
+    range's fade zone, and the scene's narrow dithered fade does the rest: plants thin one by one,
+    stable as the camera moves, with no fade code of the scatter's own. Generation covers the
+    cells within the range in every direction (M6's shadow views) and, inside the view's frustum,
+    out to the range times the square root of the zoom, which costs about what an unzoomed view
+    does. The import gives the retail meshes up normals (turned onto the ground by the instance)
+    with the foliage surface's volume normals, and bakes `Skew` into the mesh.
 
 ## Summary
 

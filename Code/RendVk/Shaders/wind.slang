@@ -42,10 +42,12 @@ public float windGust(WindState w, float3 world)
     return 1.0 + w.gust.x * (2.0 * valueNoise((world.xz - along) / w.gust.y) - 1.0);
 }
 
-// An instance's phase in radians, from its index.
-public float windPhase(uint instance)
+// An instance's phase in radians, from its origin's place on the ground to the centimetre (since
+// M5.6: a transient stream's rows change from frame to frame, its plants' places do not).
+public float windPhase(float3 origin)
 {
-    uint h = instance * 747796405u + 2891336453u;
+    const int2 cm = int2(floor(origin.xz * 100.0));
+    uint h = uint(cm.x) * 747796405u + uint(cm.y) * 2891336453u + 1013904223u;
     h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
     h = (h >> 22u) ^ h;
     return float(h & 0xFFFF) * (kTwoPi / 65536.0);

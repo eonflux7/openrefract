@@ -1,0 +1,129 @@
+# rend-rewrite scatter (M5.6): Dalian Plant single player, held from the spawn screen with the HUD off,
+# in the ambient grass south of the plant, around (-103, 189, -495) (all of the 50 m around it is
+# ambientgrass, Undergrowth.raw):
+# - standing (1.7 m) and prone (0.4 m) in four directions, the sun from the front, the side and behind;
+# - two captures half a second apart, to see the wind move the grass;
+# - a 10 m step forward between two captures, to see the plants stay where they are as the viewer
+#   moves (the far edge thins out, the near grass does not change);
+# - a view from 8 m above, the grass thinning out over the last half of its 50 m range;
+# - a view along the hillside at 60 and at 15 degrees of field of view (a zoomed view: the grass
+#   reaches further);
+# - undergrowth.viewDistanceScale 0.5 (the range halved), undergrowth.enabled 0 and
+#   renderer.drawUndergrowth 0 (no grass), each set back afterwards.
+# Run with --skip-intros and --singleplayer-map Dalian_plant. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ expect undergrowth: 3 types in 2 layers
+#@ expect scatter: layer ambientgrass: 2 types
+#@ expect gpuscene: stream scatter: \d+ rows
+#@ reject scatter: .* not added
+#@ show undergrowth:|scatter:
+#@ expect-count 1 device destroyed after
+timeout 300
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME (Escape sometimes goes to the main menu instead).
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+exec renderer.drawHud 0
+camera-fov 60
+
+phase standing
+camera -103 191 -495 0 -8
+wait-frames 60
+capture standing-0
+wait-frames 2
+camera -103 191 -495 90 -8
+wait-frames 60
+capture standing-90
+wait-frames 2
+camera -103 191 -495 180 -8
+wait-frames 60
+capture standing-180
+wait-frames 2
+camera -103 191 -495 270 -8
+wait-frames 60
+capture standing-270
+wait-frames 2
+
+phase prone
+camera -103 189.6 -495 0 -2
+wait-frames 60
+capture prone-0
+wait-frames 2
+camera -103 189.6 -495 180 -2
+wait-frames 60
+capture prone-180
+wait-frames 2
+
+phase wind
+camera -103 190.5 -495 90 -12
+wait-frames 60
+capture wind-a
+wait-ms 500
+capture wind-b
+wait-frames 2
+
+phase move
+camera -103 191 -495 0 -8
+wait-frames 60
+capture move-a
+wait-frames 2
+camera -103 191 -485 0 -8
+wait-frames 60
+capture move-b
+wait-frames 2
+
+phase above
+camera -103 211 -545 0 -15
+wait-frames 60
+capture above
+wait-frames 2
+
+phase zoom
+camera -103 191 -495 180 2
+wait-frames 60
+capture zoom-60
+wait-frames 2
+camera-fov 15
+wait-frames 60
+capture zoom-15
+wait-frames 2
+camera-fov 60
+
+phase settings
+camera -103 211 -545 0 -15
+exec undergrowth.viewDistanceScale 0.5
+wait-frames 60
+capture above-scale-half
+wait-frames 2
+exec undergrowth.viewDistanceScale 1
+exec undergrowth.enabled 0
+wait-frames 60
+capture above-disabled
+wait-frames 2
+exec undergrowth.enabled 1
+exec renderer.drawUndergrowth 0
+wait-frames 60
+capture above-no-switch
+wait-frames 2
+exec renderer.drawUndergrowth 1
+wait-frames 60
+capture above-back
+wait-frames 2
+
+phase menu
+camera-off
+key escape
+wait-ms 3000
+phase quit
+click 1083 19
+wait-ms 2000
+log grass: confirming the quit
+click 693 407
+wait-ms 30000
+end

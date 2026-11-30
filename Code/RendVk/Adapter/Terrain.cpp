@@ -18,8 +18,6 @@
 //   quarter and a half, clamped), the ambient and GI high and low colours, the far tiling, the water's
 //   colours, scroll, speed, normal map and specular values, the draw gates and the render style. The
 //   lighting, roads, undergrowth and the water's statics read them; the water itself is M5's;
-// - the per-patch answers the undergrowth's load reads (height range, colour map, lightmap, no-detail
-//   flag), from the file's patch records;
 // - the terrain quality: setLowQuality reloads or drops the detail textures and detail maps as
 //   retail's reloadForLowQuality does, and the surface's layers and weights follow.
 //
@@ -100,19 +98,6 @@ inline ::dice::hfe::world::IHeightmapCluster* heightmapCluster()
     std::fprintf(stderr, "[rend-vk] terrain: %s is not part of the native terrain (M4.6); stopping\n", method);
     std::fflush(stderr);
     std::abort();
-}
-
-const ::rendvk::retail::TerrainFilePatch& patchRecord(const Terrain& t, int index, const char* method)
-{
-    const ::rendvk::retail::TerrainFile* const f = t.m_vkFile;
-    if (!f || index < 0 || static_cast<size_t>(index) >= f->patches.size())
-    {
-        std::fprintf(stderr, "[rend-vk] terrain: %s(%d) with %zu patches loaded; stopping\n", method, index,
-                     f ? f->patches.size() : size_t(0));
-        std::fflush(stderr);
-        std::abort();
-    }
-    return f->patches[static_cast<size_t>(index)];
 }
 
 void clamp01(Vec3& c)
@@ -375,14 +360,13 @@ int Terrain::getPatchCount() { return m_patchCount; }
 int Terrain::getPatchSize() { return m_patchSize; }
 const Vec3* Terrain::getPrimaryWorldScale() { return &m_primaryWorldScale; }
 const Vec3* Terrain::getSecondaryWorldScale() { return &m_secondaryWorldScale; }
-float Terrain::getPatchField9C(int index) { return patchRecord(*this, index, "Terrain::getPatchField9C").minHeight; }
-float Terrain::getPatchField98(int index) { return patchRecord(*this, index, "Terrain::getPatchField98").maxHeight; }
-void* Terrain::getPatchColormap(int index) { return patchRecord(*this, index, "Terrain::getPatchColormap").colormap; }
-void* Terrain::getPatchLightmap(int index) { return patchRecord(*this, index, "Terrain::getPatchLightmap").lightmap; }
-bool Terrain::getPatchHasNoDetail(int index)
-{
-    return patchRecord(*this, index, "Terrain::getPatchHasNoDetail").noDetail;
-}
+// The per-patch answers only retail's undergrowth load read; the Vulkan build's undergrowth
+// (Adapter/Undergrowth.cpp, M5.6) reads none of them.
+float Terrain::getPatchField9C(int) { notNative("Terrain::getPatchField9C (retail's undergrowth cells)"); }
+float Terrain::getPatchField98(int) { notNative("Terrain::getPatchField98 (retail's undergrowth cells)"); }
+void* Terrain::getPatchColormap(int) { notNative("Terrain::getPatchColormap (retail's undergrowth cells)"); }
+void* Terrain::getPatchLightmap(int) { notNative("Terrain::getPatchLightmap (retail's undergrowth cells)"); }
+bool Terrain::getPatchHasNoDetail(int) { notNative("Terrain::getPatchHasNoDetail (retail's undergrowth cells)"); }
 
 void Terrain::setFarSideTiling(float x, float y)
 {

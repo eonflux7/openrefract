@@ -91,6 +91,7 @@ public struct MeshDraw
     public uint textureTransformCount;
     public float sunVisibility;
     public float skyVisibility;
+    public float3 tint;     // a linear RGB multiplier on the base colour (M5.6)
     public float ditherLo;  // the pixels kept: dither values in [ditherLo, ditherHi)
     public float ditherHi;
     public uint firstIndex;    // the part's indices, from the mesh's first index
@@ -145,6 +146,7 @@ struct InstanceTail
 };
 
 static const uint kInstanceBytes = 240;
+static const uint kInstanceTintOffset = 228;
 static const uint kDrawRecordBytes = 16;
 // Rows of the data buffer: a joint's transform and previous transform (columns), a texture
 // transform's two rows.
@@ -172,6 +174,7 @@ public MeshDraw loadMeshDraw(MeshPush p, uint draw)
     d.textureTransformCount = tail.textureTransformCount;
     d.sunVisibility = tail.sunVisibility;
     d.skyVisibility = tail.skyVisibility;
+    d.tint = g_buffers[p.instanceBuffer].Load<float3>(record.x * kInstanceBytes + kInstanceTintOffset);
     d.ditherLo = asfloat(record.z);
     d.ditherHi = asfloat(record.w);
     d.firstIndex = part.firstIndex;
@@ -317,7 +320,7 @@ public MeshVertex meshVertex(MeshPush push, MeshDraw d, MeshGeometry g, MeshTran
         v.occlusion = foliage.z;
         const WindState w = loadFrame(push.frameBuffer, push.frameOffset).wind;
         const float3 origin = float3(instance.column[0].w, instance.column[1].w, instance.column[2].w);
-        v.world = windDisplace(w, v.world, origin, v.normal, foliage.x, foliage.y, windPhase(d.instance));
+        v.world = windDisplace(w, v.world, origin, v.normal, foliage.x, foliage.y, windPhase(origin));
     }
     return v;
 }
@@ -418,13 +421,18 @@ public MeshBaked meshBaked(FrameConstants f, MeshDraw d, bool present, float2 uv
     return b;
 }
 
-// The pixel's colour for the scene pass: `s` lit by the frame's light with the baked inputs, alpha
+// The pixel's colour for the scene pass: `s`, tinted by the instance, lit by the frame's light with
+// the baked inputs and the instance's visibility, alpha
 // times the draw's opacity, premultiplied (what the blended pipelines expect; the others ignore
 // alpha), through the air (frame.slang).
 public float4 meshShade(FrameConstants f, MeshDraw d, SurfaceInputs s, float3 world, MeshBaked b)
 {
     SurfaceInputs lit = s;
     lit.occlusion *= b.occlusion * d.skyVisibility;
+    // The instance's tint scales what the surface reflects and transmits, each kept within 1 and
+    // the transmission within what reflection leaves.
+    lit.baseColour = min(s.baseColour * d.tint, float3(1.0, 1.0, 1.0));
+    lit.transmission = min(s.transmission * d.tint, max(1.0 - lit.baseColour * (1.0 - s.metalness), 0.0));
     LightInputs li;
     li.shadow = b.shadow * d.sunVisibility;
     li.irradiance = b.irradiance;

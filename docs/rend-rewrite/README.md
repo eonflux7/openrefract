@@ -476,9 +476,9 @@ and the culling pass only removed those outside the view. Occlusion culling is M
 - *Transient instance streams* (`gpuscene::addStream`): a run of the instance table that a producer
   on the GPU writes each frame (`Shaders/streamrecord.slang`), with a count; culled, levelled,
   binned and shaded as registered instances, by a culling dispatch of their own. A stream reserves
-  its capacity, which its bins count as that many instances. `BF2_REND_VK_TEST_STREAM=<n>` (and
-  `BF2_REND_VK_TEST_STREAM_AT=<x>,<y>,<z>`) starts a test producer, a grid of turning copies of a
-  placed mesh, until M5.6's scatter replaces it. `BF2_REND_VK_CULL_IGNORE_ZOOM=1` culls as if
+  its capacity, which its bins count as that many instances (since M5.6 of whichever variant it
+  lists puts the most parts in each bin). The scatter (M5.6, Scatter below) is the first producer;
+  M5.2's test producer (`BF2_REND_VK_TEST_STREAM`) went with it. `BF2_REND_VK_CULL_IGNORE_ZOOM=1` culls as if
   unmagnified, for checking that a zoomed view draws further (until M5.14).
 The timing file's counts add `gpuscene prepass bins`, `gpuscene stream rows`, the blended draws and
 the dropped blended draws (past the list's capacity), and the walk's `scene walk roots` (synced
@@ -582,10 +582,9 @@ creates the adapter in its place, and `Geom/ObjectDrawer.cpp` is the first file 
   against them are not run. No visual update depends on the order of the set: the weapon LOD the
   soldier reads (`SoldierAnimation.cpp`) is set outside the visual pass, by the fire and zoom
   components and by the soldier itself, and retail's comparator is not a strict weak ordering, so
-  its order was arbitrary anyway. The undergrowth's occlusion query (`+0x3C`) answers "not
-  occluded", retail's answer with no occluders. The overgrowth's (`+0x38`) had only retail's
-  overgrowth cells as callers, which the Vulkan build has not had since M5.5 (Trees below), so
-  reaching it logs `[FRONTIER]` and aborts.
+  its order was arbitrary anyway. The occlusion queries had only retail's own overgrowth cells
+  (`+0x38`) and undergrowth render (`+0x3C`) as callers, which the Vulkan build has not had since
+  M5.5 and M5.6 (Trees and Scatter below), so reaching either logs `[FRONTIER]` and aborts.
 - **The deferred pass** (`+0x18`) walks each object of both sets that is enabled and visible,
   follows its geometry chain (`+0xCC`) and hands each geometry to its type's part of the retail
   layer, by its template's class id: a static mesh's `+0x18` is its scene touch
@@ -776,9 +775,9 @@ What the object keeps, with retail's console semantics: the sun and GI colours (
 and a half, clamped), the ambient and GI high and low colours, the far tiling, the draw gates and
 render style, and the water's colours, scroll, speed, normal map and specular values in its record
 and material block. The native lighting takes its sun from the light manager (`Scene/SceneLight.cpp`);
-the roads, the undergrowth and the water statics read the terrain's until M5. The undergrowth's
-load reads each patch's height range, colour map, lightmap and no-detail flag from the file's
-records. The water's setup, constants and draw are logged once and not done (M5). The slots only
+the roads and the water statics read the terrain's until M5. The per-patch answers (height range,
+colour map, lightmap, no-detail flag) that only retail's undergrowth read stop with a log line since
+M5.6, whose undergrowth reads the stitched maps instead (Scatter below). The water's setup, constants and draw are logged once and not done (M5). The slots only
 retail's own load and draw reach (`buildSurroundingGeometry`, `buildLegacyBaseGridVertexTable`,
 `drawTechniquePass`, `drawDepthComplexity`) and the editable terrain's factory stop with a log line.
 The culler's LOD switch distance, which the video options' terrain quality sets, is logged once and
@@ -1023,6 +1022,70 @@ change nothing. The shadow collection is M6's.
 geometry again, objects with a collision mesh). Vanilla counts: Dalian Plant 752 trees of 13
 templates, FuShe Pass 2,392 of 21, Karkand 747 of 21.
 
+### Scatter
+
+Since M5.6 ground cover is generated on the GPU each frame (`Scatter/Scatter.h`,
+`Shaders/scatter.slang`; M5 decisions 3 and 14). A *layer* is a density map over the world's x and z
+(its own origin and spacing) and a list of *types*, each a GPU-scene mesh variant with its rules:
+plants per square metre at density 1, a scale range, a slope range of the ground's normal, how far
+it leans onto that normal, its ground tint and its range.
+
+- **Generation.** Before the culling pass (it is the scene's transient stream's writer), one thread
+  per cell of 4 m around the viewer and type walks a fixed set of candidates placed by hashes of the
+  cell's coordinates, so plants stay put as the viewer moves. A candidate is kept with the
+  probability the density map gives at its place, set on the heightfield's ground with its normal,
+  dropped outside its slope range, and written as one row of the stream, which the scene culls,
+  bins and draws with everything else. Nothing is kept between frames.
+- **Thinning.** Each plant draws to its own distance, hashed between the fade start and the range;
+  its cull size is its radius over that distance, so the scene's dithered fade takes plants out one
+  by one, the same ones each time.
+- **Reach.** The cells within the range in every direction, and inside the frustum out to the range
+  times the square root of the view's zoom (a zoomed view culls by projected size and draws
+  further; its narrower frustum keeps the cost about the same).
+- **The ground.** The ground's colour at the root, times a scale, mixed in by the type's ground
+  tint, is the plant's *tint*, a per-instance multiplier on its base colour and transmission
+  (`InstanceDesc::tint`, kept within 1); the ground's baked sun and sky are its visibility.
+- **The stream** lists every type's variant (a stream may list several since M5.6; each bin's
+  space counts the variant that puts the most parts there) and reserves each type's density times
+  its layer's peak coverage (the densest disc of the range, which the layer's owner gives) over
+  twice the disc of its range, at most 65,536 rows. It is made again before a frame's culling only
+  when its variants change or it needs more rows. The frame's counts are `scatter rows`, `written`
+  and `overflow` (past the rows) in the timing file.
+
+The wind's phase is a hash of the instance's place since M5.6, since a stream's rows move from frame
+to frame.
+
+The retail undergrowth goes through it (`Adapter/Undergrowth.cpp`). The Vulkan flavour leaves out
+`Geom/UndergrowthSystem.cpp`, `UndergrowthSystemLoad.cpp` and `UndergrowthSystemRender.cpp`; the
+adapter defines the class `Geom/UndergrowthSystem.h` declares, so the factory, `Undergrowth.load`,
+the console rows (`UndergrowthSystemConsole.cpp`, which stays), the video options' view-distance
+scale and the level's unload reach it. The bodies both flavours need moved unchanged into
+`Geom/UndergrowthShared.inc` (the object, its small slots and the density queries),
+`UndergrowthLoadHelpers.inc`, `UndergrowthLoadShared.inc` (the type constructor, the sway tables,
+`Undergrowth.dat`) and `UndergrowthConfig.inc` (`Undergrowth.cfg`'s read, included inside `load`).
+The load reads the cfg, the `.dat`, the atlas's first page and `Undergrowth.raw` as retail does,
+then makes:
+
+- one scene mesh of every type's mesh, a variant each, with one foliage surface over the atlas cut
+  out at the level's `AlphaRef`; up normals as volume normals (each plant stands on the ground's
+  normal, as retail rebases it); the sway (0 at the root, `TypeSwayScale` at the top) times
+  `SwayScale` as the bend weight, a 2 cm flutter at the top; `Skew` baked (the top corners raised
+  from the bottom ones by the type's height);
+- one layer per material with types: an R8 map of its texels in `Undergrowth.raw`, placed as
+  retail's `worldToDensityCell` reads the map, and its types with retail's lattice turned into a
+  plain density (floor(sqrt(d) * cell)^2 / cell^2, cells of the patch's size over 15), its size and
+  slope ranges, standing fully on the ground's normal, `TerrainColorScale` as the ground tint; its
+  peak coverage is the share of its texels in the densest square of the view distance's radius.
+
+Its `render`, where retail's was in the world half, hands the scatter the view distance times its
+scale, the fade over its last `ViewDistanceFadeScale`, the switch (`renderer.drawUndergrowth` and
+`undergrowth.enabled`) and the ground (`retail::terrainGround`: the patches' stitched macro colour
+times retail's detail factor, 2 in gamma space, and the lightmap's green and blue). The density
+queries stay retail's. Not native: retail's cells, patches and buffers, its effect, its wind waves'
+upload, and the editor's rebuild for a level without `Undergrowth.dat` (logged).
+`tools/rendvk/grass.txt` views Dalian Plant's ambient grass standing, prone, in the wind, after a
+step, from above, zoomed, and with the range halved and the grass switched off.
+
 ### Sky
 
 Since M2.10 the sky dome draws into the scene where retail draws it, after the world queues and the
@@ -1187,7 +1250,8 @@ material spheres show it, and static meshes draw through it since M3.5.
   for motion vectors. A geometry with the `foliage` attribute bends in the shared vertex pull, so
   every pass that draws it sways alike: the vertex leans along the wind about its instance's origin
   by its bend weight, pulled back to its distance from the origin so it does not stretch, and
-  flutters along its normal by its flutter weight; the phase is a hash of the instance. Normals are
+  flutters along its normal by its flutter weight; the phase is a hash of the instance's place on
+  the ground (since M5.6; of its index before, which a transient stream's rows change). Normals are
   not bent. The time runs on the steady clock, wrapped every 4096 s. `BF2_REND_VK_WIND=off` or
   `<strength>,<degrees>,<gusts>,<sway>` overrides the settings; `BF2_REND_VK_WIND_TIME=<s>` holds the
   time still, for captures that must repeat.
@@ -1286,7 +1350,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   `ObjectDrawer`'s replacement and its factory), `DrawerConsole.inc` (its console rows, included by
   `Geom/ObjectGeometryConsole.cpp`), `Census.{h,cpp}` (the counts of its walk, moved from
   `Mesh/ObjectCensus` in M3.7), since M4.6 `Terrain.cpp` (the terrain object, Terrain above) and
-  since M5.5 `Overgrowth.cpp` (the overgrowth object, Trees above).
+  since M5.5 `Overgrowth.cpp` (the overgrowth object, Trees above) and since M5.6 `Undergrowth.cpp`
+  (the undergrowth object, Scatter above).
 - `Code/RendVk/Import/` is the retail import layer (M3.5, Retail import above): `StaticMesh.{h,cpp}`
   (parts, material translation, the surface-class table, refresh) and the retail static layers'
   block (`StaticLayersBlock.h`, shared with Slang); its shaders are `Shaders/staticlayers.slang`
@@ -1314,6 +1379,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   checks (`Check.{h,cpp}`, `TerrainCheck.cpp`); its shaders are `Shaders/material.slang`,
   `standard.slang`, `terrainsurface.slang`, `foliage.slang`, `foliagescene.slang`,
   `foliageblended.slang`, `materialcheck.slang` and `terrainsurfacecheck.slang`.
+- `Code/RendVk/Scatter/` is the scatter (M5.6, Scatter above): layers, types, the ground's inputs,
+  the stream and its writer (`Scatter.{h,cpp}`); its shader is `Shaders/scatter.slang`.
 - `Code/RendVk/Wind/` is the wind (M5.4, Lighting's Wind above): the settings and the frame's state
   (`Wind.{h,cpp}`) and the block shared with Slang (`Blocks.h`); its shader module is
   `Shaders/wind.slang`.
@@ -1680,3 +1747,9 @@ Newest last. A decision that replaces an earlier one says so.
   cost at most 0.26 ms of the scene pass at the median, and the levels pay for M6's draw distance
   and shadow views rather than M5's load. The tasks after the trees are renumbered in work order
   (scatter M5.6 to water M5.11, foliage levels M5.12) (owner decision, after M5.5).
+- 2026-11-30: The scatter's shape (progress/m5-world.md, decision 14): a transient stream lists the
+  variants its writer may write; instances carry a tint, which the scatter fills from the ground's
+  macro colour, with the ground's baked sun and sky as their visibility; each scattered instance
+  thins out at its own hashed distance through the scene's dithered cull; generation covers the
+  range in every direction and, in the frustum, the range times the square root of the zoom; the
+  retail meshes get up normals as volume normals, and `Skew` is baked (owner decision, before M5.6).

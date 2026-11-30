@@ -687,48 +687,6 @@ void UndergrowthSystem::cellBounds(const UndergrowthCell* cell, MeshBounds* boun
 }
 
 
-// worldToDensityCell - 0x10145B90 (203 B, retn 18h). World x/z to a density-map texel and the
-// fractions within it. The map is centred: the texel is floor(p * invScale) + size / 2.
-
-// Uses an unsigned half-size shift and signed bounds tests. The far edge is accepted here;
-// consumers reject coordinates at size. z retains x87 precision while x is rounded to float.
-
-// PE 0x10145B90
-void UndergrowthSystem::worldToDensityCell(float x, float z, int* col, int* row, float* fracX,
-                                           float* fracZ)
-{
-    const float scaledX = x * m_invHeightmapScale.x;
-    const float scaledZ = z * m_invHeightmapScale.z;
-    const float floorX = static_cast<float>(std::floor(static_cast<double>(scaledX)));
-    const double floorZ = std::floor(static_cast<double>(scaledZ));
-    *fracX = scaledX - floorX;
-    *fracZ = static_cast<float>(static_cast<double>(scaledZ) - floorZ);
-#if (defined(__APPLE__) || defined(BF2_NATIVE_X87))
-    *col = bf2x87::toIntTruncate(floorX);
-#else
-    *col = static_cast<int>(floorX);
-#endif
-#if (defined(__APPLE__) || defined(BF2_NATIVE_X87))
-    *row = bf2x87::toIntTruncate(floorZ);
-#else
-    *row = static_cast<int>(floorZ);
-#endif
-#if (defined(__APPLE__) || defined(BF2_NATIVE_X87))
-    // [CHOSEN, not recovered] ADD keeps its low 32 bits, including integer-indefinite input.
-    *col = bf2x87::lowWord(static_cast<std::int64_t>(*col)
-        + (static_cast<unsigned int>(m_densityWidth) >> 1));
-    *row = bf2x87::lowWord(static_cast<std::int64_t>(*row)
-        + (static_cast<unsigned int>(m_densityHeight) >> 1));
-#else
-    *col += static_cast<int>(static_cast<unsigned int>(m_densityWidth) >> 1);
-    *row += static_cast<int>(static_cast<unsigned int>(m_densityHeight) >> 1);
-#endif
-    if (*col > m_densityWidth || *col < 0)
-        *col = 0;
-    if (*row > m_densityHeight || *row < 0)
-        *row = 0;
-}
-
 
 // Assigns nearby cells to reusable patch-cache entries.
 // Forced updates build every pending patch; ordinary updates build only the nearest candidate.

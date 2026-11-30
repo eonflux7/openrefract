@@ -68,6 +68,20 @@ TerrainMaterials terrainMaterials(const ::dice::hfe::geom::Terrain& terrain);
 // patches' for the primary height region, the ring's for the ring (Import/TerrainHeights.h).
 void terrainGroundSurfaces(const ::dice::hfe::geom::Terrain& terrain);
 
+// The ground's inputs for what stands on it (M5.6, the scatter): the patches' stitched macro colour
+// and baked lightmap, as the patches' terrain surface reads them, and retail's detail factor, what the
+// terrain multiplies its macro colour by (2 in gamma space, 2 ^ 2.2 linear). The maps are absent until
+// the terrain has drawn once, and change when they are stitched again; read it each frame.
+struct TerrainGround
+{
+    material::terrain::Map colour;  // sampled through its sRGB view
+    material::terrain::Map baked;
+    uint8_t sunChannel = 1;  // green: the sun's visibility
+    uint8_t skyChannel = 2;  // blue: the sky's
+    float colourScale = 1.0f;
+};
+TerrainGround terrainGround();
+
 // Destroys the terrain's instances and maps. Called when the terrain is destroyed, before its
 // textures are released.
 void terrainRelease(const ::dice::hfe::geom::Terrain& terrain);

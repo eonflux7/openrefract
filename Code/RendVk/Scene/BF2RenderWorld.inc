@@ -104,8 +104,12 @@
                     static_cast<geom::OverGrowth*>(g_OverGrowth)->render(rendererGetRenderView(), timeF);
                 if (sceneCommands)
                     ::rendvk::gpuscene::draw(*sceneCommands, ::rendvk::gpuscene::Bucket::opaque);
-                if (sw(1702) && geom::g_UndergrowthSystem)
-                    ::rendvk::scene::skip("UndergrowthSystem::render", "M3");
+                // The undergrowth is the scatter's (M5.6, Adapter/Undergrowth.cpp): its render hands the
+                // scatter the drawUndergrowth switch (sw(1702)), its settings and the ground's inputs
+                // when they changed, so it is called whatever the switch says. The scatter's plants
+                // were drawn with the opaque bucket above.
+                if (geom::g_UndergrowthSystem)
+                    static_cast<geom::UndergrowthSystem*>(geom::g_UndergrowthSystem)->render(timeF);
                 terrain = geom::g_Terrain;
             }
 
@@ -180,6 +184,7 @@
             ::rendvk::scene::skip("first-person queues (particles)", "M5");
             renderQueuesDiscard();
             ::rendvk::gpuscene::endFrame();
+            ::rendvk::scatter::endFrame();
 
             if (sceneCommands)
             {

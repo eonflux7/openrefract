@@ -294,6 +294,19 @@ void terrainGroundSurfaces(const geom::Terrain& t)
     ground::setSurface(kRingRegion, m.ring);
 }
 
+TerrainGround terrainGround()
+{
+    const State& s = state();
+    TerrainGround g;
+    g.colourScale = kDetailFactor;
+    if (s.built)
+    {
+        g.colour = s.maps.colour;
+        g.baked = s.maps.lightmap;
+    }
+    return g;
+}
+
 void terrainRelease(const geom::Terrain& t)
 {
     State& s = state();
