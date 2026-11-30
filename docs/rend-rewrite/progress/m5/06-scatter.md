@@ -17,7 +17,7 @@ A native scatter system for ground cover, and the vanilla undergrowth through it
   (M5.2), which culls them for each view, chooses their levels and draws them with the rest. Nothing
   is kept between frames; a cache is added only if measurements ask for one. The generation keeps
   to cells within range of the camera; the shadow views (M6) cull the same instances.
-- **Drawing** with the foliage surface and its wind, the baked shadow and occlusion from the
+- **Drawing** with the foliage surface and its wind (and so the air hook), the baked shadow and occlusion from the
   terrain's world-space inputs.
 - **The import.** `Undergrowth.cfg`, `.raw` and `.dat` become layers, types and pool meshes, with
   densities that give about retail's amount of grass. The import converts retail's lattice into a

@@ -6,7 +6,7 @@ Status: see the [index](../m5-world.md). After M5.1.
 
 Water as a native surface (decision 8).
 
-- **The surface.** A water material in the material system: scrolling or flowing normal maps,
+- **The surface.** A water material in the material system, through the air hook (M5.2): scrolling or flowing normal maps,
   Fresnel reflection of the captured sky cube (M6 adds screen-space reflections over it), refraction
   of the opaque scene and absorption by the depth of water seen through it, shore fade and foam from
   the water's depth over the heightfield. It needs a copy of the opaque scene's colour, made once a

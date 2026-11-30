@@ -22,7 +22,8 @@ template; M5.10 brings the retail effects into it.
   sort of blended draws (M5.2) and draw premultiplied, so additive and blended particles share one
   stream and interleave with transparent meshes. Lit by the sun and the ambient, with the sun's
   visibility at the particle (the terrain's baked shadow now, M6's cascades later; 391 retail
-  templates darken in shade), softened where they meet opaque depth; the lighting reads the froxel grid (M5.8) once M6's clustered lights fill it.
+  templates darken in shade), softened where they meet opaque depth, and through the air hook's
+  premultiplied form (M5.2); the lighting reads the froxel grid (M5.8) once M6's clustered lights fill it.
   Mesh particles write their range of the scene's transient instance stream (M5.2) and draw with
   their scene materials.
 - **First person.** Emitters can draw in the overlay layer with its view, after the world, as the

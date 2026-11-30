@@ -108,6 +108,15 @@ sets it; static content (terrain, static meshes, vegetation) draws further, with
 representations (M5's impostors, or merged meshes) where retail's lowest levels of detail are too
 heavy at range; moving objects draw out to the full-update radius and fade there instead of
 stepping.
+M5 leaves the hooks (M5 decision 12): every native surface calls one air function on its lit colour
+(premultiplied for blended draws), which returns its input until M6, and each view's cull takes a
+range, set from retail's far plane until M6. M6 fills both: the fog model (lead idea: analytic
+exponential height fog, later aerial perspective from the physical sky and volumetric fog on the
+froxel grid), the retail layer's conversion of `Sky.con`'s fog and view distance into it (about the
+retail distances, with a height falloff as the main change to the look), and the view's range
+where the haze leaves a few percent of contrast. The haze should hide moving objects by the
+full-update radius, so they are not seen to stop updating; statics show beyond it through the haze.
+M5.5's crossfade is retuned under the haze.
 Checked with moving objects, after finding out whether the server sends clients the state of far
 objects at all.
 

@@ -1475,3 +1475,8 @@ Newest last. A decision that replaces an earlier one says so.
   collide with the depth buffer and an owner's plane, may hold to a plane's height, and take the
   sun's visibility. Water reads the depth in place and copies only the colour. The ground overlay
   keeps a coarse whole-terrain level under the clipmap (owner decision, M5.1 review).
+- 2026-11-30: Fog and the haze-set draw range stay M6's (progress/m5-world.md, decision 12): the fog
+  model, the conversion of retail's fog and view distance, and their tuning are decided with the
+  physical sky. M5 leaves two hooks: one air function every native forward surface calls on its lit
+  colour (premultiplied for blended draws), unchanged colour until M6, and a range per view, from
+  retail's far plane until M6 (owner decision, M5.1 review).

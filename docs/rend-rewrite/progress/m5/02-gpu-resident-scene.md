@@ -47,7 +47,15 @@ transparent draws one by one; only the CPU writes instances.
   counts as well, and sorting only the keys the frame produced), and drawn in that order; M5.9 adds the particles to the same keys. The overlay
   layer keeps its own order after the world.
 - **Views.** Culling and compaction take a list of views (the camera now; M6's shadow cascades
-  later), each with its own bins and sort.
+  later), each with its own bins and sort. Each view carries a range beyond which nothing draws,
+  set from retail's far plane for now; M6 derives it from its fog, without changing the scene's
+  interface (decision 12).
+- **The air hook** (decision 12). One shader function every native forward surface calls on its lit
+  colour, with the view's constants: opaque as colour in, colour out; blended in premultiplied
+  form (colour scaled by transmittance, inscatter added times alpha), so additive and blended draws
+  take fog correctly once it exists. It returns its input unchanged until M6. M5.2 adds it and
+  calls it from the existing surfaces (standard, terrain); M5's new surfaces call it from the
+  start.
 - **A cut-out prepass** for the opaque bins whose material cuts out: depth only with the alpha test,
   then the shading pass tests depth equal without discarding. M5.1 measured 7 to 17 fragments per
   covered pixel in grass and 3 to 7 through tree crowns without one.

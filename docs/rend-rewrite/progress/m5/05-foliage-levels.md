@@ -13,7 +13,8 @@ Far trees that stay full and cheap (decision 4).
 - **Impostors.** A variant's chain may end in an impostor: an octahedral atlas of the variant seen
   from a hemisphere (or sphere) of directions, with base colour, cutout, normal and depth, baked on
   the GPU when the content loads and drawn as one quad per instance that blends the nearest views.
-  It is lit like the surface it stands for, so it shades with the sun as the mesh does. It is the
+  It is lit like the surface it stands for, so it shades with the sun as the mesh does, and goes
+  through the air hook (M5.2). It is the
   chain's last level, a part whose geometry is the quad and whose material is the impostor's, so it
   is culled, binned and drawn by the scene like any other level. Generic: any mesh may have one;
   which ones get one is the import's or the content's choice (the trees here). Its depth and cutout

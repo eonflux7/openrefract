@@ -8,7 +8,8 @@ A foliage surface in the material system (README, Material system), for trees, s
 vegetation and any other thin, cut-out plant content.
 
 - Inputs: base colour, normal, roughness, cutout, a transmission colour and strength (thin-surface
-  translucency, lit from behind by the sun), optional occlusion. Two-sided: the back face shades
+  translucency, lit from behind by the sun), optional occlusion. The lit colour goes through the
+  air hook (M5.2). Two-sided: the back face shades
   with its normal flipped.
 - Cutout coverage stays the same over distance: texture mips of cut-out content are made so that
   each mip covers as much as the top level at the material's threshold. This is a general texture

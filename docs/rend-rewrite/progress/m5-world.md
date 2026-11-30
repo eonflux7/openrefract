@@ -28,7 +28,8 @@ task can move as long as those come first.
 ## Decisions
 
 Owner decisions of 2026-11-30 (decision 10 and the changes to 2, 4 and 7 from the plan's review the
-same day; decision 11 and the changes to 6, 7, 8 and 10 from the review of M5.1's census). The full entries, dated, are in the
+same day; decision 11 and the changes to 6, 7, 8 and 10 from the review of M5.1's census; decision 12 the
+same day). The full entries, dated, are in the
 [README's decisions](../README.md#decisions); tasks cite them by number.
 
 1. **Trees are placed, not generated.** Every vanilla tree is a placed object (`Object.isOvergrowth
@@ -99,6 +100,13 @@ same day; decision 11 and the changes to 6, 7, 8 and 10 from the review of M5.1'
     cull correctly. The retail adapter converts retail's screen-coverage threshold and the
     overgrowth's view distance into it. The fade is stateless (a dithered band); retail's
     rate-limited fade is dropped.
+12. **Fog is M6's; M5 leaves its hooks.** The fog model, the conversion of retail's fog and view
+    distance, and a draw range set by the haze are decided and tuned in M6 with the physical sky.
+    M5 leaves two hooks so M6 changes no interface: every native forward surface calls one air
+    function on its lit colour (blended draws in premultiplied form), which returns its input
+    unchanged until M6; and each view carries a range, set from retail's far plane until M6
+    derives it from the fog. M5's maps draw without fog until then, and M5.5's crossfade is tuned
+    without the haze that would hide some of its pops; M6 may loosen it.
 
 ## Summary
 
@@ -149,3 +157,5 @@ how):
   visibility bits.
 - M5.9: depth-buffer and plane collision, held to a plane's height, the sun's visibility.
 - M5.11: no depth copy; the colour copy at half resolution unless that shows.
+- Fog stays M6's (decision 12); M5.2 adds the air hook and the view's range, and every new surface
+  calls the hook.
