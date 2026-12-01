@@ -519,6 +519,25 @@ starts from the one before and adds its error, and its indices are ordered for t
 Simplification only removes vertices, so every level draws LOD 0's vertices with all their
 attributes and reads its lightmap.
 
+**More geometries, card thinning and impostors (M5.12).** A mesh may have geometries besides its own
+(`MeshDesc::extraGeometries`; each part names one, `Part::geometry`), each described in a row of the
+scene's mesh table that no mesh holds, so a level can draw vertices its full detail does not have;
+the culling pass reads each part's index base from its own geometry's row. Two kinds of levels use
+them (M5 decision 4):
+- *Thinned cards* (`lod::thinCards`): for cut-out leaf cards, which simplification melts into blobs,
+  a level keeps a share of the cards whole (3/4 of the level before's, chosen by a hash of each
+  card's first triangle, so each level keeps a subset of the one before) and scales each kept card
+  about its centre by the square root of the area lost, so the crown keeps its density. A card is a
+  connected piece of its part; a part with fewer than 16 cards is simplified instead. The kept cards
+  are copies of the source vertices with scaled positions (`mesh::derive`: every stream copied, the
+  position re-quantised with a scale of its own), in a geometry of their own. A level's error is the
+  median card's radius times the growth (the scale less 1): the distance a kept card's corner moved.
+- *Impostors* (`Impostor/Impostor.h`): the chain's last level, one quad over the variant's bounding
+  sphere drawn by the impostor model (below). Its error is the sphere's radius over 24, so it draws
+  once the sphere's radius projects below 24 pixels, about its atlas's resolution. A level whose
+  error is not below the impostor's would hide it (the scene walks the chain while errors fit), so the
+  import drops such levels.
+
 **Joints, texture transforms, world bounds, layers and visibility (M3.11).**
 - A geometry with joint indices is *jointed*: each vertex is placed by up to four of its
   instance's joints, weighted by its joint weights (its first joint alone without them), instead of
@@ -1040,8 +1059,8 @@ Every vanilla tree is a placed object with `Object.isOvergrowth 1` (M5 decision 
   removed`).
 
 Not native: retail's camera cells, patches and generated overgrowth (the editor's), its `_lod`
-cell meshes (the scene's generated levels stand in until M5.12), its atlas, density map and
-occlusion queries. `Overgrowth.preLoad`, which every level's `Overgrowth.con` runs, logs what it
+cell meshes (the scene's levels replace them: since M5.12 thinned leaf cards and an impostor,
+Impostors below), its atlas, density map and occlusion queries. `Overgrowth.preLoad`, which every level's `Overgrowth.con` runs, logs what it
 skips (the cell atlas and the generated types). The slots only retail's cells and load reach stop
 with a log line; the editor's console commands (painting, exports, save, regeneration) log and
 change nothing. The shadow collection is M6's.
@@ -1050,6 +1069,40 @@ change nothing. The shadow collection is M6's.
 `overgrowth check:` (trees, instances live, transforms that differ, objects gone, objects with a
 geometry again, objects with a collision mesh). Vanilla counts: Dalian Plant 752 trees of 13
 templates, FuShe Pass 2,392 of 21, Karkand 747 of 21.
+
+### Impostors
+
+Since M5.12 a mesh's chain may end in an impostor (`Impostor/Impostor.{h,cpp}`, M5 decision 4):
+
+- **The atlas.** Each impostor holds two RGBA8 atlases of 8 by 8 views, 48 texels each (384 by 384,
+  five mips, 1.5 MB with both): the base colour (sRGB-encoded) with coverage in alpha, and the
+  octahedral normal (the volume normal where the surface has one), the depth across the sphere and
+  the transmission's share of the base colour. The views are an octahedral grid over the upper
+  hemisphere (or the whole sphere), each an orthographic picture of the variant's bounding sphere.
+- **The bake.** When the content loads, and again when its textures get their images, the import
+  queues a bake (`impostor::bake`); the next frame, after the GPU scene's records are uploaded and
+  before the scene pass, a hidden instance of the mesh is drawn into the atlas, view by view, with
+  each part's model through the bake pass (`impostor::kBakePass`; `gpuscene::drawInstance`). A model
+  offers itself by an entry for that pass whose fragment stage evaluates its surface and writes it
+  unlit (`meshscene.slang`, `meshBake`): the standard surface, the foliage surface and the retail
+  static layers do. Mips average the coverage and weight colour, normal, depth and transmission by it,
+  and the coverage-preserving step (`Texture/Coverage.h`) keeps the alpha's coverage at the cutoff.
+  At most eight bakes a frame.
+- **The draw** (`Shaders/impostorscene.slang`). The quad faces the camera through the sphere's
+  centre, grown to cover the sphere's outline in perspective. A pixel finds the three grid views
+  around the direction from the centre to the camera, with barycentric weights, reads each where the
+  pixel's ray meets that view's plane, and blends them by coverage; below the cutoff it is
+  discarded. It is shaded by the shared light model with the instance's visibility and tint (roughness
+  and specular occlusion from the impostor's description), through the air, and writes the depth its
+  views recorded. Not swayed by the wind. It draws in the scene pass (no cut-out prepass: it writes
+  its own depth).
+- **Which meshes.** The retail import gives every vegetation template's geom 0 one, lit as its
+  leaves (Retail import, Trees). Nothing else has one yet; M6's draw distance may add more.
+
+`BF2_REND_VK_LEVEL_PIXELS=<n>` replaces the one-pixel threshold of every chain (a debug view: 1000
+draws every chain's last level, so impostors can be compared with their meshes up close).
+`tools/rendvk/impostors.txt` views Dalian Plant's stand from 60 m to 450 m, zoomed and from above;
+run as it is, with `BF2_REND_VK_LEVEL_PIXELS=0.001` (meshes only) and with 1000 (impostors only).
 
 ### Scatter
 
@@ -1796,7 +1849,10 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
 - `Code/RendVk/GpuScene/` is the GPU scene (M3.6, GPU scene above), which replaced M2.7's queue
   (`Code/RendVk/Queue/`); its records are read by `Shaders/meshscene.slang`, and the standard
   surface's scene entry is `Shaders/standardscene.slang`.
-- `Code/RendVk/Lod/` generates levels of detail (M3.8, GPU scene above) with meshoptimizer.
+- `Code/RendVk/Lod/` generates levels of detail (M3.8, GPU scene above) with meshoptimizer, and thins leaf cards (M5.12).
+- `Code/RendVk/Impostor/` bakes and draws impostors (M5.12, Impostors above): `Impostor.{h,cpp}`, the
+  block shared with Slang (`Blocks.h`), `Shaders/impostorscene.slang` and `impostormip.slang`; the
+  models' bake entries are their scene shaders' `psBake`.
 - `Code/RendVk/Draw2D/` is the 2D draw helper (menu, HUD, fonts): one vertex format, one shader
   (`Shaders/ui.slang`), D3D9 clip space and pixel centres, the D3D9 blend, stencil, cull and
   alpha-test states. Its pipelines for the menu are made when the device is created.

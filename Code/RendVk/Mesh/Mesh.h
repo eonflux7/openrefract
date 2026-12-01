@@ -119,6 +119,17 @@ void place(Stream& stream, uint64_t& size, uint32_t count, uint32_t stride);
 // logging why with `name`, when there is no device or the pool refuses.
 gfx::PoolRange upload(const void* data, uint64_t size, const char* name);
 
+// Builds `out`, a geometry of `count` vertices in `source`'s layout (M5.12: thinned leaf cards):
+// vertex i is source vertex sources[i] copied in every stream, from `bytes` (the source's vertex
+// range as it was uploaded), with its position replaced by positions[3 i .. 3 i + 2] in the source's
+// units (decoded and scaled). A short4 position gets a scale of its own fitted to the new positions,
+// its w kept; a float3 one is written as it is. `indices` (`indexCount` of them) become its indices.
+// Returns false, after logging why with `name`, for a source position of another type, a source
+// vertex past `sourceCount`, or an upload the pool refuses.
+bool derive(const Geometry& source, const void* bytes, uint32_t sourceCount, const uint32_t* sources,
+            const float* positions, uint32_t count, const uint16_t* indices, uint32_t indexCount, const char* name,
+            Geometry& out);
+
 // Logs to stderr that a template's geometry was not loaded, and why.
 void logNotLoaded(const char* name, const char* why);
 

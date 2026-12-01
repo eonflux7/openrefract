@@ -3,7 +3,11 @@
 #include "../D3D9Off/Bridge.h"
 #include "../Gfx/Device.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <vector>
 
 namespace rendvk {
 namespace mesh {
@@ -63,6 +67,99 @@ gfx::PoolRange upload(const void* data, uint64_t size, const char* name)
         return gfx::PoolRange();
     }
     return range;
+}
+
+bool derive(const Geometry& source, const void* bytes, uint32_t sourceCount, const uint32_t* sources,
+            const float* positions, uint32_t count, const uint16_t* indices, uint32_t indexCount, const char* name,
+            Geometry& out)
+{
+    out = Geometry();
+    if (!bytes || !sources || !positions || !count || !indices || !indexCount)
+    {
+        std::fprintf(stderr, "[rend-vk] mesh %s: nothing to derive\n", name);
+        return false;
+    }
+    // The position element.
+    int positionStream = -1;
+    const Element* position = nullptr;
+    for (int i = 0; i < Geometry::kMaxStreams && !position; ++i)
+        for (uint8_t e = 0; e < source.streams[i].elementCount; ++e)
+            if (source.streams[i].stride && source.streams[i].elements[e].usage == Usage::position)
+            {
+                positionStream = i;
+                position = &source.streams[i].elements[e];
+                break;
+            }
+    if (!position || (position->type != gfx::VertexElement::short4 && position->type != gfx::VertexElement::float3))
+    {
+        std::fprintf(stderr, "[rend-vk] mesh %s: not derived, its positions are not short4 or float3\n", name);
+        return false;
+    }
+    for (uint32_t i = 0; i < count; ++i)
+        if (sources[i] >= sourceCount)
+        {
+            std::fprintf(stderr, "[rend-vk] mesh %s: not derived, a vertex past the source's\n", name);
+            return false;
+        }
+
+    uint64_t size = 0;
+    for (int i = 0; i < Geometry::kMaxStreams; ++i)
+    {
+        out.streams[i] = source.streams[i];
+        place(out.streams[i], size, count, source.streams[i].stride);
+    }
+    std::vector<char> staging(static_cast<size_t>(size));
+    const char* const from = static_cast<const char*>(bytes);
+    for (int i = 0; i < Geometry::kMaxStreams; ++i)
+    {
+        const Stream& in = source.streams[i];
+        const Stream& st = out.streams[i];
+        if (!st.stride)
+            continue;
+        for (uint32_t v = 0; v < count; ++v)
+            std::memcpy(&staging[st.offset + size_t(v) * st.stride], from + in.offset + size_t(sources[v]) * in.stride,
+                        st.stride);
+    }
+    out.texcoordScale = source.texcoordScale;
+    const Stream& ps = out.streams[positionStream];
+    if (position->type == gfx::VertexElement::float3)
+    {
+        for (uint32_t v = 0; v < count; ++v)
+            for (int k = 0; k < 3; ++k)
+            {
+                const float value = positions[3 * v + k] / source.positionScale[k];
+                std::memcpy(&staging[ps.offset + size_t(v) * ps.stride + position->offset + 4 * k], &value, 4);
+            }
+        for (int k = 0; k < 3; ++k)
+            out.positionScale[k] = source.positionScale[k];
+    }
+    else
+    {
+        float extent[3] = {1e-6f, 1e-6f, 1e-6f};
+        for (uint32_t v = 0; v < count; ++v)
+            for (int k = 0; k < 3; ++k)
+                extent[k] = std::max(extent[k], std::fabs(positions[3 * v + k]));
+        for (int k = 0; k < 3; ++k)
+            out.positionScale[k] = extent[k] / 32767.0f;
+        for (uint32_t v = 0; v < count; ++v)
+            for (int k = 0; k < 3; ++k)
+            {
+                const float q = std::max(-32767.0f, std::min(32767.0f, std::round(positions[3 * v + k] / out.positionScale[k])));
+                const int16_t value = static_cast<int16_t>(q);
+                std::memcpy(&staging[ps.offset + size_t(v) * ps.stride + position->offset + 2 * k], &value, 2);
+            }
+    }
+    out.vertices = upload(staging.data(), size, name);
+    if (out.vertices)
+        out.indices = upload(indices, 2ull * indexCount, name);
+    if (!out.indices)
+    {
+        release(out);
+        return false;
+    }
+    out.vertexCount = count;
+    out.indexCount = indexCount;
+    return true;
 }
 
 void logNotLoaded(const char* name, const char* why)

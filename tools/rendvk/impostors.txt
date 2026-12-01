@@ -1,0 +1,104 @@
+# rend-rewrite impostors (M5.12): Dalian Plant single player, held from the spawn screen with the HUD
+# off, looking at the birch and pine stand around (-480, 182, -232) along trees.txt's edge view, from
+# 60 m to 450 m (25 m steps from 150 m), where the trees cross from their meshes to their impostors (a
+# tree's impostor draws once its sphere's radius projects below 24 pixels, crossfaded from 36); at
+# 300 m zoomed in (a field of view of 15 degrees, which brings the meshes back); and from above. Run
+# it twice to compare the impostors with the meshes: as it is, and with --env
+# BF2_REND_VK_LEVEL_PIXELS=1000, which draws every chain's last level (the impostors) at every
+# distance. Run with --skip-intros and --singleplayer-map
+# Dalian_plant. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ expect impostor: nc_\w+ baked: 64 views
+#@ reject impostor: .* not baked
+#@ reject its bake drew no part
+#@ show impostor at error|impostor: .* baked|leaf cards
+#@ expect-count 1 device destroyed after
+timeout 300
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME (Escape sometimes goes to the main menu instead).
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+exec renderer.drawHud 0
+camera-fov 60
+
+phase near
+camera -424 193 -210 245 -3
+wait-frames 60
+capture d060
+wait-frames 2
+camera -369 196 -187 245 -3
+wait-frames 60
+capture d120
+wait-frames 2
+
+phase steps
+camera -341 198 -176 245 -3
+wait-frames 30
+capture d150
+camera -318 199 -167 245 -3
+wait-frames 30
+capture d175
+camera -294 200 -158 245 -3
+wait-frames 30
+capture d200
+camera -271 201 -148 245 -3
+wait-frames 30
+capture d225
+camera -248 202 -139 245 -3
+wait-frames 30
+capture d250
+camera -225 204 -130 245 -3
+wait-frames 30
+capture d275
+camera -201 205 -121 245 -3
+wait-frames 30
+capture d300
+camera -178 206 -111 245 -3
+wait-frames 30
+capture d325
+camera -155 208 -102 245 -3
+wait-frames 30
+capture d350
+camera -109 210 -83 245 -3
+wait-frames 30
+capture d400
+camera -62 212 -65 245 -3
+wait-frames 30
+capture d450
+wait-frames 2
+
+phase zoom
+camera-fov 15
+camera -201 205 -121 245 -3
+wait-frames 60
+capture d300-zoom
+wait-frames 2
+camera-fov 60
+
+phase angles
+camera -330 400 -172 245 -50
+wait-frames 60
+capture above-oblique
+wait-frames 2
+camera -470 460 -228 245 -85
+wait-frames 60
+capture above
+wait-frames 2
+
+phase menu
+camera-off
+key escape
+wait-ms 3000
+phase quit
+click 1083 19
+wait-ms 2000
+log impostors: confirming the quit
+click 693 407
+wait-ms 30000
+end

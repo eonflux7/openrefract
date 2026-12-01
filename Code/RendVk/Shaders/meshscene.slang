@@ -452,3 +452,58 @@ public float4 meshShade(FrameConstants f, MeshDraw d, SurfaceInputs s, float3 wo
     const float alpha = saturate(s.alpha * d.opacity);
     return air(f, world, float4(shade(f.light, lit, world, f.cameraPosition.xyz, li) * alpha, alpha));
 }
+
+// The impostors' bake (M5.12, Impostor/Impostor.h, kBakePass): what a model's psBake entry writes
+// for the surface it evaluated, unlit, into the atlas's two RGBA8 targets: the base colour
+// (sRGB-encoded) with coverage 1 where the surface is (the cleared atlas holds 0 elsewhere), and
+// the octahedral normal (the volume normal where the surface has one, which is what lights a crown),
+// the depth (SV_Position.z of the bake's orthographic view, reverse-Z) and the transmission's share of
+// the base colour, halved. impostorscene.slang decodes them.
+public struct MeshBakeOut
+{
+    public float4 albedo : SV_Target0;
+    public float4 normalDepth : SV_Target1;
+};
+
+public float3 meshLinearToSrgb(float3 c)
+{
+    const float3 low = c * 12.92;
+    const float3 high = 1.055 * pow(max(c, 0.0), 1.0 / 2.4) - 0.055;
+    return select(c <= 0.0031308, low, high);
+}
+
+public float3 meshSrgbToLinear(float3 c)
+{
+    const float3 low = c / 12.92;
+    const float3 high = pow((max(c, 0.0) + 0.055) / 1.055, 2.4);
+    return select(c <= 0.04045, low, high);
+}
+
+// A unit vector into [0, 1]^2 (octahedral).
+public float2 meshOctEncode(float3 n)
+{
+    float2 p = n.xz / (abs(n.x) + abs(n.y) + abs(n.z));
+    if (n.y < 0.0)
+        p = (1.0 - abs(p.yx)) * select(p >= 0.0, float2(1.0, 1.0), float2(-1.0, -1.0));
+    return p * 0.5 + 0.5;
+}
+
+public float3 meshOctDecode(float2 e)
+{
+    float2 p = e * 2.0 - 1.0;
+    const float y = 1.0 - abs(p.x) - abs(p.y);
+    if (y < 0.0)
+        p = (1.0 - abs(p.yx)) * select(p >= 0.0, float2(1.0, 1.0), float2(-1.0, -1.0));
+    return normalize(float3(p.x, y, p.y));
+}
+
+public MeshBakeOut meshBake(SurfaceInputs s, float depth)
+{
+    MeshBakeOut o;
+    o.albedo = float4(meshLinearToSrgb(saturate(s.baseColour)), 1.0);
+    const float3 n = dot(s.volumeNormal, s.volumeNormal) > 0.0 ? s.volumeNormal : s.normal;
+    const float base = s.baseColour.r + s.baseColour.g + s.baseColour.b;
+    const float share = (s.transmission.r + s.transmission.g + s.transmission.b) / max(base, 1e-4);
+    o.normalDepth = float4(meshOctEncode(normalize(n)), depth, saturate(0.5 * share));
+    return o;
+}

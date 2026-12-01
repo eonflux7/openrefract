@@ -131,8 +131,8 @@ float cullFade(CullConstants c, float3 centre, float4 cull)
 // Appends the draws of `partCount` parts from `firstPart`, keeping dither values in [lo, hi): to
 // the blended list with `key` when the instance is `blended` or the part is, else to their bins.
 // Returns the opaque draws and adds their triangles.
-uint appendDraws(uint instance, uint indexBase, uint firstPart, uint partCount, float lo, float hi, bool blended,
-                 uint key, inout uint triangles)
+uint appendDraws(uint instance, uint firstPart, uint partCount, float lo, float hi, bool blended, uint key,
+                 inout uint triangles)
 {
     uint draws = 0;
     for (uint p = firstPart; p < firstPart + partCount; ++p)
@@ -169,6 +169,9 @@ uint appendDraws(uint instance, uint indexBase, uint firstPart, uint partCount, 
             continue;  // unreachable while the CPU keeps each bin's space
         const uint draw = range.x + slot;
         const uint cmd = draw * 20;
+        // The first index of the part's geometry (M5.12: a mesh may have several), from its row of
+        // the mesh table: the part record's first word.
+        const uint indexBase = g_rw[push.meshBuffer].Load(g_rw[push.partBuffer].Load(p * kPartBytes) * kMeshBytes + 8);
         g_rw[push.commandBuffer].Store4(cmd, uint4(part.y, 1, indexBase + part.x, part.z));
         g_rw[push.commandBuffer].Store(cmd + 16, draw);
         g_rw[push.drawBuffer].Store4(draw * kDrawRecordBytes, uint4(instance, p, asuint(lo), asuint(hi)));
@@ -199,7 +202,7 @@ void csMain(uint3 id: SV_DispatchThreadID)
     column[1] = asfloat(g_rw[push.instanceBuffer].Load4(at + 16));
     column[2] = asfloat(g_rw[push.instanceBuffer].Load4(at + 32));
     const uint2 meshVariant = g_rw[push.instanceBuffer].Load2(at + 96);
-    const uint4 meshHeader = g_rw[push.meshBuffer].Load4(meshVariant.x * kMeshBytes);  // y: first variant; z: index base
+    const uint4 meshHeader = g_rw[push.meshBuffer].Load4(meshVariant.x * kMeshBytes);  // y: first variant
     const VariantRecord v = g_rw[push.variantBuffer].Load<VariantRecord>((meshHeader.y + meshVariant.y) * 48);
 
     // The box in the world: the instance's world bounds when it has them, else the variant's box
@@ -290,11 +293,11 @@ void csMain(uint3 id: SV_DispatchThreadID)
 
     uint triangles = 0;
     const float split = fade * (1.0 - nextWeight);
-    uint draws = appendDraws(instance, meshHeader.z, firstPart, partCount, 0.0, split, blended, key, triangles);
+    uint draws = appendDraws(instance, firstPart, partCount, 0.0, split, blended, key, triangles);
     uint levelDraws = level ? draws : 0;
     if (nextCount > 0)
     {
-        const uint next = appendDraws(instance, meshHeader.z, nextFirst, nextCount, split, fade, blended, key, triangles);
+        const uint next = appendDraws(instance, nextFirst, nextCount, split, fade, blended, key, triangles);
         draws += next;
         levelDraws += next;
         add(push.countBuffer, push.statsOffset + kStatCrossfades, 1);

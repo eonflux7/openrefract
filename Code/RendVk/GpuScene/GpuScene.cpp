@@ -409,6 +409,11 @@ struct Mesh
 {
     uint32_t generation = 0;  // odd while alive
     const mesh::Geometry* geometry = nullptr;
+    // Its geometries (Part::geometry, M5.12), the first its own, and the row of the mesh table each
+    // is described in: the mesh's own index for the first, slots of the mesh table that no mesh
+    // holds for the others (State::freeMeshes gets them back with the mesh).
+    std::vector<const mesh::Geometry*> geometries;
+    std::vector<uint32_t> geometryRows;
     uint32_t firstPart = 0;
     uint32_t partCount = 0;
     uint32_t firstVariant = 0;  // rows of the variant and level tables
@@ -527,7 +532,7 @@ struct Item
 {
     gfx::Pipeline pipeline;
     uint32_t material;
-    uint32_t mesh;
+    const mesh::Geometry* geometry;  // the part's
     uint32_t instance;
     uint32_t part;
     float distance;
@@ -1057,7 +1062,7 @@ bool binParts(Mesh& m, uint32_t meshIndex)
                 const gfx::Pipeline pipeline = material::pipeline(model, scene::kWaterPass, ps);
                 const gfx::Pipeline depth = material::pipeline(model, scene::kWaterDepthPass, ps);
                 if (pipeline && depth)
-                    bin = binOf(pipeline, depth, m.geometry->indices.buffer, true);
+                    bin = binOf(pipeline, depth, m.geometries[part.geometry]->indices.buffer, true);
                 else
                     complete = false;
             }
@@ -1065,7 +1070,7 @@ bool binParts(Mesh& m, uint32_t meshIndex)
             {
                 // A cut-out part draws in the prepass when its model has entries for it.
                 gfx::Pipeline pipeline, prepass;
-                if (ps.alpha == material::AlphaMode::cutout)
+                if (ps.alpha == material::AlphaMode::cutout && material::hasEntry(model, scene::kCutoutDepthPass))
                 {
                     prepass = material::pipeline(model, scene::kCutoutDepthPass, ps);
                     if (prepass)
@@ -1076,7 +1081,7 @@ bool binParts(Mesh& m, uint32_t meshIndex)
                 if (!pipeline)
                     pipeline = material::pipeline(model, scene::kMaterialPass, ps);
                 if (pipeline)
-                    bin = binOf(pipeline, prepass, m.geometry->indices.buffer);
+                    bin = binOf(pipeline, prepass, m.geometries[part.geometry]->indices.buffer);
                 else
                     complete = false;
             }
@@ -1261,7 +1266,7 @@ void addOverlay(const Mesh& m, const Instance& inst, uint32_t index, const Insta
         const gfx::Pipeline pipeline = material::pipeline(material::model(part.material), scene::kMaterialPass, ps);
         if (!pipeline)
             continue;
-        s.overlay.push_back(Item{pipeline, address, inst.mesh, index, m.firstPart + p, blended ? distance : -1.0f,
+        s.overlay.push_back(Item{pipeline, address, m.geometries[part.geometry], index, m.firstPart + p, blended ? distance : -1.0f,
                                  inst.layer == Layer::overlayView});
     }
 }
@@ -1316,6 +1321,23 @@ void beginMove(Instance& inst, uint32_t index)
     }
 }
 
+// A slot of the mesh table, its row of the mesh records included: a free one, or a new one. The slot
+// stays dead (an even generation) until a mesh takes it; a mesh's extra geometries hold slots so.
+uint32_t takeMeshSlot()
+{
+    State& s = state();
+    if (!s.freeMeshes.empty())
+    {
+        const uint32_t index = s.freeMeshes.back();
+        s.freeMeshes.pop_back();
+        return index;
+    }
+    const uint32_t index = static_cast<uint32_t>(s.meshes.size());
+    s.meshes.emplace_back();
+    s.meshRecords.resize(index + 1);
+    return index;
+}
+
 } // namespace
 
 MeshId addMesh(const MeshDesc& desc)
@@ -1350,22 +1372,36 @@ MeshId addMesh(const MeshDesc& desc)
             logf("mesh %s not added: level %u reaches past its %u parts", name, l, desc.partCount);
             return MeshId();
         }
+    if (desc.extraGeometryCount && !desc.extraGeometries)
+    {
+        logf("mesh %s not added: %u geometries without their records", name, desc.extraGeometryCount);
+        return MeshId();
+    }
+    for (uint32_t g = 0; g < desc.extraGeometryCount; ++g)
+        if (!desc.extraGeometries[g] || !desc.extraGeometries[g]->vertices || !desc.extraGeometries[g]->indices)
+        {
+            logf("mesh %s not added: its geometry %u has no vertices or indices", name, g + 1);
+            return MeshId();
+        }
+    for (uint32_t p = 0; p < desc.partCount; ++p)
+        if (desc.parts[p].geometry > desc.extraGeometryCount)
+        {
+            logf("mesh %s not added: part %u draws geometry %u of %u", name, p, desc.parts[p].geometry,
+                 desc.extraGeometryCount + 1);
+            return MeshId();
+        }
 
-    uint32_t index;
-    if (!s.freeMeshes.empty())
-    {
-        index = s.freeMeshes.back();
-        s.freeMeshes.pop_back();
-    }
-    else
-    {
-        index = static_cast<uint32_t>(s.meshes.size());
-        s.meshes.emplace_back();
-        s.meshRecords.resize(index + 1);
-    }
+    const uint32_t index = takeMeshSlot();
+    std::vector<uint32_t> geometryRows(1, index);
+    for (uint32_t g = 0; g < desc.extraGeometryCount; ++g)
+        geometryRows.push_back(takeMeshSlot());
     Mesh& m = s.meshes[index];
     m.generation += 1;  // odd: alive
     m.geometry = desc.geometry;
+    m.geometries.assign(1, desc.geometry);
+    if (desc.extraGeometryCount)
+        m.geometries.insert(m.geometries.end(), desc.extraGeometries, desc.extraGeometries + desc.extraGeometryCount);
+    m.geometryRows.swap(geometryRows);
     m.parts.assign(desc.parts, desc.parts + desc.partCount);
     m.variants.assign(desc.variants, desc.variants + desc.variantCount);
     if (desc.levelCount)
@@ -1411,7 +1447,7 @@ MeshId addMesh(const MeshDesc& desc)
         const Part& part = desc.parts[p];
         PartRecord& r = s.partRecords.rows[m.firstPart + p];
         r = PartRecord{};
-        r.mesh = index;
+        r.mesh = m.geometryRows[part.geometry];
         const uint32_t address = material::address(part.material);
         r.material = address == ~0u ? 0u : address;
         r.firstIndex = part.firstIndex;
@@ -1421,11 +1457,16 @@ MeshId addMesh(const MeshDesc& desc)
         r.blendedModel = kNoBlended;
         s.partRecords.mark(m.firstPart + p);
     }
-    s.meshRecords.rows[index] = meshRecord(*desc.geometry);
-    s.meshRecords.rows[index].firstVariant = m.firstVariant;
-    s.meshRecords.rows[index].indexBase = static_cast<uint32_t>(desc.geometry->indices.offset / sizeof(uint16_t));
-    s.meshRecords.rows[index].indexBuffer = desc.geometry->indices.descriptor;
-    s.meshRecords.mark(index);
+    for (size_t g = 0; g < m.geometries.size(); ++g)
+    {
+        // Every row names the mesh's first variant; the culling pass reads it from the mesh's own.
+        const uint32_t row = m.geometryRows[g];
+        s.meshRecords.rows[row] = meshRecord(*m.geometries[g]);
+        s.meshRecords.rows[row].firstVariant = m.firstVariant;
+        s.meshRecords.rows[row].indexBase = static_cast<uint32_t>(m.geometries[g]->indices.offset / sizeof(uint16_t));
+        s.meshRecords.rows[row].indexBuffer = m.geometries[g]->indices.descriptor;
+        s.meshRecords.mark(row);
+    }
     ++s.liveMeshes;
     queueBin(m, index);
     return MeshId{index, m.generation};
@@ -1446,6 +1487,10 @@ void removeMesh(MeshId id)
     giveRun(s.freeLevels, m->firstLevel, static_cast<uint32_t>(m->levels.size()));
     m->generation += 1;
     m->geometry = nullptr;
+    for (size_t g = 1; g < m->geometryRows.size(); ++g)
+        s.freeMeshes.push_back(m->geometryRows[g]);
+    std::vector<const mesh::Geometry*>().swap(m->geometries);
+    std::vector<uint32_t>().swap(m->geometryRows);
     std::vector<Part>().swap(m->parts);
     std::vector<Variant>().swap(m->variants);
     std::vector<Level>().swap(m->levels);
@@ -2060,7 +2105,14 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& view)
     constants.camera[3] = proj.nearPlane;
     constants.lod[0] = proj.scale;
     constants.lod[1] = proj.perspective ? 1.0f : 0.0f;
-    constants.lod[2] = kLevelPixels;
+    // BF2_REND_VK_LEVEL_PIXELS replaces the threshold, a debug view (M5.12): a large one draws every
+    // chain's coarse levels near the camera, to compare them with the full detail.
+    static const float levelPixels = [] {
+        const char* env = std::getenv("BF2_REND_VK_LEVEL_PIXELS");
+        const float v = env ? float(std::atof(env)) : 0.0f;
+        return v > 0.0f ? v : kLevelPixels;
+    }();
+    constants.lod[2] = levelPixels;
     constants.lod[3] = kCrossfadeBand;
     constants.view[0] = view.zoom > 0.0f ? view.zoom : 1.0f;
     // [TEMP] BF2_REND_VK_CULL_IGNORE_ZOOM=1 culls as if unmagnified, to check that a zoomed view
@@ -2296,7 +2348,7 @@ uint32_t drawItems(gfx::CommandList& cmd, std::vector<Item>& items, const scene:
               {0u, 0u}};
     uint32_t pipeline = 0;
     bool own = false;
-    uint32_t boundMesh = ~0u;
+    const mesh::Geometry* bound = nullptr;
     for (uint32_t i = 0; i < items.size(); ++i)
     {
         const Item& item = items[i];
@@ -2309,11 +2361,10 @@ uint32_t drawItems(gfx::CommandList& cmd, std::vector<Item>& items, const scene:
             cmd.setPipeline(item.pipeline);
             cmd.pushConstants(&push, sizeof(push));
         }
-        const Mesh& m = s.meshes[item.mesh];
-        if (item.mesh != boundMesh)
+        if (item.geometry != bound)
         {
-            boundMesh = item.mesh;
-            cmd.setIndexBuffer(m.geometry->indices.buffer, m.geometry->indices.offset, gfx::IndexType::uint16);
+            bound = item.geometry;
+            cmd.setIndexBuffer(bound->indices.buffer, bound->indices.offset, gfx::IndexType::uint16);
         }
         const PartRecord& p = s.partRecords.rows[item.part];
         cmd.drawIndexed(p.indexCount, 1, p.firstIndex, p.vertexOffset, i);
@@ -2520,6 +2571,32 @@ void endFrame()
         device->addCount("gpuscene stream rows", s.last.streamRows);
         device->addCount("gpuscene uploaded bytes", s.last.uploadedBytes);
     }
+}
+
+uint32_t drawInstance(gfx::CommandList& cmd, InstanceId id, const char* pass, const scene::FrameRef& frame)
+{
+    State& s = state();
+    const Instance* const inst = instanceOf(id);
+    if (!inst || !pass || !bridge::device())
+        return 0;
+    const Mesh& m = s.meshes[inst->mesh];
+    const Variant& v = m.variants[inst->variant];
+    std::vector<Item> items;
+    for (uint32_t p = v.firstPart; p < v.firstPart + v.partCount; ++p)
+    {
+        const Part& part = m.parts[p];
+        const uint32_t address = material::address(part.material);
+        if (!part.indexCount || address == ~0u)
+            continue;
+        const material::ModelId model = material::model(part.material);
+        if (!material::hasEntry(model, pass))
+            continue;
+        const gfx::Pipeline pipeline = material::pipeline(model, pass, material::state(part.material));
+        if (!pipeline)
+            continue;
+        items.push_back(Item{pipeline, address, m.geometries[part.geometry], id.index, m.firstPart + p, -1.0f});
+    }
+    return drawItems(cmd, items, frame, frame);
 }
 
 bool drawsWater()

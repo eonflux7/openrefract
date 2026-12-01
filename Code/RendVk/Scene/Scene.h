@@ -127,6 +127,10 @@ FrameRef frame();
 // scene is not open this frame.
 bool overlay(const View& view, FrameRef& frame);
 
+// The frame constants of a view drawn outside the scene pass into a target of `width` by `height`
+// (M5.12: an impostor's bake): its camera and the last scene's light, with no wind, froxel grid,
+// decals, particles or water. Valid for the frame being built; null constants without a device.
+FrameRef bakeFrame(const View& view, uint32_t width, uint32_t height);
 // Lets the draws from here on read the world's depth (M5.9: the particles' softening; water later):
 // the scene pass is ended and opened again with its depth read-only, which the frame constants'
 // particle block names (Particle/Blocks.h, ParticleFrame::refs.x). Nothing drawn after it may write

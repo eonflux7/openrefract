@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cfloat>
 #include <cstdio>
+#include <cmath>
 #include <cstring>
 #include <unordered_map>
 
@@ -189,6 +190,224 @@ std::vector<Level> generate(const Input& input, std::vector<uint16_t>& out, cons
     }
     g_totals.milliseconds += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     return levels;
+}
+
+namespace {
+
+// A connected piece of a range: its triangles (as their first index in the range), the area they
+// cover and their vertices' centre.
+struct Card
+{
+    std::vector<uint32_t> triangles;
+    float centre[3] = {0.0f, 0.0f, 0.0f};
+    float radius = 0.0f;
+    double area = 0.0;
+    uint32_t hash = 0;
+};
+
+uint32_t findRoot(std::vector<uint32_t>& parent, uint32_t v)
+{
+    while (parent[v] != v)
+    {
+        parent[v] = parent[parent[v]];
+        v = parent[v];
+    }
+    return v;
+}
+
+uint32_t mixHash(uint32_t x)
+{
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
+}
+
+} // namespace
+
+Cards thinCards(const Input& input, const CardOptions& options)
+{
+    Cards out;
+    if (!input.positions || !input.indices || !input.ranges || !input.rangeCount || input.positionStride < 12)
+    {
+        logf(input.name, "no positions, indices or ranges for its cards");
+        return out;
+    }
+    const auto start = std::chrono::steady_clock::now();
+    const char* const bytes = reinterpret_cast<const char*>(input.positions);
+    auto position = [&](uint32_t v) { return reinterpret_cast<const float*>(bytes + size_t(v) * input.positionStride); };
+
+    // Each range's cards, kept in the hash order.
+    std::vector<std::vector<Card>> cards(input.rangeCount);
+    std::vector<double> totalArea(input.rangeCount, 0.0);
+    std::vector<float> radii;
+    std::vector<uint32_t> rangeLevels(input.rangeCount, 0);
+    out.thinned.assign(input.rangeCount, false);
+    uint32_t chain = 0;
+    for (uint32_t r = 0; r < input.rangeCount; ++r)
+    {
+        const Range& range = input.ranges[r];
+        const uint32_t triangles = range.indexCount / 3;
+        if (triangles == 0)
+            continue;
+        const uint16_t* const indices = input.indices + range.firstIndex;
+        const uint16_t lo = *std::min_element(indices, indices + triangles * 3);
+        const uint16_t hi = *std::max_element(indices, indices + triangles * 3);
+        if (range.vertexOffset < 0 || uint64_t(range.vertexOffset) + hi >= input.vertexCount)
+        {
+            logf(input.name, "a range of cards reaches past the vertices");
+            return Cards();
+        }
+        std::vector<uint32_t> parent(uint32_t(hi - lo) + 1);
+        for (uint32_t v = 0; v < parent.size(); ++v)
+            parent[v] = v;
+        for (uint32_t t = 0; t < triangles; ++t)
+        {
+            const uint32_t a = findRoot(parent, indices[t * 3] - lo);
+            for (int k = 1; k < 3; ++k)
+            {
+                const uint32_t b = findRoot(parent, indices[t * 3 + k] - lo);
+                if (a != b)
+                    parent[b] = a;
+            }
+        }
+        std::unordered_map<uint32_t, uint32_t> cardOf;  // root -> card
+        std::vector<Card>& list = cards[r];
+        for (uint32_t t = 0; t < triangles; ++t)
+        {
+            const uint32_t root = findRoot(parent, indices[t * 3] - lo);
+            const auto it = cardOf.emplace(root, uint32_t(list.size())).first;
+            if (it->second == list.size())
+                list.emplace_back();
+            Card& card = list[it->second];
+            card.triangles.push_back(t * 3);
+            const float* p[3];
+            for (int k = 0; k < 3; ++k)
+                p[k] = position(uint32_t(range.vertexOffset) + indices[t * 3 + k]);
+            const double e1[3] = {double(p[1][0]) - p[0][0], double(p[1][1]) - p[0][1], double(p[1][2]) - p[0][2]};
+            const double e2[3] = {double(p[2][0]) - p[0][0], double(p[2][1]) - p[0][1], double(p[2][2]) - p[0][2]};
+            const double c[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+            card.area += 0.5 * std::sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
+        }
+        if (list.size() < options.minCards)
+        {
+            list.clear();
+            continue;
+        }
+        for (uint32_t i = 0; i < list.size(); ++i)
+        {
+            Card& card = list[i];
+            // The centre of the card's distinct vertices, and the farthest of them from it.
+            std::vector<uint32_t> vertices;
+            for (uint32_t t : card.triangles)
+                for (int k = 0; k < 3; ++k)
+                    vertices.push_back(indices[t + k]);
+            std::sort(vertices.begin(), vertices.end());
+            vertices.erase(std::unique(vertices.begin(), vertices.end()), vertices.end());
+            double sum[3] = {0.0, 0.0, 0.0};
+            for (uint32_t v : vertices)
+                for (int k = 0; k < 3; ++k)
+                    sum[k] += position(uint32_t(range.vertexOffset) + v)[k];
+            for (int k = 0; k < 3; ++k)
+                card.centre[k] = float(sum[k] / double(vertices.size()));
+            for (uint32_t v : vertices)
+            {
+                const float* q = position(uint32_t(range.vertexOffset) + v);
+                const float d[3] = {q[0] - card.centre[0], q[1] - card.centre[1], q[2] - card.centre[2]};
+                card.radius = std::max(card.radius, std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]));
+            }
+            card.hash = mixHash(card.triangles.front() * 2654435761u + r);
+            totalArea[r] += card.area;
+            radii.push_back(card.radius);
+        }
+        std::sort(list.begin(), list.end(), [](const Card& a, const Card& b) { return a.hash < b.hash; });
+        out.thinned[r] = true;
+        out.cards += static_cast<uint32_t>(list.size());
+        uint32_t levels = 0;
+        double kept = double(list.size());
+        while (levels < options.maxLevels)
+        {
+            kept *= options.keep;
+            if (kept < double(options.minCards))
+                break;
+            ++levels;
+        }
+        rangeLevels[r] = levels;
+        chain = std::max(chain, levels);
+    }
+    if (chain == 0 || radii.empty())
+        return Cards();
+    std::nth_element(radii.begin(), radii.begin() + radii.size() / 2, radii.end());
+    const float medianRadius = radii[radii.size() / 2];
+
+    out.levels.resize(chain);
+    for (uint32_t k = 0; k < chain; ++k)
+    {
+        CardLevel& level = out.levels[k];
+        level.ranges.resize(input.rangeCount);
+        for (uint32_t r = 0; r < input.rangeCount; ++r)
+        {
+            const std::vector<Card>& list = cards[r];
+            if (list.empty() || rangeLevels[r] == 0)
+                continue;
+            if (k >= rangeLevels[r])
+            {
+                // The range's chain is shorter: its last level repeats.
+                level.ranges[r] = out.levels[k - 1].ranges[r];
+                continue;
+            }
+            const double share = std::pow(double(options.keep), double(k + 1));
+            const size_t count = std::min(list.size(), std::max<size_t>(1, size_t(double(list.size()) * share + 0.5)));
+            double keptArea = 0.0;
+            for (size_t i = 0; i < count; ++i)
+                keptArea += list[i].area;
+            const float scale = keptArea > 0.0 ? float(std::sqrt(totalArea[r] / keptArea)) : 1.0f;
+            level.error = std::max(level.error, medianRadius * (scale - 1.0f));
+
+            const Range& in = input.ranges[r];
+            const uint16_t* const indices = input.indices + in.firstIndex;
+            Range& made = level.ranges[r];
+            made.vertexOffset = static_cast<int32_t>(out.sources.size());
+            made.firstIndex = static_cast<uint32_t>(out.indices.size());
+            std::unordered_map<uint16_t, uint16_t> local;
+            bool full = false;
+            for (size_t i = 0; i < count && !full; ++i)
+            {
+                const Card& card = list[i];
+                for (uint32_t t : card.triangles)
+                    for (int c = 0; c < 3; ++c)
+                    {
+                        const uint16_t v = indices[t + c];
+                        auto it = local.find(v);
+                        if (it == local.end())
+                        {
+                            if (local.size() >= 0xFFFF)
+                            {
+                                full = true;
+                                break;
+                            }
+                            it = local.emplace(v, uint16_t(local.size())).first;
+                            const uint32_t source = uint32_t(in.vertexOffset) + v;
+                            out.sources.push_back(source);
+                            const float* q = position(source);
+                            for (int a = 0; a < 3; ++a)
+                                out.positions.push_back(card.centre[a] + (q[a] - card.centre[a]) * scale);
+                        }
+                        out.indices.push_back(it->second);
+                    }
+            }
+            made.indexCount = static_cast<uint32_t>(out.indices.size()) - made.firstIndex;
+            made.indexCount -= made.indexCount % 3;
+            out.indices.resize(made.firstIndex + made.indexCount);
+        }
+        // Errors only grow along the chain.
+        if (k > 0)
+            level.error = std::max(level.error, out.levels[k - 1].error);
+    }
+    g_totals.milliseconds += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    return out;
 }
 
 Totals totals()

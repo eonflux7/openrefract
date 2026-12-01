@@ -51,14 +51,17 @@ struct InstanceId
     explicit operator bool() const { return generation != 0; }
 };
 
-// One part of a mesh: `indexCount` indices of the mesh's geometry from `firstIndex` on, each added
-// to `vertexOffset`, drawn as a triangle list with `material`.
+// One part of a mesh: `indexCount` indices of one of the mesh's geometries from `firstIndex` on,
+// each added to `vertexOffset`, drawn as a triangle list with `material`. Since M5.12 a mesh may have
+// geometries besides its own (MeshDesc::extraGeometries): vertices that only some of its levels
+// draw, such as thinned leaf cards or an impostor's quad.
 struct Part
 {
     uint32_t firstIndex = 0;
     uint32_t indexCount = 0;
     int32_t vertexOffset = 0;
     material::Instance material;
+    uint32_t geometry = 0;  // 0: MeshDesc::geometry; k: MeshDesc::extraGeometries[k - 1]
 };
 
 // A coarser form of a variant: `partCount` parts from `firstPart`, drawn in place of the variant's
@@ -89,6 +92,10 @@ struct Variant
 struct MeshDesc
 {
     const mesh::Geometry* geometry = nullptr;  // in the pool; must outlive the mesh
+    // More geometries its parts may draw from (Part::geometry, since M5.12); each must outlive the
+    // mesh. The list is copied.
+    const mesh::Geometry* const* extraGeometries = nullptr;
+    uint32_t extraGeometryCount = 0;
     const Part* parts = nullptr;
     uint32_t partCount = 0;
     const Variant* variants = nullptr;
@@ -99,11 +106,12 @@ struct MeshDesc
 };
 
 // Registers a mesh; its records reach the GPU before the next draw. Returns the null handle, after
-// logging why, for a mesh without geometry, parts or variants, or a variant or level outside its
-// parts or levels.
+// logging why, for a mesh without geometry, parts or variants, a variant or level outside its
+// parts or levels, or a part of a geometry it does not have.
 MeshId addMesh(const MeshDesc& desc);
 
-// Removes a mesh and every instance of it.
+// Removes a mesh and every instance of it. Its geometries are no longer read once the frames in
+// flight are done.
 void removeMesh(MeshId mesh);
 
 // Replaces the material of one part (a material instance that was rebuilt).
@@ -417,6 +425,13 @@ struct Tables
     uint32_t instanceRows = 0;
 };
 Tables tables();
+
+// Draws the own parts of `instance`'s variant (not its levels) into the pass open on `cmd`, each
+// with its material's pipeline for the pass named `pass` and the frame constants `frame` (since
+// M5.12: the impostors' bake, Impostor/Impostor.h, draws a hidden instance into its atlas this
+// way). A part whose model has no entry for the pass is skipped. Its records must have reached the
+// GPU: call it after cull() in the frame. Returns the parts drawn.
+uint32_t drawInstance(gfx::CommandList& cmd, InstanceId instance, const char* pass, const scene::FrameRef& frame);
 
 // Logs the numbers of meshes and instances, with `when`. The scene also logs "empty" when its last
 // instance is removed.

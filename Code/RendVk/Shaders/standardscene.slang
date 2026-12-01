@@ -90,3 +90,21 @@ float4 psShade(VsOut i, bool front : SV_IsFrontFace) : SV_Target0
 {
     return shadeStandard(i, front, false);
 }
+
+// The impostors' bake (Impostor/Impostor.h, kBakePass): the surface unlit, with the alpha test.
+[shader("fragment")]
+MeshBakeOut psBake(VsOut i, bool front : SV_IsFrontFace)
+{
+    const MeshDraw d = loadMeshDraw(push, i.draw);
+    SurfacePoint p;
+    p.position = i.world;
+    p.normal = normalize(front ? i.normal : -i.normal);
+    p.backFace = !front;
+    p.tangent = meshTangent(i.tangent);
+    p.uv = i.uv;
+    p.detailUv = i.detailUv;
+    const SurfaceInputs s = evaluateStandard(loadStandard(push.materialBuffer, d.material), p);
+    if (s.clipped)
+        discard;
+    return meshBake(s, i.position.z);
+}

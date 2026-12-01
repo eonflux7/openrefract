@@ -44,6 +44,7 @@
 #define RENDVK_IMPORT_STATIC_MESH_H
 
 #include "../GpuScene/GpuScene.h"
+#include "../Impostor/Impostor.h"
 #include "../Material/Material.h"
 #include "../Overlay/Overlay.h"
 #include "../Water/Water.h"
@@ -76,12 +77,16 @@ struct StaticPart
     uint32_t scenePart = ~0u;      // the part's index in the scene mesh
 
     // A lod-0 part's generated levels (M3.8), coarser ones later: each a range of the template's
-    // pool indices with the part's vertex offset, and its part in the scene mesh.
+    // pool indices with the part's vertex offset, and its part in the scene mesh. Since M5.12 a leaf
+    // part's levels are its thinned cards (Lod/Lod.h, thinCards): ranges of the template's card
+    // geometry (StaticTemplate::cards, the scene mesh's geometry 1) with offsets of their own.
     struct Level
     {
         uint32_t firstIndex = 0;
         uint32_t indexCount = 0;
         uint32_t scenePart = ~0u;
+        int32_t vertexOffset = 0;
+        bool cards = false;
     };
     std::vector<Level> levels;
 };
@@ -98,6 +103,14 @@ struct StaticTemplate
     // The file's vertex positions, three floats each, from buildVertexBuffers (which frees the
     // file's data) to buildIndexBuffer, which simplifies with them and frees them.
     std::vector<float> positions;
+    // M5.12, vegetation only: the vertex range as uploaded, kept likewise for the thinned cards'
+    // copies; the cards' geometry, its bounds in the mesh's units; and the template's impostor, the
+    // last level of its geom 0.
+    std::vector<char> vertexBytes;
+    mesh::Geometry cards;
+    float cardsMin[3] = {0.0f, 0.0f, 0.0f};
+    float cardsMax[3] = {0.0f, 0.0f, 0.0f};
+    impostor::Id impostor;
     // How far the wind can move a vertex at strength 1, in metres (M5.5): the variants' bounds grow
     // by it. 0 without wind weights.
     float windReach = 0.0f;

@@ -9,6 +9,7 @@
 #include "../GpuScene/GpuScene.h"
 #include "../Ground/Ground.h"
 #include "../Heightfield/Heightfield.h"
+#include "../Impostor/Impostor.h"
 #include "../Particle/Particle.h"
 #include "../Scatter/Scatter.h"
 #include "../Overlay/Overlay.h"
@@ -497,6 +498,9 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     // Textures composed since the last frame (the terrain's world-space maps, M4.3).
     compose::update(*cmd);
     // Cut-out textures queued for coverage-preserving mips since the last frame (M5.4).
+    // Impostors queued since the last frame (M5.12), drawn from the scene's records uploaded above;
+    // before the coverage step, which keeps their alpha's coverage.
+    impostor::update(*cmd);
     coverage::update(*cmd);
     // The ground overlay's levels around the camera (M5.7), which the ground's draw reads.
     {
@@ -529,6 +533,25 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
 FrameRef frame()
 {
     return state().frame;
+}
+
+FrameRef bakeFrame(const View& view, uint32_t width, uint32_t height)
+{
+    State& s = state();
+    FrameRef out;
+    gfx::Device* const device = bridge::device();
+    if (!device)
+        return out;
+    const gfx::TransientAllocation constants = device->transient(sizeof(FrameConstants), 256);
+    if (!constants)
+        return out;  // logged by the graphics layer
+    FrameConstants f{};
+    writeCamera(f, view, width, height);
+    f.light = s.light;
+    std::memcpy(constants.data, &f, sizeof(f));
+    out.buffer = device->descriptor(constants.buffer);
+    out.offset = static_cast<uint32_t>(constants.offset);
+    return out;
 }
 
 bool overlay(const View& view, FrameRef& out)
@@ -751,6 +774,7 @@ void prepare()
         material::registerPass(pass);
     }
     coverage::prepare();
+    impostor::prepare();
     material::prepare();
     light::prepare();
     spheres::prepare();
@@ -780,6 +804,7 @@ void release()
     particle::release();
     water::release();
     scatter::release();
+    impostor::release();
     gpuscene::release();
     decal::release();
     froxel::release();

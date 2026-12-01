@@ -438,6 +438,10 @@ void StaticMeshTemplate::buildVertexBuffers()
         if (foliage.stride)
             ::rendvk::retail::staticWind(*this, staging.data() + foliage.offset);
         gpu.vertices = vkm::upload(staging.data(), vertexBytes, m_name.c_str());
+        // rend-rewrite M5.12: a tree's thinned leaf cards are copies of its vertices, made with its
+        // levels in buildIndexBuffer.
+        if (m_isVegetation && gpu.vertices)
+            m_import.vertexBytes.swap(staging);
 
         // rend-rewrite M3.8: the file's positions, which buildIndexBuffer simplifies lod 0 with
         // (Import/StaticMesh.h); the file's data is freed below.

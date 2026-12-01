@@ -181,6 +181,10 @@ material::ModelId layersModel()
             entry.pass = scene::kCutoutShadePass;
             entry.fragmentEntry = "psShade";
             material::addEntry(id, entry);
+            // M5.12: a tree's bark may be drawn with the layers into its impostor.
+            entry.pass = impostor::kBakePass;
+            entry.fragmentEntry = "psBake";
+            material::addEntry(id, entry);
             gpuscene::addBlendedModel(id, "staticlayersblended");
         }
     }
@@ -451,14 +455,67 @@ StaticPart* findPart(StaticTemplate& imported, const geom::StaticMeshMaterial& m
     return it == imported.parts.end() || it->material != &m ? nullptr : &*it;
 }
 
+// A tree's impostor (M5.12): around its geom 0's bounds grown by `reach` and its thinned cards'; lit as
+// its leaves are (foliageDesc).
+impostor::Id makeImpostor(const StaticTemplate& imported, const gpuscene::Variant& variant, const char* name)
+{
+    float lo[3], hi[3];
+    for (int k = 0; k < 3; ++k)
+    {
+        lo[k] = variant.boundsMin[k];
+        hi[k] = variant.boundsMax[k];
+        if (imported.cards.vertices)
+        {
+            lo[k] = std::min(lo[k], imported.cardsMin[k] - imported.windReach);
+            hi[k] = std::max(hi[k], imported.cardsMax[k] + imported.windReach);
+        }
+    }
+    impostor::Desc d;
+    float radius2 = 0.0f;
+    for (int k = 0; k < 3; ++k)
+    {
+        d.centre[k] = 0.5f * (lo[k] + hi[k]);
+        radius2 += 0.25f * (hi[k] - lo[k]) * (hi[k] - lo[k]);
+    }
+    d.radius = std::sqrt(radius2);
+    d.hemisphere = true;
+    d.roughness = 0.8f;
+    d.specularOcclusion = kLeafSpecularOcclusion;
+    // The bake keeps the transmission's share of the base colour (its colour's mean included), so
+    // the colour here keeps only its hue: the leaves' (1, 1, 0.6) over its mean.
+    d.transmissionColour[0] = 1.0f / 0.8667f;
+    d.transmissionColour[1] = 1.0f / 0.8667f;
+    d.transmissionColour[2] = 0.6f / 0.8667f;
+    d.name = name;
+    return impostor::create(d);
+}
+
 // Registers the template as a scene mesh: its parts in the order of its material tree (geom, lod,
 // material), each lod's materials one variant with the lod's bounds. A geom with generated levels
-// gets one more variant, its lod 0 with them, after its lods; each level's parts follow it.
+// gets one more variant, its lod 0 with them, after its lods; each level's parts follow it. Since
+// M5.12 a tree's geom 0 has that variant even without generated levels: its chain ends in its
+// impostor, whose part draws the impostor's quad (geometry 2, or 1 without thinned cards, which are
+// geometry 1).
 void registerMesh(geom::StaticMeshTemplate& t)
 {
     StaticTemplate& imported = t.m_import;
     gpuscene::removeMesh(imported.mesh);
     imported.mesh = gpuscene::MeshId();
+    impostor::destroy(imported.impostor);
+    imported.impostor = impostor::Id();
+    std::vector<const mesh::Geometry*> extra;
+    uint32_t cardsGeometry = 0, quadGeometry = 0;
+    if (imported.cards.vertices)
+    {
+        extra.push_back(&imported.cards);
+        cardsGeometry = static_cast<uint32_t>(extra.size());
+    }
+    const mesh::Geometry* const quad = t.m_isVegetation ? impostor::quad() : nullptr;
+    if (quad)
+    {
+        extra.push_back(quad);
+        quadGeometry = static_cast<uint32_t>(extra.size());
+    }
     imported.firstVariant.clear();
     imported.generatedVariant.clear();
     std::vector<gpuscene::Part> parts;
@@ -502,9 +559,16 @@ void registerMesh(geom::StaticMeshTemplate& t)
         }
 
         const size_t levelCount = g < imported.levelErrors.size() ? imported.levelErrors[g].size() : 0;
-        if (!levelCount || t.m_materials[g].empty())
+        const bool withImpostor = g == 0 && quad;
+        if ((!levelCount && !withImpostor) || t.m_materials[g].empty())
             continue;
         gpuscene::Variant generated = variants[imported.firstVariant[g]];
+        if (g == 0 && imported.cards.vertices)
+            for (int k = 0; k < 3; ++k)
+            {
+                generated.boundsMin[k] = std::min(generated.boundsMin[k], imported.cardsMin[k] - imported.windReach);
+                generated.boundsMax[k] = std::max(generated.boundsMax[k], imported.cardsMax[k] + imported.windReach);
+            }
         generated.firstLevel = static_cast<uint32_t>(levels.size());
         generated.levelCount = static_cast<uint32_t>(levelCount);
         for (size_t k = 0; k < levelCount; ++k)
@@ -521,13 +585,59 @@ void registerMesh(geom::StaticMeshTemplate& t)
                 gpuscene::Part part;
                 part.firstIndex = it->levels[k].firstIndex;
                 part.indexCount = it->levels[k].indexCount;
-                part.vertexOffset = it->vertexOffset;
+                part.vertexOffset = it->levels[k].vertexOffset;
                 part.material = it->instance;
+                part.geometry = it->levels[k].cards ? cardsGeometry : 0;
                 parts.push_back(part);
             }
             level.partCount = static_cast<uint32_t>(parts.size()) - level.firstPart;
             levels.push_back(level);
         }
+        if (withImpostor)
+        {
+            imported.impostor = makeImpostor(imported, generated, t.m_name.c_str());
+            if (imported.impostor)
+            {
+                // The last level, drawn once the sphere projects to about the views' resolution.
+                gpuscene::Level level;
+                level.firstPart = static_cast<uint32_t>(parts.size());
+                level.partCount = 1;
+                const float radius = 0.5f * std::sqrt((generated.boundsMax[0] - generated.boundsMin[0]) *
+                                                          (generated.boundsMax[0] - generated.boundsMin[0]) +
+                                                      (generated.boundsMax[1] - generated.boundsMin[1]) *
+                                                          (generated.boundsMax[1] - generated.boundsMin[1]) +
+                                                      (generated.boundsMax[2] - generated.boundsMin[2]) *
+                                                          (generated.boundsMax[2] - generated.boundsMin[2]));
+                level.error = impostor::levelError(radius);
+                // A level whose error is not below the impostor's is never drawn before it: the
+                // scene walks the chain while errors fit. Such levels are dropped (vanilla's leaf
+                // cards are large, so their thinned levels often are).
+                uint32_t kept = 0;
+                while (kept < generated.levelCount && levels[generated.firstLevel + kept].error < level.error)
+                    ++kept;
+                std::string errors;
+                for (uint32_t k = 0; k < generated.levelCount; ++k)
+                {
+                    char buffer[32];
+                    std::snprintf(buffer, sizeof(buffer), "%s%.3f", k ? ", " : "", levels[generated.firstLevel + k].error);
+                    errors += buffer;
+                }
+                ::renddx9abi::logf("StaticMesh import: %s: impostor at error %.3f (radius %.2f); levels %s; %u of %u kept",
+                                   t.m_name.c_str(), level.error, radius, errors.empty() ? "none" : errors.c_str(), kept,
+                                   generated.levelCount);
+                levels.resize(generated.firstLevel + kept);
+                generated.levelCount = kept;
+                gpuscene::Part part;
+                part.indexCount = 6;
+                part.material = impostor::materialOf(imported.impostor);
+                part.geometry = quadGeometry;
+                parts.push_back(part);
+                levels.push_back(level);
+                generated.levelCount += 1;
+            }
+        }
+        if (!generated.levelCount)
+            continue;
         imported.generatedVariant[g] = static_cast<uint32_t>(variants.size());
         variants.push_back(generated);
     }
@@ -541,13 +651,21 @@ void registerMesh(geom::StaticMeshTemplate& t)
     desc.variantCount = static_cast<uint32_t>(variants.size());
     desc.levels = levels.empty() ? nullptr : levels.data();
     desc.levelCount = static_cast<uint32_t>(levels.size());
+    desc.extraGeometries = extra.empty() ? nullptr : extra.data();
+    desc.extraGeometryCount = static_cast<uint32_t>(extra.size());
     desc.name = t.m_name.c_str();
     imported.mesh = gpuscene::addMesh(desc);
+    if (imported.impostor && imported.mesh && !imported.firstVariant.empty())
+        impostor::bake(imported.impostor, imported.mesh, imported.firstVariant[0]);
 }
 
 // Generates each geom's levels from its lod 0 (Lod/Lod.h), with the parts still in the order of the
 // material tree, and frees the positions. `indices` (`count` of them) are the lists the parts
-// address; when levels are made, `lists` becomes those lists followed by the levels.
+// address; when levels are made, `lists` becomes those lists followed by the levels. Since M5.12 a
+// tree's leaf parts are thinned rather than simplified (lod::thinCards), into a geometry of their own
+// (StaticTemplate::cards); a leaf part with too few cards is simplified with the rest. The chain's
+// level k draws each part's level k, or its last if its chain is shorter, and its error is the
+// largest of theirs.
 void generateLevels(geom::StaticMeshTemplate& t, const uint16_t* indices, uint32_t count, std::vector<uint16_t>& lists)
 {
     StaticTemplate& imported = t.m_import;
@@ -555,6 +673,7 @@ void generateLevels(geom::StaticMeshTemplate& t, const uint16_t* indices, uint32
     if (imported.positions.size() < 3ull * t.m_vertexCount || t.m_vertexCount == 0)
     {
         std::vector<float>().swap(imported.positions);
+        std::vector<char>().swap(imported.vertexBytes);
         return;
     }
     std::vector<uint16_t> generated;
@@ -568,17 +687,15 @@ void generateLevels(geom::StaticMeshTemplate& t, const uint16_t* indices, uint32
             if (l == 0)
                 lod0 = t.m_materials[g][l].size();
         }
-        std::vector<lod::Range> ranges;
-        for (size_t p = first; p < first + lod0 && p < imported.parts.size(); ++p)
-        {
+        const size_t end = std::min(first + lod0, imported.parts.size());
+        auto rangeOf = [&](size_t p) {
             lod::Range r;
             r.firstIndex = imported.parts[p].firstIndex;
             r.indexCount = imported.parts[p].indexCount;
             r.vertexOffset = imported.parts[p].vertexOffset;
-            ranges.push_back(r);
-        }
-        if (!ranges.empty())
-        {
+            return r;
+        };
+        auto inputOf = [&](const std::vector<lod::Range>& ranges) {
             lod::Input in;
             in.positions = imported.positions.data();
             in.vertexCount = t.m_vertexCount;
@@ -586,22 +703,119 @@ void generateLevels(geom::StaticMeshTemplate& t, const uint16_t* indices, uint32
             in.ranges = ranges.data();
             in.rangeCount = static_cast<uint32_t>(ranges.size());
             in.name = t.m_name.c_str();
-            const std::vector<lod::Level> levels = lod::generate(in, generated);
-            for (const lod::Level& level : levels)
+            return in;
+        };
+
+        // A tree's leaf cards (its geom 0), thinned when they are enough.
+        std::vector<size_t> leafParts, solidParts;
+        for (size_t p = first; p < end; ++p)
+        {
+            const bool leaf = g == 0 && !imported.vertexBytes.empty() && imported.parts[p].material &&
+                              isLeaf(t, *imported.parts[p].material);
+            (leaf ? leafParts : solidParts).push_back(p);
+        }
+        lod::Cards cards;
+        if (!leafParts.empty())
+        {
+            std::vector<lod::Range> ranges;
+            for (size_t p : leafParts)
+                ranges.push_back(rangeOf(p));
+            cards = lod::thinCards(inputOf(ranges));
+            if (!cards.levels.empty() &&
+                !mesh::derive(t.m_gpuGeometry, imported.vertexBytes.data(), t.m_vertexCount, cards.sources.data(),
+                              cards.positions.data(), static_cast<uint32_t>(cards.sources.size()), cards.indices.data(),
+                              static_cast<uint32_t>(cards.indices.size()), t.m_name.c_str(), imported.cards))
+                cards = lod::Cards();
+            std::vector<size_t> thinned;
+            for (size_t i = 0; i < leafParts.size(); ++i)
+                (!cards.levels.empty() && cards.thinned[i] ? thinned : solidParts).push_back(leafParts[i]);
+            if (!cards.levels.empty())
             {
-                imported.levelErrors[g].push_back(level.error);
-                for (size_t r = 0; r < level.ranges.size(); ++r)
+                // The cards' bounds, for the variant's (registerMesh).
+                for (int k = 0; k < 3; ++k)
                 {
-                    StaticPart::Level pl;
+                    imported.cardsMin[k] = 3.4e38f;
+                    imported.cardsMax[k] = -3.4e38f;
+                }
+                for (size_t v = 0; v < cards.sources.size(); ++v)
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        imported.cardsMin[k] = std::min(imported.cardsMin[k], cards.positions[3 * v + k]);
+                        imported.cardsMax[k] = std::max(imported.cardsMax[k], cards.positions[3 * v + k]);
+                    }
+                ::renddx9abi::logf("StaticMesh import: %s: %u leaf cards thinned into %u levels (%u vertices), errors "
+                                   "%.3f to %.3f",
+                                   t.m_name.c_str(), cards.cards, static_cast<unsigned>(cards.levels.size()),
+                                   static_cast<unsigned>(cards.sources.size()), cards.levels.front().error,
+                                   cards.levels.back().error);
+            }
+            std::sort(solidParts.begin(), solidParts.end());
+            // `cards.thinned` follows leafParts; keep the thinned parts' places in it.
+            std::vector<size_t> kept;
+            for (size_t i = 0; i < leafParts.size(); ++i)
+                if (!cards.levels.empty() && cards.thinned[i])
+                    kept.push_back(i);
+            leafParts.swap(kept);  // now indices into the cards' ranges
+        }
+
+        std::vector<lod::Level> solid;
+        if (!solidParts.empty())
+        {
+            std::vector<lod::Range> ranges;
+            for (size_t p : solidParts)
+                ranges.push_back(rangeOf(p));
+            solid = lod::generate(inputOf(ranges), generated);
+        }
+        const size_t chain = std::max(solid.size(), cards.levels.size());
+        for (size_t k = 0; k < chain; ++k)
+        {
+            float error = 0.0f;
+            for (size_t r = 0; r < solidParts.size(); ++r)
+            {
+                StaticPart& part = imported.parts[solidParts[r]];
+                StaticPart::Level pl;
+                pl.vertexOffset = part.vertexOffset;
+                if (solid.empty())
+                {
+                    pl.firstIndex = part.firstIndex;
+                    pl.indexCount = part.indexCount;
+                }
+                else
+                {
+                    const lod::Level& level = solid[std::min(k, solid.size() - 1)];
                     pl.firstIndex = count + level.ranges[r].firstIndex;
                     pl.indexCount = level.ranges[r].indexCount;
-                    imported.parts[first + r].levels.push_back(pl);
+                    error = std::max(error, level.error);
+                }
+                part.levels.push_back(pl);
+            }
+            if (!cards.levels.empty())
+            {
+                const lod::CardLevel& level = cards.levels[std::min(k, cards.levels.size() - 1)];
+                error = std::max(error, level.error);
+                size_t i = 0;
+                for (size_t p = first; p < end; ++p)
+                {
+                    // The thinned leaf parts, in the order leafParts held them before.
+                    if (std::find(solidParts.begin(), solidParts.end(), p) != solidParts.end())
+                        continue;
+                    if (i >= leafParts.size())
+                        break;
+                    const lod::Range& range = level.ranges[leafParts[i++]];
+                    StaticPart::Level pl;
+                    pl.firstIndex = range.firstIndex;
+                    pl.indexCount = range.indexCount;
+                    pl.vertexOffset = range.vertexOffset;
+                    pl.cards = true;
+                    imported.parts[p].levels.push_back(pl);
                 }
             }
+            imported.levelErrors[g].push_back(error);
         }
         first += all;
     }
     std::vector<float>().swap(imported.positions);
+    std::vector<char>().swap(imported.vertexBytes);
     if (generated.empty())
         return;
     if (lists.empty())
@@ -918,6 +1132,10 @@ void staticRelease(geom::StaticMeshTemplate& t)
 {
     gpuscene::removeMesh(t.m_import.mesh);
     t.m_import.mesh = gpuscene::MeshId();
+    impostor::destroy(t.m_import.impostor);
+    t.m_import.impostor = impostor::Id();
+    mesh::release(t.m_import.cards);
+    std::vector<char>().swap(t.m_import.vertexBytes);
     overlay::removeMesh(t.m_import.roadMesh);  // and its writers
     t.m_import.roadMesh = overlay::MeshId();
     std::vector<uint32_t>().swap(t.m_import.firstVariant);
@@ -966,6 +1184,9 @@ void refresh()
                 gpuscene::setMaterial(t->m_import.mesh, level.scenePart, part.instance);
             ++parts;
         }
+        // A tree's impostor shows its leaves as their textures now are (M5.12).
+        if (t->m_import.impostor && !t->m_import.firstVariant.empty())
+            impostor::bake(t->m_import.impostor, t->m_import.mesh, t->m_import.firstVariant[0]);
     }
     // The road surfaces' blocks changed in place: the overlay redraws (M5.7).
     if (roads)
