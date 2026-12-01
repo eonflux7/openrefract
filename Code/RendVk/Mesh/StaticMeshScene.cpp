@@ -65,13 +65,6 @@ namespace {
 {
     namespace gs = ::rendvk::gpuscene;
     namespace retail = ::rendvk::retail;
-    static bool lightsLogged = false;
-    if (!lightsLogged)
-    {
-        lightsLogged = true;
-        ::rendvk::scene::skip("StaticMesh point lights (per-object gather)", "M6");
-    }
-
     retail::refresh();
     const StaticMeshTemplate* const t = static_cast<const StaticMeshTemplate*>(mesh->m_template);
     const gs::MeshId sceneMesh = t->m_import.mesh;

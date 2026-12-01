@@ -165,10 +165,10 @@ float3 projectedNormal(uint top, uint side, uint sampler, uint projection, Plane
     return normalize(x * w.x + y * w.y + z * w.z);
 }
 
-// The surface's inputs at `p`, and its shadow input; the block is the instance at `address` of
-// `buffer`. Textures are sampled with gradients from the position's screen derivatives, so a call
+// The surface's inputs at `p`, its shadow input and its baked light (lux; M6.7); the block is the
+// instance at `address` of `buffer`. Textures are sampled with gradients from the position's screen derivatives, so a call
 // in divergent control flow is defined.
-public SurfaceInputs evaluateTerrain(uint buffer, uint address, TerrainPoint p, out float shadow)
+public SurfaceInputs evaluateTerrain(uint buffer, uint address, TerrainPoint p, out float shadow, out float3 bakedLight)
 {
     const TerrainSurface m = loadTerrainSurface(buffer, address);
     const uint layerSampler = m.header.y;
@@ -270,6 +270,8 @@ public SurfaceInputs evaluateTerrain(uint buffer, uint address, TerrainPoint p, 
     const uint shadowChannel = m.baked.texture.y & 0xFF;
     const uint occlusionChannel = (m.baked.texture.y >> 8) & 0xFF;
     shadow = shadowChannel < 4 ? channel(baked, shadowChannel) : 1.0;
+    const uint lightChannel = (m.baked.texture.y >> 16) & 0xFF;
+    bakedLight = lightChannel < 4 ? m.bakedLight.rgb * channel(baked, lightChannel) : float3(0.0, 0.0, 0.0);
 
     SurfaceInputs o;
     o.transmission = float3(0.0, 0.0, 0.0);

@@ -2,6 +2,7 @@
 // renderer image, where the terrain types live.
 #include "../../RendDX9Abi/ThunkAbi.h"
 #include "../../BF2/Geom/Terrain.h"
+#include "../../BF2/Geom/XpLightManager.h"
 #include "../../BF2/RendDX9/Texture.h"
 
 #include "Terrain.h"
@@ -10,6 +11,7 @@
 
 #include "../Ground/Ground.h"
 #include "../Particle/Particle.h"
+#include "../Scene/Scene.h"
 #include "../Texture/Texture.h"
 
 #include <algorithm>
@@ -17,6 +19,14 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+
+namespace dice {
+namespace hfe {
+namespace geom {
+extern LightManager* g_LightManager;  // ModuleGeom.cpp
+} // namespace geom
+} // namespace hfe
+} // namespace dice
 
 namespace rendvk {
 namespace retail {
@@ -82,9 +92,13 @@ struct Key
     uint32_t images = 0;
     bool lowQuality = false;
     int hiddenLayer = -1;
+    // The baked point light's colour (M6.7): the light manager's single-point colour, as the statics'.
+    float pointColour[3] = {0.0f, 0.0f, 0.0f};
     bool operator==(const Key& o) const
     {
-        return images == o.images && lowQuality == o.lowQuality && hiddenLayer == o.hiddenLayer;
+        return images == o.images && lowQuality == o.lowQuality && hiddenLayer == o.hiddenLayer &&
+               pointColour[0] == o.pointColour[0] && pointColour[1] == o.pointColour[1] &&
+               pointColour[2] == o.pointColour[2];
     }
 };
 
@@ -109,6 +123,13 @@ Key keyOf(const geom::Terrain& t)
     k.images = texture::images();
     k.lowQuality = t.m_lowQualityB != 0;
     k.hiddenLayer = t.m_hiddenDetailLayer;
+    if (geom::g_LightManager)
+    {
+        const ::dice::hfe::Vec3 point = geom::g_LightManager->getSinglePointColor();
+        k.pointColour[0] = point.x;
+        k.pointColour[1] = point.y;
+        k.pointColour[2] = point.z;
+    }
     return k;
 }
 
@@ -155,6 +176,13 @@ mt::Desc patchDesc(const geom::Terrain& t, const Key& k, const TerrainMaps& maps
     d.baked = maps.lightmap;
     d.shadowChannel = 1;     // green: the sun's visibility
     d.occlusionChannel = 2;  // blue: the sky's
+    // Red: the baked point lights (M6.7), times the light manager's single-point colour as the
+    // statics' lightmaps are (Mesh/StaticMeshScene.cpp); the local lights take over near the camera.
+    // [CHOSEN] the statics' conversion: retail's terrain shader scales its point colour by constants of
+    // its own, not read here.
+    d.lightChannel = 0;
+    for (int i = 0; i < 3; ++i)
+        d.light[i] = k.pointColour[i] * scene::retailLux();
     const float patch = static_cast<float>(t.m_patchSize) * t.m_primaryWorldScale.x;  // a patch's width
     // The fade is left to the native default (decision 10): retail's follows its culler's level of
     // detail, which the native terrain does not have.

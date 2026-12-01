@@ -140,7 +140,9 @@ Block block(const Desc& desc)
     s.weights.texture.y = std::min<uint32_t>(desc.weightSlices, gpu::kTerrainWeightSlices);
     s.strength = map(desc.strength, descriptor(device, desc.strength.texture));
     s.baked = map(desc.baked, descriptor(device, desc.baked.texture));
-    s.baked.texture.y = uint32_t(desc.shadowChannel) | (uint32_t(desc.occlusionChannel) << 8);
+    s.baked.texture.y = uint32_t(desc.shadowChannel) | (uint32_t(desc.occlusionChannel) << 8) |
+                        (uint32_t(desc.lightChannel) << 16);
+    s.bakedLight = f4(desc.light[0], desc.light[1], desc.light[2], 0.0f);
     return b;
 }
 

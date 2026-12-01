@@ -33,6 +33,7 @@
 #include "../Scene/Scene.h"
 
 #include <cstdint>
+#include <vector>
 
 namespace rendvk {
 namespace gpuscene {
@@ -205,6 +206,8 @@ InstanceId addInstance(const InstanceDesc& desc);
 
 void removeInstance(InstanceId instance);
 bool alive(InstanceId instance);
+// The layer a live instance draws in (since M6.7); false for a stale handle.
+bool layer(InstanceId instance, Layer& out);
 bool alive(MeshId mesh);
 
 // Changes, each compared with what the scene holds. A transform set in a frame makes the transform
@@ -415,6 +418,88 @@ constexpr uint32_t kMaxDepthViews = scene::kMaxDepthViews;
 // Sets the frame's depth views (copied; at most kMaxDepthViews), which the next cull() culls after
 // the camera's. Each frame starts with none (beginFrame).
 void setDepthViews(const DepthView* views, uint32_t count);
+
+// Settled casters (since M6.7). A cache of what casts shadows into a view that does not move (a
+// light's faces, Lights/Lights.h) holds only the casters that hold still: an instance is settled
+// once neither its transform nor a joint has changed for kSettleSeconds; it is a mover until then,
+// from the moment it is added and again at every change. The culling pass reads the difference
+// (LocalFace::mode).
+constexpr double kSettleSeconds = 1.0;
+
+// A world sphere around everything an instance draws: its world bounds when it has them, else its
+// variant's box placed by its transform.
+struct Sphere
+{
+    float centre[3] = {0.0f, 0.0f, 0.0f};
+    float radius = 0.0f;
+};
+
+// The changes since the last call that a cache of settled casters must follow: a settled caster
+// (shown in the world layer and casting shadows) that starts to move, is hidden, removed, changes
+// its variant or layer or stops casting (the sphere it had), and an instance that settles as such a
+// caster (the sphere it has now). Appended to `out`.
+void takeCasterChanges(std::vector<Sphere>& out);
+
+// The movers that cast shadows this frame (shown in the world layer, not settled), with their
+// spheres, appended to `out`.
+void movingCasters(std::vector<Sphere>& out);
+
+// The sphere of a live instance; false for a stale handle.
+bool sphere(InstanceId instance, Sphere& out);
+
+// Local views (since M6.7): views of a light's surroundings, a cube face or a spot, drawn into
+// rectangles of shared depth atlases. Every frame's views are culled together by one dispatch: an
+// instance is tested against each light's sphere, then against the frustum of each of its faces,
+// and its draws carry the face, whose vertex stage places them in the face's slot of its atlas
+// (Shaders/meshscene.slang, meshLocalClip). Unlike the depth views, a local view takes its level of
+// detail from the light's position with its own pixel scale, and fades nothing, so what it draws
+// does not depend on where the camera is. Only world instances that cast shadows are drawn, not
+// the transient streams; a light leaves out up to kLocalExcluded instances of its own.
+constexpr uint32_t kLocalExcluded = 4;
+constexpr uint32_t kLocalTargets = 2;  // the atlases a frame's faces are drawn into
+
+// What a face draws (LocalFace::mode).
+enum class LocalMode : uint8_t
+{
+    settled,  // the settled casters only: a cached face
+    movers,   // the movers only: drawn over a copy of the cached face
+    all,      // every caster: a face with no cache
+};
+
+struct LocalLight
+{
+    float position[3] = {0.0f, 0.0f, 0.0f};
+    float range = 0.0f;
+    // Pixels per metre of level error at a distance of 1 from the light (a face's side in texels
+    // over twice the tangent of its half angle); 0 draws every instance's own parts.
+    float levelScale = 0.0f;
+    uint32_t firstFace = 0;  // its faces in setLocalViews' list
+    uint32_t faceCount = 0;
+    InstanceId excluded[kLocalExcluded];
+};
+
+struct LocalFace
+{
+    float planes[6][4];  // world space; inside where dot(p, xyz) + w >= 0 for all six
+    uint32_t target = 0;  // the atlas, below kLocalTargets
+    LocalMode mode = LocalMode::all;
+};
+
+// Sets the frame's local views (copied), which the next cull() culls after the camera's view and
+// the depth views. Each frame starts with none (beginFrame).
+void setLocalViews(const LocalLight* lights, uint32_t lightCount, const LocalFace* faces, uint32_t faceCount);
+
+// Draws the draws of the faces of atlas `target` into the depth pass open on `cmd`, whose
+// attachment is that atlas, each bin with its model's pipeline for Scene.h's kLocalDepthPass, the
+// frame constants `frame` and the faces' records (Lights/Blocks.h, LocalFace, in setLocalViews'
+// order) at byte `facesOffset` of the bindless buffer `faces`. Draws nothing in a frame whose cull()
+// had no local views.
+void drawLocal(gfx::CommandList& cmd, uint32_t target, const scene::FrameRef& frame, uint32_t faces,
+               uint32_t facesOffset);
+
+// Draws the local views dropped in a recent frame (read back like the statistics) for want of space
+// in their bins; nonzero tells the owner its faces of that frame are incomplete.
+uint32_t localDropped();
 
 // Starts the frame: the changes made from here on are the frame's.
 void beginFrame();

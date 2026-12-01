@@ -93,13 +93,6 @@ bool worldBounds(const std::vector<::rendvk::retail::SkinnedJoint>& joints, cons
 {
     namespace gs = ::rendvk::gpuscene;
     namespace retail = ::rendvk::retail;
-    static bool lightsLogged = false;
-    if (!lightsLogged)
-    {
-        lightsLogged = true;
-        ::rendvk::scene::skip("SkinnedMesh point lights and dynamic shadows (per-object gather)", "M6");
-    }
-
     retail::skinnedRefresh();
     SkinnedMeshTemplate* const t = mesh->m_template;
     const retail::SkinnedTemplate& imported = t->m_import;

@@ -100,13 +100,6 @@ bool worldBounds(const ::rendvk::retail::BundledTemplate& t, const float* const*
 {
     namespace gs = ::rendvk::gpuscene;
     namespace retail = ::rendvk::retail;
-    static bool lightsLogged = false;
-    if (!lightsLogged)
-    {
-        lightsLogged = true;
-        ::rendvk::scene::skip("BundledMesh point lights and dynamic shadows (per-object gather)", "M6");
-    }
-
     retail::bundledRefresh();
     BundledMeshTemplate* const t = mesh->m_template;
     const gs::MeshId sceneMesh = t->m_import.mesh;

@@ -77,6 +77,9 @@
                     view->getProjectionMode() == 1);
                 sceneView.zoom = view->getZoom();
                 sceneView.range = view->getFarPlane();  // retail's distance cull (radiusBias) until M6
+                // The light manager's point and spot lights as native lights (M6.7), after the walk
+                // so a flash finds its carriers' instances.
+                ::rendvk::retail::lightsUpdate();
                 sceneCommands = ::rendvk::scene::begin(sceneView, ::rendvk::scene::readLighting());
             }
             if (!sceneCommands)

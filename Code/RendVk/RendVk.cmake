@@ -37,6 +37,8 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Scene/AntiAliasing.cpp"
         "${BF2_REND_VK_DIR}/Scene/DepthViews.cpp"
         "${BF2_REND_VK_DIR}/Shadow/Shadow.cpp"
+        "${BF2_REND_VK_DIR}/Lights/Lights.cpp"
+        "${BF2_REND_VK_DIR}/Adapter/Lights.cpp"
         "${BF2_REND_VK_DIR}/Scene/SceneLight.cpp"
         "${BF2_REND_VK_DIR}/Texture/Texture.cpp"
         "${BF2_REND_VK_DIR}/Texture/Compose.cpp"
@@ -199,7 +201,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     set(BF2_REND_VK_SHADERS check ui scene standardscene staticlayersscene sky materialcheck
         terrainsurfacecheck environment cull lightcheck spheres heightfieldpasses compose groundpasses grounddraw
         sort blended foliagescene coverage scatter overlaywrite froxelbin decalcull particlesim watersim waterscene
-        impostorscene impostormip temporal smaa sharpen depthview)
+        impostorscene impostormip temporal smaa sharpen depthview lightatlas locallightcheck)
     set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/rendvk_shaders")
 
     # The blended pipeline's switch over the models' functions (sources stage,
@@ -269,7 +271,7 @@ public SurfaceInputs blendedSurface(uint model, MeshPush push, MeshDraw d, Surfa
     # write results through it from compute. Vulkan allows the aliasing, which is of one descriptor
     # type; for them alone warning 39001 ("explicit binding overlap") is off.
     set(BF2_REND_VK_WRITABLE_BUFFERS heightfieldpasses compose groundpasses grounddraw coverage scatter froxelbin
-        decalcull particlesim watersim)
+        decalcull particlesim watersim locallightcheck)
     foreach(name IN LISTS BF2_REND_VK_SHADERS)
         set(src "${BF2_REND_VK_DIR}/Shaders/${name}.slang")
         set(spv "${shader_dir}/${name}.spv")

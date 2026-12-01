@@ -74,6 +74,12 @@ constexpr gfx::Format kDepthViewFormat = gfx::Format::d32Float;
 // depth range. Receivers add a normal offset of their own (Shaders/shadow.slang).
 float depthViewBiasSlope();
 constexpr float kDepthViewBiasClamp = -0.0005f;
+// The local views (M6.7, GpuScene.h and Lights/Lights.h): faces of the lights' shadows, drawn into
+// slots of a depth atlas, every face of a frame in one pass with its own projection
+// (Shaders/meshscene.slang, meshLocalClip). A model whose surfaces cast shadows gives an entry for
+// it, depth alone with the alpha test and no dither.
+constexpr const char* kLocalDepthPass = "local depth";
+constexpr float kLocalDepthBiasClamp = -0.002f;
 
 // The camera of one frame. Matrices are D3D9's: a row vector times the matrix, 16 floats row by
 // row, and clip space with y up.

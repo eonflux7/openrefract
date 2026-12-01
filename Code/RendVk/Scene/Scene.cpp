@@ -20,6 +20,7 @@
 #include "../Water/Water.h"
 #include "../Wind/Wind.h"
 #include "../Shadow/Shadow.h"
+#include "../Lights/Lights.h"
 #include "../Sky/Sky.h"
 #include "ParticleTest.h"
 #include "Spheres.h"
@@ -55,8 +56,10 @@ struct FrameConstants
     particle::gpu::ParticleFrame particles;
     water::gpu::WaterFrame water;
     shadow::gpu::ShadowFrame shadow;
+    lights::gpu::LocalLightFrame localLights;  // M6.7
 };
-static_assert(sizeof(FrameConstants) == 640 + sizeof(shadow::gpu::ShadowFrame), "FrameConstants matches frame.slang");
+static_assert(sizeof(FrameConstants) == 640 + sizeof(shadow::gpu::ShadowFrame) + sizeof(lights::gpu::LocalLightFrame),
+              "FrameConstants matches frame.slang");
 static_assert(offsetof(FrameConstants, temporal) == 240, "frame.slang, kFrameTemporalOffset");
 
 // Shaders/scene.slang, Push.
@@ -111,6 +114,7 @@ struct State
     PreviousDepth previous;      // what the depth target holds from the last frame (M5.9)
     light::gpu::LightFrame light{};
     shadow::gpu::ShadowFrame shadow{};          // the frame's cascades (M6.6), for the overlay
+    lights::gpu::LocalLightFrame localLights{};  // the frame's local lights (M6.7), likewise
     wind::gpu::WindState wind{};          // this frame's (M5.4), for the overlay's constants
     wind::gpu::WindState previousWind{};
     float ev100 = 15.0f;
@@ -584,6 +588,10 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     // The sun's cascades (M6.6), fitted to the camera and handed to the depth views.
     shadow::beginFrame(view, l.sunDirection, f.shadow);
     s.shadow = f.shadow;
+    // The local lights (M6.7): picked, their faces planned and handed to the GPU scene, found through
+    // this view's grid.
+    lights::beginFrame(view, width, height, f.viewProjection, f.worldToView[2], f.froxel, f.localLights);
+    s.localLights = f.localLights;
     // The wind (M5.4): this frame's and the last frame's.
     wind::frame(f.wind, f.previousWind);
     s.wind = f.wind;
@@ -629,6 +637,8 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
         const CpuTimer decalTimer("decals");
         decal::update(*cmd, view, s.frame, f.froxel);
     }
+    // The local lights binned into the grid (M6.7).
+    lights::bin(*cmd, s.frame, f.froxel);
     // The heightfield's work after a load (its normals, M4.2), outside the pass too.
     heightfield::update(*cmd);
     // The ground's quadtree after a load, and the main view's node list (M4.4).
@@ -652,8 +662,9 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
         const CpuTimer overlayTimer("overlay update");
         overlay::update(*cmd, view);
     }
-    // The depth views' passes (M6.5), before the scene's, which may read them.
+    // The depth views' passes (M6.5), before the scene's, which may read them; the lights' faces (M6.7).
     depthview::draw(*cmd);
+    lights::draw(*cmd);
 
     gfx::PassDesc pass;
     pass.name = "scene";
@@ -753,8 +764,10 @@ bool overlay(const View& view, FrameRef& out)
     f.light = s.light;
     f.wind = s.wind;
     f.previousWind = s.previousWind;
-    // The overlay's meshes sit in the world (the main view's matrix): they read the world's shadows.
+    // The overlay's meshes sit in the world (the main view's matrix): they read the world's shadows,
+    // and its local lights through the camera's grid (M6.7).
     f.shadow = s.shadow;
+    f.localLights = s.localLights;
     std::memcpy(constants.data, &f, sizeof(f));
     out.buffer = device->descriptor(constants.buffer);
     out.offset = static_cast<uint32_t>(constants.offset);
@@ -944,8 +957,9 @@ void end()
     cmd->draw(3);
     cmd->endPass();
     aa::finish(*cmd, in);
-    // The depth views' debug inset (M6.5), over the finished image.
+    // The depth views' debug inset (M6.5), over the finished image; the lights' atlas (M6.7).
     depthview::endFrame(*cmd);
+    lights::endFrame(*cmd);
 }
 
 void skip(const char* pass, const char* task)
@@ -1018,6 +1032,10 @@ void prepare()
         depthView.depthBiasSlope = depthViewBiasSlope();
         depthView.depthBiasClamp = kDepthViewBiasClamp;
         material::registerPass(depthView);
+        // The local views (M6.7): the same, into the lights' atlases.
+        depthView.name = kLocalDepthPass;
+        depthView.depthBiasClamp = kLocalDepthBiasClamp;
+        material::registerPass(depthView);
     }
     coverage::prepare();
     impostor::prepare();
@@ -1035,6 +1053,7 @@ void prepare()
     overlay::prepare();
     compose::prepare();
     sky::prepare();
+    lights::prepare();
 }
 
 float depthViewBiasSlope()
@@ -1075,6 +1094,7 @@ void release()
     aa::release();
     depthview::release();
     shadow::release();
+    lights::release();
     if (device)
     {
         device->destroy(s.colour);

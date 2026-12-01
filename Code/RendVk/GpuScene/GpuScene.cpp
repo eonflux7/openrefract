@@ -7,6 +7,7 @@
 #include "../Scene/Scene.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -141,6 +142,9 @@ constexpr uint32_t kFlagHidden = 1u << 2;
 constexpr uint32_t kFlagStream = 1u << 3;
 // The instance takes world decals (M5.8, InstanceDesc::worldDecals), read by Shaders/decal.slang.
 constexpr uint32_t kFlagWorldDecals = 1u << 4;
+// The instance is settled (M6.7, GpuScene.h): the local views' cached faces draw it, the live ones
+// draw it only when they have no cache.
+constexpr uint32_t kFlagSettled = 1u << 5;
 
 // The data table holds the instances' joints and texture transforms, in runs of 16-byte rows.
 struct DataRow
@@ -245,6 +249,47 @@ struct CullConstants
     float depth[4];  // M6.5: 1 for a depth view, its size scale, 1 for casters only, unused
 };
 static_assert(sizeof(CullConstants) == 160, "CullConstants matches cull.slang");
+
+// Shaders/cull.slang, LocalPush, LocalCullLight and LocalCullFace (M6.7).
+struct LocalPush
+{
+    uint32_t constantsBuffer;  // the lights from constantsOffset, the faces from facesOffset
+    uint32_t constantsOffset;
+    uint32_t lightCount;
+    uint32_t instanceCount;
+    uint32_t binBuffer;
+    uint32_t meshBuffer;
+    uint32_t partBuffer;
+    uint32_t instanceBuffer;
+    uint32_t variantBuffer;
+    uint32_t levelBuffer;
+    uint32_t commandBuffer;
+    uint32_t drawBuffer;
+    uint32_t countBuffer;
+    uint32_t binCount;
+    uint32_t space;          // one atlas's draws
+    uint32_t droppedOffset;  // byte offset of the dropped count in the count buffer
+    uint32_t facesOffset;
+    float levelPixels;       // the largest projected error drawn
+    uint32_t pad[2];
+};
+static_assert(sizeof(LocalPush) == 80, "LocalPush matches cull.slang");
+
+struct LocalCullLight
+{
+    float position[4];  // xyz, range
+    float params[4];    // level scale, nearest distance for the level, unused, unused
+    uint32_t faces[4];  // first, count
+    uint32_t excluded[kLocalExcluded];  // instance rows; ~0u none
+};
+static_assert(sizeof(LocalCullLight) == 64, "LocalCullLight matches cull.slang");
+
+struct LocalCullFace
+{
+    float planes[6][4];
+    uint32_t mode[4];  // target, LocalMode
+};
+static_assert(sizeof(LocalCullFace) == 112, "LocalCullFace matches cull.slang");
 
 // A bin's run of the draw buffers: its first draw and its space.
 struct BinRecord
@@ -470,6 +515,12 @@ struct Instance
     bool binned = false;            // its variant's bins count in the bins' capacities
     uint32_t overlaySlot = kNoSlot;      // index in State::overlaySet
     uint64_t movedFrame = 0;  // the frame its transform or a joint was last set to a new value
+    // Settling (M6.7): when it was added or last moved (State::now), whether it is settled, its index
+    // in State::movers while it is not, and whether a cache of settled casters holds it.
+    double movedAt = 0.0;
+    bool settled = false;
+    uint32_t moverSlot = kNoSlot;
+    bool cachedCaster = false;
 };
 
 // The opaque draws that share a pipeline and an index buffer, drawn with one indirect draw. Bins
@@ -485,6 +536,7 @@ struct Bin
     gfx::Pipeline pipeline;
     gfx::Pipeline prepass;  // null for a bin without a prepass; a water bin's depth stamp
     gfx::Pipeline depth;    // the depth views' (M6.5, Scene.h kDepthViewPass); null: not drawn there
+    gfx::Pipeline local;    // the local views' (M6.7, Scene.h kLocalDepthPass); null: not drawn there
     gfx::Buffer indices;
     // A water bin (M5.11): drawn by the water pass only (Bucket::water with `pipeline`,
     // Bucket::waterDepth with `prepass`), never with the opaque bucket.
@@ -596,6 +648,40 @@ struct ViewOutput
     }
 };
 
+// What the local views' culling pass writes (M6.7): for each atlas, the draws of every face laid out
+// as the scene's bins with kLocalSpace times their space (a caster may draw into several faces), their
+// counts, and the draws dropped for want of space, read back like the statistics.
+constexpr uint32_t kLocalSpace = 8;
+struct LocalOutput
+{
+    GrowBuffer commands{"gpuscene local draws", gfx::BufferUsage::storage | gfx::BufferUsage::indirect};
+    GrowBuffer drawRecords{"gpuscene local draw records", gfx::BufferUsage::storage};
+    GrowBuffer counts{"gpuscene local counts", gfx::BufferUsage::storage | gfx::BufferUsage::indirect};
+    gfx::Buffer readback[kStatsRing];
+    uint64_t readbackFrame[kStatsRing] = {};
+    uint64_t droppedOffset = 0;  // of the dropped count in the count buffer
+    uint32_t binCount = 0;       // the bins when it was culled
+    uint32_t space = 0;          // one atlas's draws
+    uint32_t dropped = 0;        // read back
+    bool culled = false;
+
+    void release(gfx::Device* device)
+    {
+        commands.release(device);
+        drawRecords.release(device);
+        counts.release(device);
+        for (uint32_t i = 0; i < kStatsRing; ++i)
+        {
+            if (device)
+                device->destroy(readback[i]);
+            readback[i] = gfx::Buffer();
+            readbackFrame[i] = 0;
+        }
+        culled = false;
+        dropped = 0;
+    }
+};
+
 struct State
 {
     Table<MeshRecord> meshRecords{"gpuscene meshes"};
@@ -661,6 +747,17 @@ struct State
     QuadWriter quadWriter = nullptr;
     void* quadUser = nullptr;
     ViewOutput overlayQuads;
+
+    // Settling (M6.7): the frame's time in seconds, the instances not settled, and the caster changes
+    // since takeCasterChanges.
+    double now = 0.0;
+    std::vector<uint32_t> movers;
+    std::vector<Sphere> casterChanges;
+    // The local views (M6.7): the frame's (setLocalViews) and what their culling pass writes.
+    std::vector<LocalLight> localLights;
+    std::vector<LocalFace> localFaces;
+    LocalOutput local;
+    gfx::Pipeline localPipeline;
 
     uint32_t changedTransforms = 0;
     uint32_t changedJoints = 0;
@@ -800,11 +897,119 @@ void dropData(uint32_t index)
 }
 
 void refresh(uint32_t index);
+void placeIn(std::vector<uint32_t>& set, uint32_t Instance::*slotOf, uint32_t index, bool in);
+
+// The sphere around what instance `index` draws (GpuScene.h, sphere), from its record as the CPU
+// holds it.
+Sphere sphereOf(uint32_t index)
+{
+    State& s = state();
+    const Instance& inst = s.instances[index];
+    const InstanceRecord& r = s.instanceRecords.rows[index];
+    Sphere out;
+    float centre[3], reach[3];
+    if (r.boundsMin[3] != 0.0f)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            centre[i] = 0.5f * (r.boundsMin[i] + r.boundsMax[i]);
+            reach[i] = 0.5f * (r.boundsMax[i] - r.boundsMin[i]);
+        }
+    }
+    else
+    {
+        const Mesh& m = s.meshes[inst.mesh];
+        if (inst.variant >= m.variants.size())
+        {
+            for (int i = 0; i < 3; ++i)
+                out.centre[i] = r.transform[i][3];
+            return out;
+        }
+        const Variant& v = m.variants[inst.variant];
+        float local[3], extent[3];
+        for (int i = 0; i < 3; ++i)
+        {
+            local[i] = 0.5f * (v.boundsMin[i] + v.boundsMax[i]);
+            extent[i] = 0.5f * (v.boundsMax[i] - v.boundsMin[i]);
+        }
+        for (int j = 0; j < 3; ++j)
+        {
+            const float* const c = r.transform[j];
+            centre[j] = c[0] * local[0] + c[1] * local[1] + c[2] * local[2] + c[3];
+            reach[j] = std::fabs(c[0]) * extent[0] + std::fabs(c[1]) * extent[1] + std::fabs(c[2]) * extent[2];
+        }
+    }
+    std::memcpy(out.centre, centre, sizeof(centre));
+    out.radius = std::sqrt(reach[0] * reach[0] + reach[1] * reach[1] + reach[2] * reach[2]);
+    return out;
+}
+
+// Whether instance `index` casts shadows from the world layer now: shown there, casting.
+bool isCaster(uint32_t index)
+{
+    State& s = state();
+    const Instance& inst = s.instances[index];
+    return isAlive(inst.generation) && !inst.hidden && inst.layer == Layer::world &&
+           (s.instanceRecords.rows[index].flags & kFlagCastsShadow) != 0;
+}
+
+// Brings Instance::cachedCaster up to date (M6.7): an instance that a cache of settled casters holds
+// (settled, a caster) or no longer holds records a change with its sphere.
+void noteCaster(uint32_t index)
+{
+    State& s = state();
+    Instance& inst = s.instances[index];
+    const bool cached = inst.settled && isCaster(index);
+    if (cached == inst.cachedCaster)
+        return;
+    inst.cachedCaster = cached;
+    s.casterChanges.push_back(sphereOf(index));
+}
+
+// Makes instance `index` a mover (M6.7): not settled from now on until it holds still again.
+void unsettle(uint32_t index)
+{
+    State& s = state();
+    Instance& inst = s.instances[index];
+    inst.movedAt = s.now;
+    placeIn(s.movers, &Instance::moverSlot, index, true);
+    if (!inst.settled)
+        return;
+    inst.settled = false;
+    InstanceRecord& r = s.instanceRecords.rows[index];
+    r.flags &= ~kFlagSettled;
+    s.instanceRecords.mark(index);
+    noteCaster(index);
+}
+
+// Settles the movers that have held still long enough (M6.7).
+void settleMovers()
+{
+    State& s = state();
+    for (size_t i = s.movers.size(); i > 0; --i)
+    {
+        if (i > s.movers.size())
+            continue;
+        const uint32_t index = s.movers[i - 1];
+        Instance& inst = s.instances[index];
+        if (isAlive(inst.generation) && s.now - inst.movedAt < kSettleSeconds)
+            continue;
+        placeIn(s.movers, &Instance::moverSlot, index, false);
+        if (!isAlive(inst.generation))
+            continue;
+        inst.settled = true;
+        InstanceRecord& r = s.instanceRecords.rows[index];
+        r.flags |= kFlagSettled;
+        s.instanceRecords.mark(index);
+        noteCaster(index);
+    }
+}
 
 void dropInstance(uint32_t index)
 {
     State& s = state();
     dropData(index);
+    placeIn(s.movers, &Instance::moverSlot, index, false);
     Instance& inst = s.instances[index];
     inst.hidden = true;  // leaves the bins and the CPU's sets
     refresh(index);
@@ -818,6 +1023,8 @@ void dropInstance(uint32_t index)
     m.instances.pop_back();
     inst.generation += 1;  // even: free
     inst.baked = Baked();
+    inst.settled = false;
+    inst.cachedCaster = false;
     s.freeInstances.push_back(index);
     if (--s.liveInstances == 0)
         logf("empty: %u meshes, 0 instances", s.liveMeshes);
@@ -888,7 +1095,7 @@ Projection projection(const scene::View& view)
 // The bin of opaque draws with this pipeline and index buffer, made at first sight. `depth` is its
 // pipeline in the depth views (M6.5), which follows from `pipeline`'s model and state.
 uint32_t binOf(gfx::Pipeline pipeline, gfx::Pipeline prepass, gfx::Buffer indices, gfx::Pipeline depth,
-               bool water = false)
+               bool water = false, gfx::Pipeline local = gfx::Pipeline())
 {
     State& s = state();
     const auto key = std::make_pair(pipeline.index, std::make_pair(indices.index, indices.generation));
@@ -896,6 +1103,7 @@ uint32_t binOf(gfx::Pipeline pipeline, gfx::Pipeline prepass, gfx::Buffer indice
     if (found != s.binIndex.end())
     {
         s.bins[found->second].depth = depth;
+        s.bins[found->second].local = local;
         return found->second;
     }
     const uint32_t bin = static_cast<uint32_t>(s.bins.size());
@@ -903,6 +1111,7 @@ uint32_t binOf(gfx::Pipeline pipeline, gfx::Pipeline prepass, gfx::Buffer indice
     b.pipeline = pipeline;
     b.prepass = prepass;
     b.depth = depth;
+    b.local = local;
     b.indices = indices;
     b.water = water;
     s.bins.push_back(b);
@@ -1012,7 +1221,7 @@ void refresh(uint32_t index)
     }
 
     InstanceRecord& r = s.instanceRecords.rows[index];
-    uint32_t flags = r.flags & (kFlagCastsShadow | kFlagWorldDecals);
+    uint32_t flags = r.flags & (kFlagCastsShadow | kFlagWorldDecals | kFlagSettled);
     if (world)
         flags |= kFlagCulled;
     if (!shown)
@@ -1022,6 +1231,7 @@ void refresh(uint32_t index)
         r.flags = flags;
         s.instanceRecords.mark(index);
     }
+    noteCaster(index);
 }
 
 // Brings the mesh's part records up to date with its materials: each part's material address and
@@ -1109,8 +1319,12 @@ bool binParts(Mesh& m, uint32_t meshIndex)
                              "(logged once)", name ? name : "?");
                     }
                 }
+                // And in the local views (M6.7).
+                gfx::Pipeline local;
+                if (depth && material::hasEntry(model, scene::kLocalDepthPass))
+                    local = material::pipeline(model, scene::kLocalDepthPass, ps);
                 if (pipeline)
-                    bin = binOf(pipeline, prepass, m.geometries[part.geometry]->indices.buffer, depth);
+                    bin = binOf(pipeline, prepass, m.geometries[part.geometry]->indices.buffer, depth, false, local);
                 else
                     complete = false;
             }
@@ -1334,6 +1548,7 @@ void settlePrevious()
 void beginMove(Instance& inst, uint32_t index)
 {
     State& s = state();
+    unsettle(index);
     if (inst.movedFrame == s.frame)
         return;
     inst.movedFrame = s.frame;
@@ -1583,6 +1798,9 @@ InstanceId addInstance(const InstanceDesc& desc)
     inst.binned = false;
     inst.overlaySlot = kNoSlot;
     inst.movedFrame = 0;
+    inst.settled = false;
+    inst.cachedCaster = false;
+    inst.moverSlot = kNoSlot;
 
     InstanceRecord& r = s.instanceRecords.rows[index];
     r = InstanceRecord{};
@@ -1602,6 +1820,7 @@ InstanceId addInstance(const InstanceDesc& desc)
     r.flags = (desc.castsShadow ? kFlagCastsShadow : 0u) | (desc.worldDecals ? kFlagWorldDecals : 0u);
     s.instanceRecords.mark(index);
     ++s.liveInstances;
+    unsettle(index);
     refresh(index);
     return InstanceId{index, inst.generation};
 }
@@ -1748,6 +1967,8 @@ void setVariant(InstanceId id, uint32_t variant)
         countBins(s.meshes[inst->mesh], inst->variant, -1);
         countBins(s.meshes[inst->mesh], variant, 1);
     }
+    // A cached caster's old shape leaves the caches, and its new one waits until it settles (M6.7).
+    unsettle(id.index);
     inst->variant = variant;
     s.instanceRecords.rows[id.index].variant = variant;
     s.instanceRecords.mark(id.index);
@@ -1842,6 +2063,7 @@ void setCastsShadow(InstanceId id, bool castsShadow)
         return;
     r.flags = flags;
     s.instanceRecords.mark(id.index);
+    noteCaster(id.index);
 }
 
 void setWorldDecals(InstanceId id, bool worldDecals)
@@ -1991,12 +2213,60 @@ void setDepthViews(const DepthView* views, uint32_t count)
     s.depthViews.assign(views, views + (views ? count : 0));
 }
 
+void takeCasterChanges(std::vector<Sphere>& out)
+{
+    State& s = state();
+    out.insert(out.end(), s.casterChanges.begin(), s.casterChanges.end());
+    s.casterChanges.clear();
+}
+
+void movingCasters(std::vector<Sphere>& out)
+{
+    State& s = state();
+    for (uint32_t index : s.movers)
+        if (isCaster(index))
+            out.push_back(sphereOf(index));
+}
+
+bool layer(InstanceId id, Layer& out)
+{
+    const Instance* const inst = instanceOf(id);
+    if (!inst)
+        return false;
+    out = inst->layer;
+    return true;
+}
+
+bool sphere(InstanceId id, Sphere& out)
+{
+    if (!instanceOf(id))
+        return false;
+    out = sphereOf(id.index);
+    return true;
+}
+
+void setLocalViews(const LocalLight* lights, uint32_t lightCount, const LocalFace* faces, uint32_t faceCount)
+{
+    State& s = state();
+    s.localLights.assign(lights, lights + (lights ? lightCount : 0));
+    s.localFaces.assign(faces, faces + (faces ? faceCount : 0));
+}
+
+uint32_t localDropped()
+{
+    return state().local.dropped;
+}
+
 void beginFrame()
 {
     State& s = state();
     ++s.frame;
     s.built = false;
     s.depthViews.clear();
+    s.localLights.clear();
+    s.localFaces.clear();
+    s.local.culled = false;
+    s.now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     for (ViewOutput& v : s.views)
         v.culled = v.blendedReady = false;
     s.overlayQuads.blendedReady = false;
@@ -2324,6 +2594,118 @@ void cullViews(gfx::CommandList& cmd, const scene::View& camera)
         cullView(cmd, s.views[1 + i], camera, &s.depthViews[i]);
 }
 
+// The local views' culling pass (M6.7): one dispatch over the registered rows for every light and
+// face of the frame (setLocalViews), into the local outputs. Skipped for the frame when a buffer
+// cannot be had.
+void cullLocal(gfx::CommandList& cmd)
+{
+    State& s = state();
+    gfx::Device* const device = bridge::device();
+    LocalOutput& o = s.local;
+    // The dropped count of the frame that last used this readback buffer.
+    const uint32_t ring = static_cast<uint32_t>(s.frame % kStatsRing);
+    if (o.readbackFrame[ring])
+    {
+        if (const void* mapped = device->mapped(o.readback[ring]))
+            std::memcpy(&o.dropped, mapped, sizeof(o.dropped));
+        o.readbackFrame[ring] = 0;
+    }
+    if (s.localLights.empty() || s.localFaces.empty())
+        return;
+    if (!s.localPipeline)
+    {
+        gfx::ComputePipelineDesc cd;
+        cd.module = "cull";
+        cd.entry = "csLocal";
+        cd.name = "gpuscene local cull";
+        s.localPipeline = device->createComputePipeline(cd);
+    }
+    const uint32_t binCount = static_cast<uint32_t>(s.bins.size());
+    const uint32_t space = std::max<uint32_t>(s.binSpace, 1) * kLocalSpace;
+    o.binCount = binCount;
+    o.space = space;
+    o.droppedOffset = (uint64_t(binCount) * kLocalTargets * 4 + 15) & ~uint64_t(15);
+    if (!s.localPipeline || !s.meshRecords.buffer || !s.partRecords.buffer || !s.instanceRecords.buffer ||
+        !s.variantRecords.buffer || !s.binRecords.buffer ||
+        !o.commands.reserve(*device, uint64_t(space) * kLocalTargets * sizeof(gfx::DrawIndexedArgs)) ||
+        !o.drawRecords.reserve(*device, uint64_t(space) * kLocalTargets * sizeof(DrawRecord)) ||
+        !o.counts.reserve(*device, o.droppedOffset + 16))
+        return;
+    if (!o.readback[ring])
+    {
+        gfx::BufferDesc bd;
+        bd.size = 16;
+        bd.memory = gfx::Memory::readback;
+        bd.name = "gpuscene local dropped";
+        o.readback[ring] = device->createBuffer(bd);
+    }
+
+    const uint32_t lightCount = static_cast<uint32_t>(s.localLights.size());
+    const uint32_t faceCount = static_cast<uint32_t>(s.localFaces.size());
+    const uint64_t facesOffset = uint64_t(lightCount) * sizeof(LocalCullLight);
+    const gfx::TransientAllocation block =
+        device->transient(facesOffset + uint64_t(faceCount) * sizeof(LocalCullFace), 16);
+    if (!block)
+        return;  // logged by the graphics layer
+    LocalCullLight* const lights = static_cast<LocalCullLight*>(block.data);
+    for (uint32_t i = 0; i < lightCount; ++i)
+    {
+        const LocalLight& l = s.localLights[i];
+        LocalCullLight& c = lights[i];
+        c = LocalCullLight{};
+        c.position[0] = l.position[0];
+        c.position[1] = l.position[1];
+        c.position[2] = l.position[2];
+        c.position[3] = l.range;
+        c.params[0] = l.levelScale;
+        c.params[1] = 0.05f;
+        c.faces[0] = l.firstFace;
+        c.faces[1] = std::min(l.faceCount, faceCount > l.firstFace ? faceCount - l.firstFace : 0u);
+        for (uint32_t k = 0; k < kLocalExcluded; ++k)
+            c.excluded[k] = instanceOf(l.excluded[k]) ? l.excluded[k].index : ~0u;
+    }
+    LocalCullFace* const faces =
+        reinterpret_cast<LocalCullFace*>(static_cast<char*>(block.data) + facesOffset);
+    for (uint32_t i = 0; i < faceCount; ++i)
+    {
+        const LocalFace& f = s.localFaces[i];
+        std::memcpy(faces[i].planes, f.planes, sizeof(f.planes));
+        faces[i].mode[0] = std::min(f.target, kLocalTargets - 1);
+        faces[i].mode[1] = static_cast<uint32_t>(f.mode);
+        faces[i].mode[2] = faces[i].mode[3] = 0;
+    }
+
+    static const float levelPixels = [] {
+        const char* env = std::getenv("BF2_REND_VK_LEVEL_PIXELS");
+        const float v = env ? float(std::atof(env)) : 0.0f;
+        return v > 0.0f ? v : kLevelPixels;
+    }();
+    LocalPush push{};
+    push.constantsBuffer = device->descriptor(block.buffer);
+    push.constantsOffset = static_cast<uint32_t>(block.offset);
+    push.lightCount = lightCount;
+    push.instanceCount = static_cast<uint32_t>(s.instanceRecords.rows.size());
+    push.binBuffer = device->descriptor(s.binRecords.buffer);
+    push.meshBuffer = device->descriptor(s.meshRecords.buffer);
+    push.partBuffer = device->descriptor(s.partRecords.buffer);
+    push.instanceBuffer = device->descriptor(s.instanceRecords.buffer);
+    push.variantBuffer = device->descriptor(s.variantRecords.buffer);
+    push.levelBuffer = s.levelRecords.buffer ? device->descriptor(s.levelRecords.buffer) : 0u;
+    push.commandBuffer = device->descriptor(o.commands.buffer);
+    push.drawBuffer = device->descriptor(o.drawRecords.buffer);
+    push.countBuffer = device->descriptor(o.counts.buffer);
+    push.binCount = binCount;
+    push.space = space;
+    push.droppedOffset = static_cast<uint32_t>(o.droppedOffset);
+    push.facesOffset = static_cast<uint32_t>(block.offset + facesOffset);
+    push.levelPixels = levelPixels;
+    cmd.fill(o.counts.buffer, 0, o.droppedOffset + 16, 0);
+    cmd.dispatch(s.localPipeline, &push, sizeof(push), (push.instanceCount + 63) / 64, 1, 1, "cull local views");
+    o.culled = true;
+    if (o.readback[ring] && cmd.copy(o.counts.buffer, o.droppedOffset, o.readback[ring], 0, 4))
+        o.readbackFrame[ring] = s.frame;
+}
+
 } // namespace
 
 void cull(gfx::CommandList& cmd)
@@ -2334,6 +2716,7 @@ void cull(gfx::CommandList& cmd)
         return;
     s.built = true;
     settlePrevious();
+    settleMovers();
     binQueued();
     layoutBins();
 
@@ -2371,6 +2754,7 @@ void cull(gfx::CommandList& cmd)
     }
     writeStreams(cmd);
     cullViews(cmd, view);
+    cullLocal(cmd);
     sortOverlayQuads(cmd, view);
 }
 
@@ -2690,6 +3074,45 @@ void drawDepth(gfx::CommandList& cmd, uint32_t view, const scene::FrameRef& fram
     }
 }
 
+void drawLocal(gfx::CommandList& cmd, uint32_t target, const scene::FrameRef& frame, uint32_t faces,
+               uint32_t facesOffset)
+{
+    State& s = state();
+    gfx::Device* const device = bridge::device();
+    const LocalOutput& o = s.local;
+    if (!device || !s.built || !o.culled || target >= kLocalTargets || !s.meshRecords.buffer ||
+        !s.partRecords.buffer || !s.instanceRecords.buffer || !s.dataRows.buffer)
+        return;
+    const Push push{frame.buffer,
+                    frame.offset,
+                    device->descriptor(s.meshRecords.buffer),
+                    device->descriptor(s.partRecords.buffer),
+                    device->descriptor(s.instanceRecords.buffer),
+                    device->descriptor(o.drawRecords.buffer),
+                    0u,
+                    material::buffer(),
+                    device->descriptor(s.dataRows.buffer),
+                    0u,
+                    {faces, facesOffset}};
+    uint32_t pipeline = 0;
+    for (uint32_t b : s.drawOrder)
+    {
+        const Bin& bin = s.bins[b];
+        if (!bin.local || b >= o.binCount)
+            continue;
+        if (bin.local.index != pipeline)
+        {
+            pipeline = bin.local.index;
+            cmd.setPipeline(bin.local);
+            cmd.pushConstants(&push, sizeof(push));
+        }
+        cmd.setIndexBuffer(bin.indices, 0, gfx::IndexType::uint16);
+        const uint64_t first = uint64_t(target) * o.space + uint64_t(bin.first) * kLocalSpace;
+        cmd.drawIndexedIndirect(o.commands.buffer, first * sizeof(gfx::DrawIndexedArgs), o.counts.buffer,
+                                (uint64_t(target) * o.binCount + b) * 4, bin.space * kLocalSpace);
+    }
+}
+
 uint32_t drawInstance(gfx::CommandList& cmd, InstanceId id, const char* pass, const scene::FrameRef& frame)
 {
     State& s = state();
@@ -2797,6 +3220,11 @@ void prepare()
     entry.vertexEntry = "vsDepth";
     entry.fragmentEntry = "psDepth";
     material::addEntry(material::standard::model(), entry);
+    // The local views (M6.7): each face's draws placed in its slot.
+    entry.pass = scene::kLocalDepthPass;
+    entry.vertexEntry = "vsLocal";
+    entry.fragmentEntry = "psLocal";
+    material::addEntry(material::standard::model(), entry);
     addBlendedModel(material::standard::model(), "standardblended");
     // The foliage surface (M5.4) likewise.
     entry.pass = scene::kMaterialPass;
@@ -2815,6 +3243,10 @@ void prepare()
     entry.vertexEntry = "vsDepth";
     entry.fragmentEntry = "psDepth";
     material::addEntry(material::foliage::model(), entry);
+    entry.pass = scene::kLocalDepthPass;
+    entry.vertexEntry = "vsLocal";
+    entry.fragmentEntry = "psLocal";
+    material::addEntry(material::foliage::model(), entry);
     addBlendedModel(material::foliage::model(), "foliageblended");
 }
 
@@ -2832,6 +3264,8 @@ void release()
     for (ViewOutput& v : s.views)
         v.release(device);
     s.overlayQuads.release(device);
+    s.local.release(device);
+    s.localPipeline = gfx::Pipeline();
     if (device)
         device->destroy(s.streamCounts);
     s.streamCounts = gfx::Buffer();

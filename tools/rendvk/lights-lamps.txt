@@ -1,0 +1,20 @@
+# rend-rewrite point lights (M6.7), a quick check: the lamp views of lights.txt alone.
+#@ map Dalian_plant
+#@ suite debug
+#@ show lights:
+timeout 300
+include join
+exec renderer.drawHud 0
+camera-fov 60
+phase lamps
+camera -214 157 -237 -134 -8
+wait-frames 60
+capture lamp-a
+wait-frames 2
+camera -30 150 -36 -132 -12
+wait-frames 60
+capture lamp-b
+wait-frames 2
+exec renderer.drawHud 1
+camera-off
+include quit

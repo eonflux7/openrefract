@@ -113,7 +113,7 @@ RVK_PUBLIC static const uint kFoliageVolumeNormals = 1;
 
 // The terrain surface (Material/TerrainSurface.h): up to kTerrainLayers layers blended by weights
 // over a macro colour, each faded with distance to far values of its own, times up to
-// kTerrainVariations variation terms, with baked shadow and occlusion. Its maps are world-space
+// kTerrainVariations variation terms, with baked shadow, occlusion and light. Its maps are world-space
 // textures sampled by world position (TerrainMap). An instance's block is a TerrainSurface followed
 // by kTerrainLayers TerrainLayer blocks (kTerrainBlockRows rows in all). Texture indices as for the
 // standard surface: 0 is absent. Scales are per world unit: a projection's top plane reads
@@ -121,9 +121,9 @@ RVK_PUBLIC static const uint kFoliageVolumeNormals = 1;
 RVK_PUBLIC static const uint kTerrainLayers = 8;
 RVK_PUBLIC static const uint kTerrainVariations = 2;
 RVK_PUBLIC static const uint kTerrainWeightSlices = 3;  // ceil(kTerrainLayers / 3)
-RVK_PUBLIC static const uint kTerrainSurfaceRows = 17;
+RVK_PUBLIC static const uint kTerrainSurfaceRows = 18;
 RVK_PUBLIC static const uint kTerrainLayerRows = 6;
-RVK_PUBLIC static const uint kTerrainBlockRows = 65;  // kTerrainSurfaceRows + kTerrainLayers * kTerrainLayerRows
+RVK_PUBLIC static const uint kTerrainBlockRows = 66;  // kTerrainSurfaceRows + kTerrainLayers * kTerrainLayerRows
 
 // Projections of a terrain texture.
 RVK_PUBLIC static const uint kProjectionTop = 0;        // the top plane only
@@ -137,8 +137,8 @@ RVK_PUBLIC static const uint kTerrainNoChannel = 0xFF;
 RVK_PUBLIC struct TerrainMap
 {
     // x: the texture (the sRGB view for the macro colour; a 2D array for the weights); y: the baked
-    // map's channels, shadow in bits 0-7 and occlusion in bits 8-15 (kTerrainNoChannel: 1); for the
-    // weights the slices; zw unused
+    // map's channels, shadow in bits 0-7, occlusion in bits 8-15 (kTerrainNoChannel: 1) and, since
+    // M6.7, light in bits 16-23 (kTerrainNoChannel: none); for the weights the slices; zw unused
     RVK_PUBLIC uint4 texture;
     // xy: world x and z of texel (0, 0)'s centre; zw: texels per world unit along x and z
     RVK_PUBLIC float4 placement;
@@ -165,7 +165,9 @@ RVK_PUBLIC struct TerrainSurface
     RVK_PUBLIC TerrainMap macro;     // the macro colour
     RVK_PUBLIC TerrainMap weights;   // the layers' weights, a 2D array
     RVK_PUBLIC TerrainMap strength;  // the variation terms' strengths, a term per channel
-    RVK_PUBLIC TerrainMap baked;     // baked shadow and occlusion
+    RVK_PUBLIC TerrainMap baked;     // baked shadow, occlusion and light
+    // rgb: the baked light's illuminance per unit of its channel, lux (M6.7); w unused
+    RVK_PUBLIC float4 bakedLight;
 };
 
 // Layer options (TerrainLayer.params.w).

@@ -5,7 +5,7 @@
 // view's froxel grid and the decals the surfaces apply (decal.slang); since M5.9 what the particles
 // draw with (particledraw.slang); since M5.11 what the water draws with (water.slang) and the air's
 // form for it (airWater); since M6.4 what the motion vectors need (sceneMotion); since M6.6 the sun's
-// cascades and the shadow function's entry (sunVisibility).
+// cascades and the shadow function's entry (sunVisibility); since M6.7 the local lights (localLights).
 module frame;
 
 import bindless;
@@ -13,6 +13,8 @@ import lighting;
 import wind;
 import froxel;
 import shadow;
+import material;
+import locallight;
 
 #include "Decal/Blocks.h"
 #include "Particle/Blocks.h"
@@ -57,6 +59,10 @@ public struct FrameConstants
 
     // The sun's cascades (M6.6, Shadow/Blocks.h); none in the depth views' and the bakes' frames.
     public ShadowFrame shadow;
+
+    // The local lights (M6.7, Lights/Blocks.h), found through the scene camera's grid; none in the
+    // depth views' and the bakes' frames.
+    public LocalLightFrame localLights;
 };
 
 public FrameConstants loadFrame(uint buffer, uint offset)
@@ -124,6 +130,21 @@ public float sunVisibilityAt(FrameConstants f, float3 world, float baked)
     return sunShadowPoint(f.shadow, world, viewDepth(f, world), baked);
 }
 
+// The radiance the local lights (M6.7, locallight.slang) reflect from surface `s` at `world` towards
+// the camera, pre-exposed; drawn at `pixel` (SV_Position's xy), which turns the shadows' taps. Every
+// receiver adds it to shade()'s.
+public float3 localLights(FrameConstants f, SurfaceInputs s, float3 world, float2 pixel)
+{
+    return localLightsShade(f.localLights, f.light, s, world, f.cameraPosition.xyz, shadowNoise(pixel, f.temporal.z));
+}
+
+// The share of a surface's baked point light (LightInputs::irradiance from the lightmaps) that `world`
+// keeps (M6.7): where the baked-fallback lights light it at runtime, none of it.
+public float bakedLightShare(FrameConstants f, float3 world)
+{
+    return localBakedFade(f.localLights, world);
+}
+
 // What an opaque surface writes into the scene's targets (M6.4): its lit colour and its motion
 // (sceneMotion). The scene's third target, the mask, is the blended draws'.
 public struct SceneOut
@@ -151,6 +172,9 @@ public float4 air(FrameConstants f, float3 world, float4 premultiplied)
     // The cascades' debug tint (M6.6, BF2_REND_VK_SHADOW_DEBUG).
     if ((f.shadow.refs.w & kShadowDebugCascades) != 0)
         premultiplied.rgb *= shadowDebugTint(f.shadow, world, viewDepth(f, world));
+    // The local lights per cell (M6.7, BF2_REND_VK_LIGHTS_DEBUG=cells).
+    if ((f.localLights.samplers.w & kLocalDebugCells) != 0)
+        premultiplied.rgb *= localCellTint(f.localLights, world);
     return premultiplied;
 }
 

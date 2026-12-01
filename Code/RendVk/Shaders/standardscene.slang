@@ -124,3 +124,26 @@ MeshBakeOut psBake(VsOut i, bool front : SV_IsFrontFace)
         discard;
     return meshBake(s, i.position.z);
 }
+
+// The local views (M6.7, Scene.h kLocalDepthPass): the vertex placed in its face's slot of a light's
+// atlas (meshscene.slang, meshLocalClip), depth only with the alpha test and no dither.
+[shader("vertex")]
+VsOut vsLocal(uint vertex : SV_VulkanVertexID, uint draw : SV_VulkanInstanceID, out float clip[4] : SV_ClipDistance)
+{
+    VsOut o = vertexOut(vertex, draw, false);
+    float4 distances;
+    o.position = meshLocalClip(push, draw, o.world, distances);
+    clip[0] = distances.x;
+    clip[1] = distances.y;
+    clip[2] = distances.z;
+    clip[3] = distances.w;
+    return o;
+}
+
+[shader("fragment")]
+void psLocal(VsOut i)
+{
+    const MeshDraw d = loadMeshDraw(push, i.draw);
+    if (standardClipped(loadStandard(push.materialBuffer, d.material), i.uv))
+        discard;
+}

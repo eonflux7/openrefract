@@ -1,0 +1,47 @@
+# rend-rewrite point lights (M6.7) on Operation Clean Sweep, the level with the most placed lamps (107,
+# 18 of them the bases' baselights): a base's lamps from inside the ring, from the edge of the fade
+# distance and from above, HUD off. Run through tools/rendvk/run.py; with --timing it gives the cost
+# with the most lamps in view. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Operation_Clean_Sweep
+#@ suite features
+#@ expect lights: first frame with lights
+#@ expect lights: measured lamp
+#@ reject local draws dropped
+#@ show lights:
+timeout 400
+include join
+exec renderer.drawHud 0
+camera-fov 60
+phase base
+camera -334 43 700 0 -12
+wait-frames 90
+capture base
+wait-frames 2
+camera -404 45 668 0 -10
+wait-frames 90
+capture base-2
+wait-frames 2
+camera -334 42 735 180 -8
+wait-frames 90
+capture base-3
+wait-frames 2
+phase fade
+camera -334 50 615 0 -4
+wait-frames 90
+capture fade-95
+wait-frames 2
+camera -334 50 605 0 -4
+wait-frames 90
+capture fade-105
+wait-frames 2
+phase above
+camera -360 120 620 10 -35
+wait-frames 90
+capture above
+wait-frames 2
+soak-ms 10000
+camera-off
+exec renderer.drawHud 1
+include quit

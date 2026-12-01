@@ -1938,6 +1938,98 @@ sun casts through cascaded shadow maps near the camera and the receivers' baked 
   `shadows-cascades.txt` the same tinted, `shadows-spawned.txt` the first person under a roof and in
   the sun. A timing run of `shadows` gives the cascades' cost.
 
+### Point lights
+
+Since M6.7 (`Lights/Lights.{h,cpp}`, `Lights/Blocks.h`, `Shaders/locallight.slang`,
+`Shaders/lightatlas.slang`, the GPU scene's local views; the retail side `Adapter/Lights.cpp`; M6
+decision 3) every point and spot light lights every surface at runtime and casts a cube shadow.
+
+- **The list.** Each frame the retail adapter hands over the light manager's lights
+  (`lights::submit`); `lights::beginFrame` lists those near enough, 512 at most, nearest first: a
+  baked-fallback light while its sphere reaches within 100 m of the camera, another within the
+  quality's distance, and only if its sphere meets the view. They are uploaded from the CPU
+  (`LocalLight`, 64 bytes) and binned into the camera's froxel grid as the decals are
+  (`froxel::List`, one box around the light's sphere).
+- **The model** (`lighting.slang`, `preparePoint`/`shadePoint`; `locallight.slang`): intensity in
+  candela, inverse-square falloff bounded by the source's radius near it, windowed to zero at the
+  range by `(1 - (d / range)^4)^2`; a smooth spot cone; the sun's Lambert and GGX lobe with its
+  multiple-scattering compensation, the specular from the sphere's representative point (Karis) with
+  its lobe normalised back; diffuse transmission on a thin surface's back face as for the sun.
+- **The receivers.** Every surface walks its cell's lights through `frame.slang`'s `localLights`,
+  which finds the cell through the scene camera's grid from the world position
+  (`LocalLightFrame::cellFromWorld`), so the first-person overlay, whose frame constants carry the
+  scene's block, is lit at its place in the world: the meshes (`meshShade`), the ground, the water
+  (its reflection and its foam), and the particles' corners (`localLightsAt`, one shadow comparison
+  each). A baked-fallback light is weighted at each point by `1 - bakedLightShare` (a fade from the
+  point's distance to the camera, 90 to 100 m) and the surface's baked point light by
+  `bakedLightShare`: the statics' lightmap red channel and, since M6.7, the terrain's
+  (`TerrainSurface::bakedLight`, its lightmaps' red times the light manager's single-point colour,
+  as the statics'). The impostors (far trees) take no local light.
+- **Shadows: local views.** A light's faces (a cube of six; one for a spot of 90° or less) are
+  perspective views from the light, reverse-Z from 5 cm to its range, each a slot of a D32F atlas
+  with a guard band (a sixteenth of the face on each side), the face's projection widened to cover
+  it, so a filter of up to the guard band never leaves the slot. `gpuscene::setLocalViews` takes the
+  frame's faces grouped by light; one dispatch (`cull.slang`, `csLocal`, "cull local views") tests
+  every world caster against each light's sphere (leaving out up to four instances the light names:
+  a lamp's fixture, a muzzle flash's carriers), takes its level of detail from its distance to the
+  light with the face's pixel scale, with no fade and no crossfade, and then each face's frustum and
+  mode, and writes its parts' draws, the face in the draw record's third word, into a run of each
+  bin eight times the camera's space per atlas (overflow is counted and read back; the owner then
+  draws its cached faces again). Each atlas is drawn in one pass: one indirect draw per bin with the
+  model's `kLocalDepthPass` pipeline, whose vertex stage (`meshLocalClip`) projects by the draw's face
+  and moves the result into the face's slot, with four clip distances keeping it there (the device
+  needs `shaderClipDistance`). The ground is not drawn into the faces.
+- **The cache.** An instance is settled once neither its transform nor a joint has changed for a
+  second (`gpuscene::kSettleSeconds`; `kFlagSettled` on the GPU). A light with a cached shadow (the
+  lamps, explosions, burning wrecks) holds its settled casters in slots of the cached atlas, drawn
+  when it comes within 120 m (or when it starts), from a budget of first draws a frame, nearest
+  first, or the whole ring after a camera cut; a lamp is listed only once all its faces are drawn.
+  `gpuscene::takeCasterChanges` hands over the spheres of settled casters that started to move, were
+  hidden, removed or changed, and of instances that settled; every drawn face such a sphere touches
+  is drawn again. A light that only shrinks (a fading effect) keeps its cache.
+- **Live faces.** A face that a mover (`gpuscene::movingCasters`) touches this frame gets a slot in
+  the live atlas: the cached slot copied in (`lightatlas.slang`, a quad writing the depth texel for
+  texel), the movers drawn over it. A light with a live shadow (muzzle flashes, backblasts) has no
+  cache: all its faces are drawn into live slots each frame, every caster; so is a cached light whose
+  cache is not ready. One budget of live slots a frame serves them in the lights' priority (the
+  viewer's own muzzle flash, explosions, other flashes, lamps), nearest first; past it a cached light
+  shades with its cached faces and a live one unshadowed.
+- **Filtering** (`localShadow`): the point moved along its normal by a texel at its distance, then
+  M6.6's penumbra from the light's size with fewer taps: an 8-tap blocker search over the widest
+  penumbra an occluder within 4 m can cast, then 12 comparison taps over the penumbra, from 1 texel
+  up to the guard band; the search is skipped where the widest penumbra is under two texels.
+- **Quality** (`lights::Quality`, `BF2_REND_VK_LIGHTS=low|medium|high|ultra` until M6.11): low lists
+  no light (the baked light everywhere, no effect lights); medium 64² faces, effect lights to 100 m, a
+  2048² atlas (16 MB, 784 slots), 8 live faces, 12 first draws a frame; high 128² faces, 200 m,
+  4096 × 2048 (32 MB, 392 slots), 24 live, 24 first draws (the default); ultra 128² faces, the camera's
+  range, 4096² (64 MB), 48 live, 36 first draws. Muzzle flashes take the quality's face size too (the
+  64² the decision allows is not used: one face size per atlas).
+- **The retail side** (`retail::lightsUpdate`, from the world half after the scene walk): every
+  point and spot light the light manager owns (`getLightsByMask(0, 0)`), dynamic ones only while
+  enabled (the placed lamps are registered disabled and kept, as `updateXpLight` keeps them). Range:
+  the outer attenuation, times `dynamicLightRangeScale` for all but the lamps (`xpLightFillRecord`).
+  Intensity: retail lights with `colour (1 - d² / range²)` per unit of the sun's colour (RaShaderBM's
+  point light), so the intensity is `colour * retailLux * 0.75 / 0.8789 * (range / 2)²`, which gives
+  the same illuminance at half the range. Kind: a lamp is a template with `castsStaticShadow` (the
+  content marks every light dynamic); a muzzle flash an `em_muzz` template (live shadow, 3 cm source,
+  10 cm ahead of the muzzle along its z axis, its carriers left out, the viewer's own when a carrier
+  draws in the overlay); a burning wreck `em_dstate` (cached, 1 m source); an explosion any other
+  `exp` template (cached, a fifth of its range, 0.3 to 3 m); the rest (backblast, missile ignition)
+  live with a 20 cm source. Spots take their cone angles as full angles in degrees. The per-object
+  light gathers of the static, bundled and skinned meshes are no longer logged as skips.
+- **Checks.** `BF2_REND_VK_LIGHTS_DEBUG=atlas` draws the cached atlas (the live one in its lower
+  right corner) as an inset at the lower left; `=cells` tints every surface by its cell's light count
+  (grey none, blue through green to red at 16). `BF2_REND_VK_LIGHTS_SHADOWS=off` lights unshadowed,
+  `BF2_REND_VK_LIGHTS_GAIN=<k>` multiplies every intensity, `BF2_REND_VK_LIGHTS_DUMP=1` logs the
+  submitted lights every 300 frames. The calibration is measured on the GPU (`lights::measure`,
+  `locallightcheck.slang`): the adapter measures the first lamp, muzzle flash and explosion it sees at
+  half their range and logs `lights: measured ...` beside retail's value. `tools/rendvk/lights.txt`
+  (Dalian Plant's lamps, the fade distance, the own flash, a grenade), `lights-debug.txt` (the same
+  with both debug views), `lights-cleansweep.txt` (Clean Sweep's bases) and `lights-lamps.txt` (two
+  lamp views alone). A timing run gives the cost: the passes `cull local views`, `light faces`,
+  `light live faces`, `light measure`, the counts `lights listed`, `lights shadowed`, `lights first
+  draws`, `lights live faces`, `lights movers`, `lights cached`.
+
 ### Texture bridge
 
 Every texture the stand-in creates in the default or managed pool gets a GPU copy
@@ -2611,7 +2703,11 @@ Newest last. A decision that replaces an earlier one says so.
   everywhere and no effect lights (as retail's low); medium, lamps at runtime with 64² faces, effect
   lights to 100 m, a 2048² D32F atlas, 8 faces redrawn a frame; high, 128² faces, effect lights to
   200 m, a 4096 x 2048 atlas, 24 faces; ultra, 128² faces, effect lights to the draw range, a 4096²
-  atlas, 48 faces. The numbers are M6.12's to tune (owner decision).
+  atlas, 48 faces. The numbers are M6.12's to tune (owner decision). Settled in M6.7: the live slots
+  are a small atlas of their own (the budget's slots), so the copy is a draw from one atlas into the
+  other; each atlas has one face size, so muzzle flashes take the quality's; the placed lamps are told
+  by `castsStaticShadow` (the content marks every light dynamic), and a lamp's fixture is left out of
+  its faces as a flash's carriers are.
 - 2026-12-01: Fog (M6). Each level's fog is an exponential height fog fitted so that it reaches 50 %
   and 90 % at retail's depths (M6.1's table); the sky takes the fog towards the horizon (owner
   decision, M6.1).

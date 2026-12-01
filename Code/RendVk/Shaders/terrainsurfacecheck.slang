@@ -39,7 +39,8 @@ Out psMain(float4 position : SV_Position)
     p.normal = push.normal.xyz;
     p.viewDistance = push.position.w;
     float shadow;
-    const SurfaceInputs s = evaluateTerrain(push.header.x, push.header.y, p, shadow);
+    float3 bakedLight;
+    const SurfaceInputs s = evaluateTerrain(push.header.x, push.header.y, p, shadow, bakedLight);
     Out o;
     o.colour = float4(s.baseColour, s.alpha);
     o.normal = float4(s.normal, s.roughness);

@@ -1,0 +1,86 @@
+# The body of lights.txt and lights-debug.txt: held views of Dalian Plant's placed lamps (the glow3
+# bundles' houselight_big point lights) close up, then at the baked fallback's fade distance (100 m),
+# HUD off; then a spawn, three shots (the soldier's own muzzle flash) and a thrown grenade (an
+# explosion's light). Leaves the HUD on.
+exec renderer.drawHud 0
+camera-fov 60
+
+phase lamps
+camera -214 157 -237 -134 -8
+wait-frames 60
+capture lamp-a
+wait-frames 2
+camera -30 150 -36 -132 -12
+wait-frames 60
+capture lamp-b
+wait-frames 2
+camera 86 155 -45 180 -10
+wait-frames 60
+capture lamp-c
+wait-frames 2
+camera 71 146 -128 200 -12
+wait-frames 60
+capture lamp-d
+wait-frames 2
+
+phase fade
+camera -222 168 -150 180 -6
+wait-frames 60
+capture fade-95
+wait-frames 2
+camera -222 168 -140 180 -6
+wait-frames 60
+capture fade-105
+wait-frames 2
+
+camera-off
+exec renderer.drawHud 1
+include spawn
+exec renderer.drawHud 0
+phase shots
+button-down 0
+capture shot-1
+wait-ms 80
+button-up 0
+wait-ms 600
+button-down 0
+wait-ms 40
+capture shot-2
+wait-ms 40
+button-up 0
+wait-ms 600
+move-rel 0 400
+wait-ms 500
+button-down 0
+wait-ms 40
+capture shot-down
+wait-ms 40
+button-up 0
+move-rel 0 -400
+wait-ms 600
+phase throw
+key 4 100
+wait-ms 1500
+button-down 0
+wait-ms 300
+button-up 0
+wait-ms 1500
+capture throw-a
+wait-ms 300
+capture throw-b
+wait-ms 300
+capture throw-c
+wait-ms 600
+capture throw-d
+wait-ms 600
+capture throw-e
+wait-ms 150
+capture throw-f
+wait-ms 150
+capture throw-g
+wait-ms 150
+capture throw-h
+wait-ms 150
+capture throw-i
+wait-ms 2000
+exec renderer.drawHud 1

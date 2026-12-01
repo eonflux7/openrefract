@@ -153,7 +153,8 @@ public WaterShade shadeWater(FrameConstants f, WaterSurface m, float3 world, flo
     LightInputs li;
     li.shadow = sun;
     li.irradiance = float3(0.0, 0.0, 0.0);
-    const float3 reflected = shade(L, s, world, camera, li);
+    // The local lights' highlights too (M6.7).
+    const float3 reflected = shade(L, s, world, camera, li) + localLights(f, s, world, pixel);
 
     // The share of the light crossing the surface: what its specular lobe does not reflect.
     float reflectance = kWaterF0 + (1.0 - kWaterF0) * pow(1.0 - noV, 5.0);
@@ -196,7 +197,7 @@ public WaterShade shadeWater(FrameConstants f, WaterSurface m, float3 world, flo
         fs.reflectance = kDielectricF0;
         fs.normal = normalize(lerp(waves.normal, float3(0.0, 1.0, 0.0), 0.5));
         fs.geometricNormal = fs.normal;
-        const float3 foamLight = shade(L, fs, world, camera, li);
+        const float3 foamLight = shade(L, fs, world, camera, li) + localLights(f, fs, world, pixel);
         o.radiance = lerp(o.radiance, foamLight, foam);
         o.transmittance *= 1.0 - foam;
     }

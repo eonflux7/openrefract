@@ -199,3 +199,70 @@ public float3 shade(LightFrame L, SurfaceInputs s, float3 position, float3 camer
     colour += diffuseColour / kPi * li.irradiance;
     return colour * L.exposure.x;
 }
+
+// Point and spot lights (M6.7, Shaders/locallight.slang): the sun's model, Lambert diffuse and the
+// GGX lobe with its multiple-scattering compensation, lit from a sphere of `radius` at `toLight`
+// (from the shaded point to the sphere's centre). The specular takes the sphere's representative
+// point (Karis 2013: the point of the sphere nearest the reflected ray, with its lobe widened by the
+// sphere's size and normalised back); the diffuse takes the centre. What a surface needs for every
+// light is prepared once (preparePoint).
+public struct PointShading
+{
+    public float3 n;
+    public float3 nd;  // the diffuse terms' normal (the volume normal where there is one)
+    public float3 v;
+    public float3 r;   // the reflected view
+    public float noV;
+    public float a;
+    public float3 f0;
+    public float3 diffuseColour;
+    public float3 compensation;  // the multiple-scattering energy the lobe gets back
+};
+
+public PointShading preparePoint(LightFrame L, SurfaceInputs s, float3 position, float3 cameraPosition)
+{
+    PointShading p;
+    p.n = s.normal;
+    p.nd = any(s.volumeNormal != 0.0) ? s.volumeNormal : s.normal;
+    p.v = normalize(cameraPosition - position);
+    p.noV = clamp(dot(p.n, p.v), 1e-4, 1.0);
+    p.r = reflect(-p.v, p.n);
+    const float roughness = clamp(s.roughness, kMinRoughness, 1.0);
+    p.a = roughness * roughness;
+    p.f0 = lerp(float3(s.reflectance, s.reflectance, s.reflectance), s.baseColour, s.metalness);
+    p.diffuseColour = s.baseColour * (1.0 - s.metalness);
+    float2 ab = float2(1.0, 0.0);
+    if (L.params.y == kEnvironmentReady)
+        ab = dfg(L, p.noV, roughness);
+    p.compensation = 1.0 + p.f0 * (1.0 / max(ab.x + ab.y, 1e-4) - 1.0);
+    return p;
+}
+
+// The radiance (not pre-exposed) reflected towards the camera from a light of illuminance
+// `illuminance` (lux on a surface facing it, shadow and falloff applied) whose sphere of `radius`
+// lies at `toLight` from the point, `distance` its length.
+public float3 shadePoint(PointShading p, SurfaceInputs s, float3 toLight, float distance, float radius,
+                         float3 illuminance)
+{
+    const float3 l = toLight / max(distance, 1e-4);
+    float3 colour = p.diffuseColour / kPi * saturate(dot(p.nd, l));
+    // The representative point and the lobe's normalisation.
+    const float3 centreToRay = dot(toLight, p.r) * p.r - toLight;
+    const float3 closest = toLight + centreToRay * saturate(radius / max(length(centreToRay), 1e-4));
+    const float3 ls = normalize(closest);
+    const float noL = saturate(dot(p.n, ls));
+    if (noL > 0.0 && saturate(dot(p.n, l)) > 0.0)
+    {
+        const float3 h = normalize(p.v + ls);
+        const float noH = saturate(dot(p.n, h));
+        const float voH = saturate(dot(p.v, h));
+        const float widened = saturate(p.a + radius / (2.0 * max(distance, 1e-4)));
+        const float normalise = (p.a / widened) * (p.a / widened);
+        colour += distributionGgx(noH, p.a) * visibilitySmithGgx(p.noV, noL, p.a) * fresnelSchlick(p.f0, voH) *
+                  p.compensation * (noL * s.specularOcclusion * normalise);
+    }
+    // Diffuse transmission on the back face, as the sun's.
+    if (any(s.transmission > 0.0))
+        colour += s.transmission / kPi * saturate(dot(-p.nd, l));
+    return colour * illuminance;
+}

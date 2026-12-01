@@ -79,17 +79,19 @@ SceneOut psGround(VsOut i)
     const uint materialBuffer = surfaces.Load(p.surfacesOffset);
     const uint address = surfaces.Load(p.surfacesOffset + 4 + i.region * 4);
     float shadow;
-    SurfaceInputs s = evaluateTerrain(materialBuffer, address, t, shadow);
+    float3 bakedLight;
+    SurfaceInputs s = evaluateTerrain(materialBuffer, address, t, shadow, bakedLight);
     if (p.overlayBuffer != 0)
         applyOverlay(sampleOverlay(loadOverlayView(p.overlayBuffer, p.overlayOffset), i.world.xz, dx, dy), t.normal, s);
     // The world decals over the overlay (M5.8).
     applyDecals(f, i.world, kDecalGround, true, s);
     LightInputs li;
     li.shadow = sunVisibility(f, i.world, t.normal, i.position.xy, shadow);
-    li.irradiance = float3(0.0, 0.0, 0.0);
+    // The baked point light gives way to the local lights near the camera (M6.7).
+    li.irradiance = bakedLight * bakedLightShare(f, i.world);
+    const float3 colour = shade(f.light, s, i.world, f.cameraPosition.xyz, li) + localLights(f, s, i.world, i.position.xy);
     // The ground does not move: its motion is the camera's (M6.4).
-    return sceneOut(air(f, i.world, float4(shade(f.light, s, i.world, f.cameraPosition.xyz, li), 1.0)),
-                    sceneMotion(f, i.position, worldToPreviousClip(f, i.world)));
+    return sceneOut(air(f, i.world, float4(colour, 1.0)), sceneMotion(f, i.position, worldToPreviousClip(f, i.world)));
 }
 
 // The check: every vertex of the first checkItems items of each kind, placed as vsGround places

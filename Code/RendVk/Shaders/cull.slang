@@ -323,3 +323,171 @@ void csMain(uint3 id: SV_DispatchThreadID)
             add(push.countBuffer, push.statsOffset + kStatLevelDraws, levelDraws);
     }
 }
+
+// The local views' culling pass (M6.7, GpuScene.h: setLocalViews): one thread per registered row,
+// for every light and face of the frame. A world instance that casts shadows is tested against each
+// light's sphere (left out when the light excludes it), takes its level from its distance to the
+// light with the light's pixel scale, without fades or a crossfade, and against each of the light's
+// faces: the face's mode (settled casters, movers, or all) and its frustum. Each part's draw carries
+// the face, in the face's atlas's run of the bins, kLocalSpace times the camera's space.
+struct LocalPush
+{
+    uint constantsBuffer;  // the lights (LocalCullLight) from constantsOffset, the faces from facesOffset
+    uint constantsOffset;
+    uint lightCount;
+    uint instanceCount;
+    uint binBuffer;
+    uint meshBuffer;
+    uint partBuffer;
+    uint instanceBuffer;
+    uint variantBuffer;
+    uint levelBuffer;
+    uint commandBuffer;
+    uint drawBuffer;
+    uint countBuffer;
+    uint binCount;
+    uint space;          // one atlas's draws
+    uint droppedOffset;  // the draws dropped for want of space
+    uint facesOffset;
+    float levelPixels;
+    uint pad0;
+    uint pad1;
+};
+
+struct LocalCullLight
+{
+    float4 position;  // xyz, the range
+    float4 params;    // x: pixels per metre of error at distance 1; y: the nearest distance for the level
+    uint4 faces;      // x: the first face, y: the count
+    uint4 excluded;   // instance rows; ~0 none
+};
+
+struct LocalCullFace
+{
+    float4 planes[6];
+    uint4 mode;  // x: the atlas, y: the mode (GpuScene.h, LocalMode)
+};
+
+static const uint kLocalSpace = 8;  // GpuScene.cpp
+static const uint kFlagSettled = 32;
+static const uint kLocalModeSettled = 0;
+static const uint kLocalModeMovers = 1;
+
+// Appends the draws of `partCount` parts from `firstPart` for face `face` into atlas `target`'s run.
+void appendLocalDraws(LocalPush lp, uint instance, uint firstPart, uint partCount, uint face, uint target)
+{
+    for (uint p = firstPart; p < firstPart + partCount; ++p)
+    {
+        const uint4 part = g_rw[lp.partBuffer].Load4(p * kPartBytes + 8);
+        const uint2 extra = g_rw[lp.partBuffer].Load2(p * kPartBytes + 24);
+        if (part.y == 0 || (extra.y & (kPartNoDepth | kPartBlended)) != 0 || part.w == kNoBin)
+            continue;
+        const uint bin = part.w;
+        const uint2 range = g_rw[lp.binBuffer].Load2(bin * 8);  // first draw, space
+        uint slot;
+        g_rw[lp.countBuffer].InterlockedAdd((target * lp.binCount + bin) * 4, 1, slot);
+        if (slot >= range.y * kLocalSpace)
+        {
+            add(lp.countBuffer, lp.droppedOffset, 1);
+            continue;
+        }
+        const uint draw = target * lp.space + range.x * kLocalSpace + slot;
+        const uint cmd = draw * 20;
+        const uint indexBase = g_rw[lp.meshBuffer].Load(g_rw[lp.partBuffer].Load(p * kPartBytes) * kMeshBytes + 8);
+        g_rw[lp.commandBuffer].Store4(cmd, uint4(part.y, 1, indexBase + part.x, part.z));
+        g_rw[lp.commandBuffer].Store(cmd + 16, draw);
+        g_rw[lp.drawBuffer].Store4(draw * kDrawRecordBytes, uint4(instance, p, face, 0));
+    }
+}
+
+[[vk::push_constant]] ConstantBuffer<LocalPush> localPush;
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void csLocal(uint3 id: SV_DispatchThreadID)
+{
+    const LocalPush lp = localPush;
+    if (id.x >= lp.instanceCount)
+        return;
+    const uint instance = id.x;
+    const uint at = instance * kInstanceBytes;
+    const uint flags = g_rw[lp.instanceBuffer].Load(at + kInstanceFlagsOffset);
+    if ((flags & kFlagCulled) == 0 || (flags & kFlagStream) != 0 || (flags & kFlagCastsShadow) == 0)
+        return;
+    if (asfloat(g_rw[lp.instanceBuffer].Load(at + kInstanceOpacityOffset)) < 1.0)
+        return;
+    const bool settled = (flags & kFlagSettled) != 0;
+
+    float4 column[3];
+    column[0] = asfloat(g_rw[lp.instanceBuffer].Load4(at));
+    column[1] = asfloat(g_rw[lp.instanceBuffer].Load4(at + 16));
+    column[2] = asfloat(g_rw[lp.instanceBuffer].Load4(at + 32));
+    const uint2 meshVariant = g_rw[lp.instanceBuffer].Load2(at + 96);
+    const uint4 meshHeader = g_rw[lp.meshBuffer].Load4(meshVariant.x * kMeshBytes);
+    const VariantRecord v = g_rw[lp.variantBuffer].Load<VariantRecord>((meshHeader.y + meshVariant.y) * 48);
+    const float4 worldMin = asfloat(g_rw[lp.instanceBuffer].Load4(at + kInstanceBoundsOffset));
+    const float4 worldMax = asfloat(g_rw[lp.instanceBuffer].Load4(at + kInstanceBoundsOffset + 16));
+    float3 world, reach;
+    if (worldMin.w != 0.0)
+    {
+        world = 0.5 * (worldMin.xyz + worldMax.xyz);
+        reach = 0.5 * (worldMax.xyz - worldMin.xyz);
+    }
+    else
+    {
+        const float3 centre = 0.5 * (v.boundsMin.xyz + v.boundsMax.xyz);
+        const float3 extent = 0.5 * (v.boundsMax.xyz - v.boundsMin.xyz);
+        const float4 local = float4(centre, 1.0);
+        world = float3(dot(local, column[0]), dot(local, column[1]), dot(local, column[2]));
+        reach = float3(dot(abs(column[0].xyz), extent), dot(abs(column[1].xyz), extent), dot(abs(column[2].xyz), extent));
+    }
+    const float3 axis0 = float3(column[0].x, column[1].x, column[2].x);
+    const float3 axis1 = float3(column[0].y, column[1].y, column[2].y);
+    const float3 axis2 = float3(column[0].z, column[1].z, column[2].z);
+    const float scale = max(length(axis0), max(length(axis1), length(axis2)));
+
+    for (uint li = 0; li < lp.lightCount; ++li)
+    {
+        const LocalCullLight l = g_rw[lp.constantsBuffer].Load<LocalCullLight>(lp.constantsOffset + li * 64);
+        // The box against the light's sphere.
+        const float3 outside = max(abs(l.position.xyz - world) - reach, 0.0);
+        if (dot(outside, outside) > l.position.w * l.position.w)
+            continue;
+        if (any(l.excluded == instance))
+            continue;
+        // The level: the coarsest whose error projects within the threshold from the light.
+        uint firstPart = v.firstPart;
+        uint partCount = v.partCount;
+        if (v.levelCount > 0 && l.params.x > 0.0)
+        {
+            const float distance = max(length(world - l.position.xyz) - length(reach), l.params.y);
+            const float pixelsPerError = l.params.x * scale / distance;
+            for (uint k = 0; k < v.levelCount; ++k)
+            {
+                const LevelRecord r = g_rw[lp.levelBuffer].Load<LevelRecord>((v.firstLevel + k) * 16);
+                if (r.error * pixelsPerError > lp.levelPixels)
+                    break;
+                firstPart = r.firstPart;
+                partCount = r.partCount;
+            }
+        }
+        for (uint f = l.faces.x; f < l.faces.x + l.faces.y; ++f)
+        {
+            const LocalCullFace face = g_rw[lp.constantsBuffer].Load<LocalCullFace>(lp.facesOffset + f * 112);
+            if ((face.mode.y == kLocalModeSettled && !settled) || (face.mode.y == kLocalModeMovers && settled))
+                continue;
+            bool inside = true;
+            for (uint i = 0; i < 6; ++i)
+            {
+                const float4 plane = face.planes[i];
+                if (dot(plane.xyz, world) + plane.w + dot(abs(plane.xyz), reach) < 0.0)
+                {
+                    inside = false;
+                    break;
+                }
+            }
+            if (inside)
+                appendLocalDraws(lp, instance, firstPart, partCount, f, face.mode.x);
+        }
+    }
+}

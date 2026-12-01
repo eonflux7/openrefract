@@ -142,9 +142,13 @@ struct Desc
     Map weights;   // a 2D array (gfx::TextureDesc::array) of the layers' weights; absent: 0
     uint32_t weightSlices = 0;
     Map strength;  // the variation terms' strengths, a term per channel; absent: 1
-    Map baked;     // baked shadow and occlusion
+    Map baked;     // baked shadow, occlusion and light
     uint8_t shadowChannel = kNoChannel;
     uint8_t occlusionChannel = kNoChannel;
+    // Baked diffuse light (M6.7): `light` (illuminance in lux, linear RGB) times this channel; none
+    // for kNoChannel.
+    uint8_t lightChannel = kNoChannel;
+    float light[3] = {0.0f, 0.0f, 0.0f};
 
     gfx::SamplerDesc layerSampler = wrapSampler();
     gfx::SamplerDesc mapSampler = clampSampler();

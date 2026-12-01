@@ -1,0 +1,19 @@
+# rend-rewrite point lights (M6.7), debug views: the atlas inset and the lights per cell, over
+# Dalian Plant's placed lamps from close by and at the fade
+# distance, the soldier's own muzzle flash and a grenade's explosion. Run through tools/rendvk/run.py;
+# with --timing it gives the lights' cost (the passes "cull local views", "light faces", "light live
+# faces", the counts "lights *"). Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ suite debug
+#@ env BF2_REND_VK_LIGHTS_DEBUG=atlas,cells
+#@ expect lights: atlas 
+#@ expect lights: first frame with lights
+#@ reject local draws dropped
+#@ reject has no depth view entry
+#@ show lights:
+timeout 400
+include join
+include feature/lights
+include quit

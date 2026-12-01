@@ -18,6 +18,7 @@ import bindless;
 import frame;
 import lighting;
 import particle;
+import locallight;
 
 // What the vertex stage hands the fragment stage.
 public struct ParticleCorner
@@ -184,6 +185,8 @@ public ParticleCorner particleCorner(FrameConstants f, uint values, uint records
         }
         if (L.params.y == kEnvironmentReady)
             light += environmentIrradiance(L, normal) * L.exposure.z;
+        // The local lights at the corner, one shadow comparison each (M6.7).
+        light += localLightsAt(f.localLights, centre + offset, normal) / 3.14159265;
         light *= e.light.x;
     }
     const float3 radiance = colour.rgb * (light + e.light.y);

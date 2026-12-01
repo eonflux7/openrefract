@@ -20,6 +20,7 @@ import material;
 import lighting;
 import wind;
 import decal;
+import locallight;
 
 // Each entry declares `[[vk::push_constant]] ConstantBuffer<MeshPush> push;`.
 public struct MeshPush
@@ -36,8 +37,10 @@ public struct MeshPush
     // The blended pipeline (M5.9): the sorted list's values, the record at each place, which a quad
     // draw (GpuScene.h, kQuadRecord) reads by its place
     public uint blendedValues;
-    public uint pad1;
-    public uint pad2;
+    // The local views (M6.7, kLocalDepthPass): the faces' records (Lights/Blocks.h, LocalFace) at
+    // this byte offset of this bindless buffer; a draw record's third word is its face
+    public uint localFaces;
+    public uint localFacesOffset;
 };
 
 public static const uint kMeshTexcoordSets = 8;
@@ -489,9 +492,24 @@ public float4 meshShade(FrameConstants f, MeshDraw d, SurfaceInputs s, float3 wo
         applyDecals(f, world, d.instance, (d.instanceFlags & kInstanceWorldDecals) != 0, lit);
     LightInputs li;
     li.shadow = sunVisibility(f, world, s.geometricNormal, pixel, b.shadow * d.sunVisibility);
-    li.irradiance = b.irradiance;
+    // The baked point light (the lightmaps') gives way to the local lights near the camera (M6.7).
+    li.irradiance = b.irradiance * bakedLightShare(f, world);
     const float alpha = saturate(s.alpha * d.opacity);
-    return air(f, world, float4(shade(f.light, lit, world, f.cameraPosition.xyz, li) * alpha, alpha));
+    const float3 colour = shade(f.light, lit, world, f.cameraPosition.xyz, li) + localLights(f, lit, world, pixel);
+    return air(f, world, float4(colour * alpha, alpha));
+}
+
+// A local view's clip position for `world` (M6.7, GpuScene.h): the draw's face (its record's third
+// word) projects it, and its slot's place in the atlas moves it there; `clipDistance` keeps the face's
+// triangles inside the slot.
+public float4 meshLocalClip(MeshPush p, uint draw, float3 world, out float4 clipDistance)
+{
+    const uint face = g_buffers[p.drawBuffer].Load(p.drawOffset + draw * kDrawRecordBytes + 8);
+    const LocalFace lf = loadLocalFace(p.localFaces, p.localFacesOffset, face);
+    float4 c = localFaceClip(lf, world);
+    clipDistance = float4(c.w + c.x, c.w - c.x, c.w + c.y, c.w - c.y);
+    c.xy = c.xy * (2.0 * lf.slot.xy) + (2.0 * lf.slot.zw - 1.0) * c.w;
+    return c;
 }
 
 // The impostors' bake (M5.12, Impostor/Impostor.h, kBakePass): what a model's psBake entry writes
