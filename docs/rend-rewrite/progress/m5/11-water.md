@@ -18,20 +18,19 @@ Water as a native surface (decision 8).
 - **The surface.** A water material in the material system, through the air hook (M5.2): normals
   and roughness from the cascades, with the detail lost to filtering turned into roughness so distant
   water does not sparkle; a sun highlight whose width follows that roughness; Fresnel reflection of
-  the captured sky cube (M6 adds screen-space reflections over it); refraction of the opaque scene
-  with absorption and in-scattering by the depth of water seen through it (shallows light, deep water
-  dark); shore fade and shore foam from the water's depth over the heightfield, added to the
-  spectrum's foam. It needs a copy of the opaque scene's colour, made once a
-  frame before the transparent draws, only when water is visible, at half resolution unless that
-  shows; the depth is read in place, bound read-only while the water tests against it. The water's
+  the captured sky cube (M6 adds screen-space reflections over it); absorption and in-scattering by
+  the depth of water seen through it, as the water's colour and opacity over the ground (shallows
+  clear, deep water dark); shore fade and shore foam from the water's depth over the heightfield,
+  added to the spectrum's foam. No copy of the scene's colour and no refraction distortion: the water
+  blends over the opaque scene, reading the depth in place, bound read-only while the water tests
+  against it. M6 adds refraction if the water looks flat without it. The water's
   height is published for emitters held to the surface (M5.9).
 - **The pass.** Water draws in its own pass after the opaque scene and before the sorted blended
-  draws (decision 10), never in the sort. In order: the colour copy (only when water is visible);
-  the water shading, testing against the depth bound read-only and writing colour without blending,
-  since it composites its refraction itself; then a depth-only draw of the same geometry
+  draws (decision 10), never in the sort. In order: the water shading, testing against the depth
+  bound read-only and blending its colour over the scene; then a depth-only draw of the same geometry
   (so the two agree), after which particles and transparent meshes
-  test against the water like an opaque surface. Transparent meshes below the surface are missing
-  from the refraction; recorded, not handled.
+  test against the water like an opaque surface. Transparent meshes below the surface fail that depth
+  test and do not show through the water; recorded, not handled.
 - **Reflection.** The captured sky cube only, until M6's screen-space reflections: the hills round
   a lake do not show in it. No planar reflection; the spectrum's roughness softens the mismatch.
 - **Bodies.** Any mesh can carry the surface; an optional infinite plane at a height draws the open
@@ -48,6 +47,6 @@ Water as a native surface (decision 8).
 ## Done when
 
 On the M4.7 maps (and a map with open sea if none of them has it) the water draws with reflection,
-refraction, shore and the FFT waves (no visible tiling on the sea, no sparkle at distance, the
+depth colour, shore and the FFT waves (no visible tiling on the sea, no sparkle at distance, the
 pools calmer than the sea), validation-clean, with the GPU time of the
 simulation and the surface recorded.

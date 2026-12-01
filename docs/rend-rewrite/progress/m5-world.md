@@ -80,11 +80,11 @@ same day; decision 13 before M5.4; decision 14 before M5.6; decision 15 before M
    calm). No wind, fetch or flow per body. The surface stays flat, as the game's is (swimming, boats,
    particles held to the surface); moving it waits for a hull mask under vehicles. Normal detail
    lost to filtering becomes roughness, so distant water does not sparkle. Fresnel against the
-   captured sky cube, refraction and depth-based absorption and scattering from a copy of the opaque
-   scene's colour (the depth is read in place, bound read-only while water tests against it), shore
-   depth from the heightfield; with an optional infinite plane (a sea level) for M6's draw distance.
+   captured sky cube, depth-based absorption and scattering as the water's colour and opacity,
+   blended over the opaque scene with no copy of its colour and no refraction distortion (the depth
+   is read in place, bound read-only while water tests against it), shore depth from the heightfield; with an optional infinite plane (a sea level) for M6's draw distance.
    Water draws in its own pass between the opaque scene and the sorted blended draws (decision 10),
-   not in the sort: it composites its refraction itself, so it needs no blending. After shading,
+   not in the sort, since a sea covering half the screen cannot be sorted by its centre. After shading,
    the same geometry is drawn again writing depth only, so particles and transparent
    meshes test against the water like an opaque surface. Until M6's screen-space reflections the
    water reflects the sky cube only (a lake does not show its hills); no planar reflection.
@@ -279,3 +279,9 @@ level, its wind from `Water.con`; each body scales only its normal strength, set
 its size. The wind, fetch and flow per body, the shared-simulation matching and the river flow are
 dropped; rivers move with the level's waves, as retail's scroll does. The live cascades stay
 (about 0.1 ms by estimate, measured in M5.11), with the foam where waves fold.
+
+Also amended: no copy of the opaque colour and no refraction distortion. The water blends its
+depth-based colour and opacity over the scene, reading the depth in place; that keeps the look of
+clear shallows and dark deep water without the 12 to 44 MB copy (census budget) or its pass, and
+the bending is hard to see at the game's camera heights. M6 adds refraction if the water looks flat.
+Transparent meshes under the water fail its depth stamp and do not show through; rare in the content.
