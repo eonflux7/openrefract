@@ -223,8 +223,9 @@ float3 gatheredPoint(MeshDraw d, Gather g, out float3 local)
                   dot(float4(local, 1.0), t.column[2]));
 }
 
-[shader("fragment")]
-SceneOut psMain(VsOut i, out float depth : SV_Depth)
+// The lit colour of the point the views give, and its depth; the local lights only where `localLit`
+// (M6.7, as meshShade).
+SceneOut shadeImpostor(VsOut i, out float depth, bool localLit)
 {
     const MeshDraw d = loadMeshDraw(push, i.draw);
     const ImpostorSurface m = loadImpostor(push.materialBuffer, d.material);
@@ -262,7 +263,21 @@ SceneOut psMain(VsOut i, out float depth : SV_Depth)
     const MeshTransform before = loadMeshPreviousTransform(push, d.instance);
     const float3 previous = float3(dot(float4(local, 1.0), before.column[0]), dot(float4(local, 1.0), before.column[1]),
                                    dot(float4(local, 1.0), before.column[2]));
-    return sceneOut(meshShade(f, d, s, world, i.position.xy, b), sceneMotion(f, i.position, worldToPreviousClip(f, previous)));
+    return sceneOut(meshShade(f, d, s, world, i.position.xy, b, localLit),
+                    sceneMotion(f, i.position, worldToPreviousClip(f, previous)));
+}
+
+[shader("fragment")]
+SceneOut psMain(VsOut i, out float depth : SV_Depth)
+{
+    return shadeImpostor(i, depth, true);
+}
+
+// Without the local lights (M6.7, Scene.h kUnlitPass): where no listed light reaches.
+[shader("fragment")]
+SceneOut psMainUnlit(VsOut i, out float depth : SV_Depth)
+{
+    return shadeImpostor(i, depth, false);
 }
 
 // The depth views (M6.5, Scene.h kDepthViewPass): the views' coverage and the depth of the point

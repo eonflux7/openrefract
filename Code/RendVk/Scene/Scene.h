@@ -80,6 +80,26 @@ constexpr float kDepthViewBiasClamp = -0.0005f;
 // it, depth alone with the alpha test and no dither.
 constexpr const char* kLocalDepthPass = "local depth";
 constexpr float kLocalDepthBiasClamp = -0.002f;
+// The scene pass and the cut-out shading pass without the local lights (M6.7): the same targets and
+// state, entries that leave the light walk out (Shaders/meshscene.slang, meshShade's localLit), and
+// with it the registers it holds. The GPU scene's culling draws an instance no listed light reaches
+// (LightReach) into its bins' twins with these pipelines; a model that lights gives entries for both
+// (GpuScene/GpuScene.h).
+constexpr const char* kUnlitPass = "scene unlit";
+constexpr const char* kCutoutShadeUnlitPass = "scene cut-out shade unlit";
+
+// The frame's listed local lights as the culling passes test them (M6.7, Shaders/lightreach.slang):
+// a surface no light's sphere reaches is drawn with its unlit pipeline. Set by begin from the
+// lights' frame (Lights/Lights.h) before the GPU scene's culling and the ground's selection.
+struct LightReach
+{
+    uint32_t buffer = 0;  // bindless buffer of the lights' rows (Lights/Blocks.h, LocalLight); 0: none
+    uint32_t offset = 0;  // byte offset of the first row
+    uint32_t count = 0;
+    float fadeDistance = 0.0f;  // the baked-fallback lights reach nothing farther from the camera
+};
+static_assert(sizeof(LightReach) == 16, "LightReach matches Shaders/lightreach.slang");
+const LightReach& lightReach();
 
 // The camera of one frame. Matrices are D3D9's: a row vector times the matrix, 16 floats row by
 // row, and clip space with y up.

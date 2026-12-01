@@ -271,7 +271,7 @@ public SurfaceInputs blendedSurface(uint model, MeshPush push, MeshDraw d, Surfa
     # write results through it from compute. Vulkan allows the aliasing, which is of one descriptor
     # type; for them alone warning 39001 ("explicit binding overlap") is off.
     set(BF2_REND_VK_WRITABLE_BUFFERS heightfieldpasses compose groundpasses grounddraw coverage scatter froxelbin
-        decalcull particlesim watersim locallightcheck)
+        decalcull particlesim watersim locallightcheck cull)
     foreach(name IN LISTS BF2_REND_VK_SHADERS)
         set(src "${BF2_REND_VK_DIR}/Shaders/${name}.slang")
         set(spv "${shader_dir}/${name}.spv")

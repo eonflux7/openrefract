@@ -478,8 +478,11 @@ public MeshBaked meshBaked(FrameConstants f, MeshDraw d, bool present, float2 uv
 // times the draw's opacity, premultiplied (what the blended pipelines expect; the others ignore
 // alpha), through the air (frame.slang). The sun's share comes from the shadow function (M6.6,
 // frame.slang's sunVisibility) at `pixel` (SV_Position's xy), with the baked shadow times the
-// instance's sun visibility beyond the cascades.
-public float4 meshShade(FrameConstants f, MeshDraw d, SurfaceInputs s, float3 world, float2 pixel, MeshBaked b)
+// instance's sun visibility beyond the cascades. The local lights (M6.7) only where `localLit`: the
+// culling draws an instance no listed light reaches with the entries that pass false (the "unlit"
+// passes, Scene.h), which leave the light walk out of the pipeline.
+public float4 meshShade(FrameConstants f, MeshDraw d, SurfaceInputs s, float3 world, float2 pixel, MeshBaked b,
+                        bool localLit = true)
 {
     SurfaceInputs lit = s;
     lit.occlusion *= b.occlusion * d.skyVisibility;
@@ -495,7 +498,9 @@ public float4 meshShade(FrameConstants f, MeshDraw d, SurfaceInputs s, float3 wo
     // The baked point light (the lightmaps') gives way to the local lights near the camera (M6.7).
     li.irradiance = b.irradiance * bakedLightShare(f, world);
     const float alpha = saturate(s.alpha * d.opacity);
-    const float3 colour = shade(f.light, lit, world, f.cameraPosition.xyz, li) + localLights(f, lit, world, pixel);
+    float3 colour = shade(f.light, lit, world, f.cameraPosition.xyz, li);
+    if (localLit)
+        colour += localLights(f, lit, world, pixel);
     return air(f, world, float4(colour * alpha, alpha));
 }
 

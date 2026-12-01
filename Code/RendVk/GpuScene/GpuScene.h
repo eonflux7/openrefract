@@ -18,7 +18,10 @@
 // whose space is kept with the scene's changes, and the blended draws into one list that the GPU
 // sorts back to front; the world half draws each bin with one indirect draw, and the blended list
 // with one, in their places in the scene pass (Scene/Scene.h). Since M6.5 the culling pass also runs
-// for depth views (DepthView below), whose draws write depth alone into targets of their own. Every
+// for depth views (DepthView below), whose draws write depth alone into targets of their own. Since
+// M6.7 a bin whose model gives the unlit entries (Scene.h, kUnlitPass and kCutoutShadeUnlitPass) has
+// an unlit twin, and the camera's culling sends the draws of an instance no listed local light
+// reaches (scene::lightReach) there, to be shaded without the light walk. Every
 // shading model's scene entry reads the records through Shaders/meshscene.slang, the draw's index
 // arriving as its first instance.
 //

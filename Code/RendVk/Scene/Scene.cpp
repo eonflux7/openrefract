@@ -115,6 +115,7 @@ struct State
     light::gpu::LightFrame light{};
     shadow::gpu::ShadowFrame shadow{};          // the frame's cascades (M6.6), for the overlay
     lights::gpu::LocalLightFrame localLights{};  // the frame's local lights (M6.7), likewise
+    LightReach lightReach{};  // and what the culling passes test them by
     wind::gpu::WindState wind{};          // this frame's (M5.4), for the overlay's constants
     wind::gpu::WindState previousWind{};
     float ev100 = 15.0f;
@@ -592,6 +593,10 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     // this view's grid.
     lights::beginFrame(view, width, height, f.viewProjection, f.worldToView[2], f.froxel, f.localLights);
     s.localLights = f.localLights;
+    s.lightReach = LightReach{};
+    if (f.localLights.list.buffers.x != 0)
+        s.lightReach = LightReach{f.localLights.refs.x, f.localLights.refs.y, lights::listedCount(),
+                                  f.localLights.fade.x};
     // The wind (M5.4): this frame's and the last frame's.
     wind::frame(f.wind, f.previousWind);
     s.wind = f.wind;
@@ -991,6 +996,8 @@ void prepare()
         pass.depthFormat = kDepthFormat;
         pass.depthCompare = kDepthCompare;
         material::registerPass(pass);
+        pass.name = kUnlitPass;  // M6.7: the same without the local lights
+        material::registerPass(pass);
         pass.name = kCutoutDepthPass;
         pass.colourWrites = false;
         pass.targets[kMotionTarget] = material::TargetUse::none;
@@ -1000,6 +1007,8 @@ void prepare()
         pass.targets[kMotionTarget] = material::TargetUse::plain;
         pass.depthWrites = false;
         pass.depthCompare = gfx::CompareOp::equal;
+        material::registerPass(pass);
+        pass.name = kCutoutShadeUnlitPass;
         material::registerPass(pass);
         // The water pass (M5.11): depth tested and read in place, not written; dual-source blending,
         // the scene multiplied by the second output (the transmittance) under the first. Its pass
@@ -1054,6 +1063,11 @@ void prepare()
     compose::prepare();
     sky::prepare();
     lights::prepare();
+}
+
+const LightReach& lightReach()
+{
+    return state().lightReach;
 }
 
 float depthViewBiasSlope()

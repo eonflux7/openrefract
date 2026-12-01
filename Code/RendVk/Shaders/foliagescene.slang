@@ -61,7 +61,7 @@ VsOut vsDepth(uint vertex : SV_VulkanVertexID, uint draw : SV_VulkanInstanceID)
 
 // The lit colour at `i`; `clip` discards the points the dither or the alpha test leave out (no
 // discard after the cut-out prepass, whose depth already left them out).
-SceneOut shadeFoliage(VsOut i, bool front, bool clip)
+SceneOut shadeFoliage(VsOut i, bool front, bool clip, bool localLit)
 {
     const MeshDraw d = loadMeshDraw(push, i.draw);
     if (clip && meshDithered(push, d, i.position))
@@ -79,13 +79,20 @@ SceneOut shadeFoliage(VsOut i, bool front, bool clip)
     if (clip && s.clipped)
         discard;
     const MeshBaked b = meshBaked(f, d, meshHasBaked(d, g), i.bakedUv);
-    return sceneOut(meshShade(f, d, s, i.world, i.position.xy, b), sceneMotion(f, i.position, i.previousClip));
+    return sceneOut(meshShade(f, d, s, i.world, i.position.xy, b, localLit), sceneMotion(f, i.position, i.previousClip));
 }
 
 [shader("fragment")]
 SceneOut psMain(VsOut i, bool front : SV_IsFrontFace)
 {
-    return shadeFoliage(i, front, true);
+    return shadeFoliage(i, front, true, true);
+}
+
+// Without the local lights (M6.7, Scene.h kUnlitPass): where no listed light reaches.
+[shader("fragment")]
+SceneOut psMainUnlit(VsOut i, bool front : SV_IsFrontFace)
+{
+    return shadeFoliage(i, front, true, false);
 }
 
 // The cut-out prepass (Scene.h, kCutoutDepthPass) and, since M6.5, the depth views (kDepthViewPass):
@@ -102,7 +109,14 @@ void psDepth(VsOut i)
 [shader("fragment")]
 SceneOut psShade(VsOut i, bool front : SV_IsFrontFace)
 {
-    return shadeFoliage(i, front, false);
+    return shadeFoliage(i, front, false, true);
+}
+
+// Likewise without the local lights (Scene.h kCutoutShadeUnlitPass).
+[shader("fragment")]
+SceneOut psShadeUnlit(VsOut i, bool front : SV_IsFrontFace)
+{
+    return shadeFoliage(i, front, false, false);
 }
 
 // The impostors' bake (Impostor/Impostor.h, kBakePass): the surface unlit, with the alpha test.

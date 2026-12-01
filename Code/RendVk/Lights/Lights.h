@@ -102,6 +102,9 @@ void submit(const Desc* lights, uint32_t count);
 void beginFrame(const scene::View& camera, uint32_t width, uint32_t height, const float cell[4][4],
                 const float depthRow[4], const froxel::gpu::FroxelGrid& grid, gpu::LocalLightFrame& out);
 
+// The lights beginFrame listed, the rows of LocalLightFrame::refs from its offset.
+uint32_t listedCount();
+
 // Called by scene::begin outside a pass after the GPU scene's culling pass, with the frame constants
 // written: bins the listed lights into the grid of `frame`.
 void bin(gfx::CommandList& cmd, const scene::FrameRef& frame, const froxel::gpu::FroxelGrid& grid);

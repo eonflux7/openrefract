@@ -16,7 +16,10 @@
 // (gpuscene::wasVisible). Since M6.5 it also runs for depth views (GpuScene.h, DepthView): their own
 // planes, with the range, the fade and the levels still measured from the camera, only the
 // instances that cast shadows when the view asks, and no blended draws or parts that are not drawn
-// into depth views. The records it reads must match GpuScene.cpp. Native (README, Rules).
+// into depth views. Since M6.7 the camera's view draws an instance no listed local light reaches
+// (lightreach.slang) into its bins' unlit twins, whose pipelines leave the light walk out. The
+// records it reads must match GpuScene.cpp. Native (README, Rules).
+import lightreach;
 
 // The bindless table's buffer binding (bindless.slang), declared writable: this pass writes the
 // draws, the draw records and the counts.
@@ -29,7 +32,7 @@ struct CullPush
     uint instanceCount;    // rows from firstRow: the instance table's, or a stream's capacity
     uint firstRow;
     uint streamCounts;     // a stream's dispatch: the buffer of its count; 0 for the registered rows
-    uint binBuffer;        // per bin: its first draw and its space
+    uint binBuffer;        // per bin: its first draw, its space, its unlit twin (kNoBin: none)
     uint streamCountOffset;
     uint meshBuffer;       // the scene's tables
     uint partBuffer;
@@ -47,6 +50,8 @@ struct CullPush
     // Byte offset in the count buffer of the visibility bits (M5.8): bit i of word i / 32 is set
     // for row i when it draws in the view; 0 for a stream's dispatch, which writes none.
     uint visibilityOffset;
+    // The frame's listed local lights (M6.7, Scene.h LightReach); none for a depth view.
+    LightReach lights;
 };
 [[vk::push_constant]] ConstantBuffer<CullPush> push;
 
@@ -90,6 +95,7 @@ static const uint kFlagStream = 8;
 static const uint kMeshBytes = 272;  // meshscene.slang
 static const uint kPartBytes = 32;
 static const uint kDrawRecordBytes = 16;
+static const uint kBinBytes = 16;  // GpuScene.cpp, BinRecord
 static const uint kNoBin = 0xFFFFFFFF;
 static const uint kNoBlended = 0xFFFFFFFF;
 static const uint kPartBlended = 1;  // PartRecord::flags
@@ -136,11 +142,12 @@ float cullFade(CullConstants c, float3 centre, float4 cull)
 }
 
 // Appends the draws of `partCount` parts from `firstPart`, keeping dither values in [lo, hi): to
-// the blended list with `key` when the instance is `blended` or the part is, else to their bins. In a
-// depth view (`depthView`) only the parts drawn there, into their bins. Returns the opaque draws and
-// adds their triangles.
+// the blended list with `key` when the instance is `blended` or the part is, else to their bins, or
+// to the bins' unlit twins where they have them when `unlit` (no listed light reaches the instance).
+// In a depth view (`depthView`) only the parts drawn there, into their bins. Returns the opaque draws
+// and adds their triangles.
 uint appendDraws(uint instance, uint firstPart, uint partCount, float lo, float hi, bool blended, uint key,
-                 bool depthView, inout uint triangles)
+                 bool depthView, bool unlit, inout uint triangles)
 {
     uint draws = 0;
     for (uint p = firstPart; p < firstPart + partCount; ++p)
@@ -169,10 +176,15 @@ uint appendDraws(uint instance, uint firstPart, uint partCount, float lo, float 
             g_rw[push.blendedValues].Store(slot * 4, slot);
             continue;
         }
-        const uint bin = part.w;
+        uint bin = part.w;
         if (bin == kNoBin)
             continue;
-        const uint2 range = g_rw[push.binBuffer].Load2(bin * 8);  // first draw, space
+        uint3 range = g_rw[push.binBuffer].Load3(bin * kBinBytes);  // first draw, space, unlit twin
+        if (unlit && range.z != kNoBin)
+        {
+            bin = range.z;
+            range = g_rw[push.binBuffer].Load3(bin * kBinBytes);
+        }
         uint slot;
         g_rw[push.countBuffer].InterlockedAdd(bin * 4, 1, slot);
         if (slot >= range.y)
@@ -304,13 +316,16 @@ void csMain(uint3 id: SV_DispatchThreadID)
     const float3 origin = float3(column[0].w, column[1].w, column[2].w);
     const uint key = ~asuint(length(origin - c.camera.xyz));
 
+    // The camera's view draws the instance without the local lights when none of them reaches its box.
+    const bool unlit = !depthView && !lightReaches(push.lights, c.camera.xyz, world, reach);
+
     uint triangles = 0;
     const float split = fade * (1.0 - nextWeight);
-    uint draws = appendDraws(instance, firstPart, partCount, 0.0, split, blended, key, depthView, triangles);
+    uint draws = appendDraws(instance, firstPart, partCount, 0.0, split, blended, key, depthView, unlit, triangles);
     uint levelDraws = level ? draws : 0;
     if (nextCount > 0)
     {
-        const uint next = appendDraws(instance, nextFirst, nextCount, split, fade, blended, key, depthView, triangles);
+        const uint next = appendDraws(instance, nextFirst, nextCount, split, fade, blended, key, depthView, unlit, triangles);
         draws += next;
         levelDraws += next;
         add(push.countBuffer, push.statsOffset + kStatCrossfades, 1);
@@ -383,7 +398,7 @@ void appendLocalDraws(LocalPush lp, uint instance, uint firstPart, uint partCoun
         if (part.y == 0 || (extra.y & (kPartNoDepth | kPartBlended)) != 0 || part.w == kNoBin)
             continue;
         const uint bin = part.w;
-        const uint2 range = g_rw[lp.binBuffer].Load2(bin * 8);  // first draw, space
+        const uint2 range = g_rw[lp.binBuffer].Load2(bin * kBinBytes);  // first draw, space
         uint slot;
         g_rw[lp.countBuffer].InterlockedAdd((target * lp.binCount + bin) * 4, 1, slot);
         if (slot >= range.y * kLocalSpace)

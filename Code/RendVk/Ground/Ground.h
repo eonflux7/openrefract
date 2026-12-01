@@ -13,7 +13,9 @@
 // not. A node splits when its box comes nearer the viewer than the next level's range; a child that
 // stays outside its own level's range is drawn by its parent as a quarter, at the parent's spacing
 // (the half grid). The pass writes the view's node list (Blocks.h) with four indexed indirect draws:
-// full nodes and quarters, each with either of the two triangle splits a region can have.
+// full nodes and quarters, each with either of the two triangle splits a region can have. Since M6.7
+// each is two lists: in the main view, the nodes a listed local light reaches (scene::lightReach)
+// and those none reaches, which the draw shades with a pipeline that leaves the light walk out.
 //
 // The draw (M4.5, draw) draws the main view's list with one shared grid mesh, every item an
 // instance: the vertex shader places each vertex on its node's grid, morphs it towards the coarser

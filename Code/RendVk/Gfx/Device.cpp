@@ -380,16 +380,48 @@ bool Device::Impl::createDevice()
 
     Features features;
     features.require();
-    const char* exts[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    const char* exts[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME};
+    uint32_t extCount = 1;
+
+    // The pipeline statistics (a check): only when asked for and offered.
+    VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR executables{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR};
+    const char* stats = std::getenv("BF2_REND_VK_PIPELINE_STATS");
+    if (stats && *stats && std::strcmp(stats, "0") != 0)
+    {
+        uint32_t count = 0;
+        vkEnumerateDeviceExtensionProperties(gpu, nullptr, &count, nullptr);
+        std::vector<VkExtensionProperties> offered(count);
+        vkEnumerateDeviceExtensionProperties(gpu, nullptr, &count, offered.data());
+        const bool has = std::any_of(offered.begin(), offered.end(), [](const VkExtensionProperties& e) {
+            return std::strcmp(e.extensionName, VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME) == 0;
+        });
+        if (has)
+        {
+            executables.pipelineExecutableInfo = VK_TRUE;
+            executables.pNext = features.core.pNext;
+            features.core.pNext = &executables;
+            extCount = 2;
+        }
+        else
+            logf("BF2_REND_VK_PIPELINE_STATS: the device has no %s", VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME);
+    }
 
     VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     info.pNext = &features.core;
     info.queueCreateInfoCount = 1;
     info.pQueueCreateInfos = &queueInfo;
-    info.enabledExtensionCount = 1;
+    info.enabledExtensionCount = extCount;
     info.ppEnabledExtensionNames = exts;
     if (!check(vkCreateDevice(gpu, &info, nullptr, &device), "vkCreateDevice"))
         return false;
+    if (extCount == 2)
+    {
+        executableProperties = reinterpret_cast<PFN_vkGetPipelineExecutablePropertiesKHR>(
+            vkGetDeviceProcAddr(device, "vkGetPipelineExecutablePropertiesKHR"));
+        executableStatistics = reinterpret_cast<PFN_vkGetPipelineExecutableStatisticsKHR>(
+            vkGetDeviceProcAddr(device, "vkGetPipelineExecutableStatisticsKHR"));
+    }
     vkGetDeviceQueue(device, queueFamily, 0, &queue);
     return true;
 }

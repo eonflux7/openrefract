@@ -261,6 +261,10 @@ struct Device::Impl
     VkInstance instance = VK_NULL_HANDLE;
     VkDebugUtilsMessengerEXT messenger = VK_NULL_HANDLE;
     PFN_vkSetDebugUtilsObjectNameEXT setObjectName = nullptr;  // null without validation
+    // BF2_REND_VK_PIPELINE_STATS: the driver's statistics of every pipeline's stages (registers,
+    // instructions) logged as it is made; null otherwise.
+    PFN_vkGetPipelineExecutablePropertiesKHR executableProperties = nullptr;
+    PFN_vkGetPipelineExecutableStatisticsKHR executableStatistics = nullptr;
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     VkPhysicalDevice gpu = VK_NULL_HANDLE;
     VkDevice device = VK_NULL_HANDLE;
@@ -435,6 +439,8 @@ struct Device::Impl
     // Reserves `size` bytes of staging memory at a 16-byte boundary for the open batch.
     bool stage(uint64_t size, VkBuffer& buffer, uint64_t& offset, uint8_t*& ptr);
     void nameObject(VkObjectType type, uint64_t handle, const char* name);
+    // Logs the statistics of `pipeline`'s stages when BF2_REND_VK_PIPELINE_STATS is on.
+    void logPipelineStatistics(VkPipeline pipeline, const char* name);
     void releaseGarbage(const Garbage& g);
     // Moves a live buffer to the garbage list without collecting, for callers inside collect().
     void retire(Buffer buffer);

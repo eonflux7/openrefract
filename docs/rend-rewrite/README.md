@@ -1965,6 +1965,18 @@ decision 3) every point and spot light lights every surface at runtime and casts
   `bakedLightShare`: the statics' lightmap red channel and, since M6.7, the terrain's
   (`TerrainSurface::bakedLight`, its lightmaps' red times the light manager's single-point colour,
   as the statics'). The impostors (far trees) take no local light.
+- **Lit and unlit pipelines.** The light walk holds registers whether or not it runs: with it the
+  lit surface shaders take 230 to 254 registers a thread on the RTX 2060, without it 161 to 168
+  (`BF2_REND_VK_PIPELINE_STATS=1` logs every pipeline's statistics). So every lit material has a
+  second pipeline without it: the passes `kUnlitPass` and `kCutoutShadeUnlitPass` (Scene.h), the
+  entries `psMainUnlit`/`psShadeUnlit` (`meshShade`'s `localLit` false), and the ground's
+  `psGroundUnlit`. The culling passes test each instance's box (`cull.slang`) and each ground node's
+  (`groundpasses.slang`) against the listed lights' spheres (`lightreach.slang`, `scene::LightReach`;
+  a baked-fallback light only within the fade distance of the camera): what none reaches goes to its
+  bin's unlit twin (`BinRecord::unlit`, the same space and prepass; drawn in the camera's view only)
+  or to its ground kind's unlit list (`kGroundLists`, eight). Depth views, light faces, the
+  first-person overlay, water and the blended draws keep the lit pipeline. In a daytime view almost
+  nothing is lit, and the walk costs nothing there.
 - **Shadows: local views.** A light's faces (a cube of six; one for a spot of 90° or less) are
   perspective views from the light, reverse-Z from 5 cm to its range, each a slot of a D32F atlas
   with a guard band (a sixteenth of the face on each side), the face's projection widened to cover
@@ -2707,7 +2719,11 @@ Newest last. A decision that replaces an earlier one says so.
   are a small atlas of their own (the budget's slots), so the copy is a draw from one atlas into the
   other; each atlas has one face size, so muzzle flashes take the quality's; the placed lamps are told
   by `castsStaticShadow` (the content marks every light dynamic), and a lamp's fixture is left out of
-  its faces as a flash's carriers are.
+  its faces as a flash's carriers are. Amended 2026-12-02 after M6.7's cost check (owner decision):
+  every lit material gets an unlit pipeline without the light walk, and the culling passes send what
+  no listed light reaches to it, since the walk's registers cost the scene pass 1.5 to 2 ms with no
+  light in view; reading the frame constants from a uniform buffer, which may lower every shader's
+  registers, is M6.12's.
 - 2026-12-01: Fog (M6). Each level's fog is an exponential height fog fitted so that it reaches 50 %
   and 90 % at retail's depths (M6.1's table); the sky takes the fog towards the horizon (owner
   decision, M6.1).

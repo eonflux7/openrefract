@@ -79,9 +79,18 @@ uint localFaceIndex(LocalLight l, float3 d)
     return l.shape.z + axis * 2 + (component < 0.0 ? 1u : 0u);
 }
 
-// The share of light `l` reaching `world` (geometric normal `normal`) past its casters; `noise` in
-// [0, 1) turns the taps. `taps` false: one comparison, no offset (particles).
-float localShadow(LocalLightFrame ll, LocalLight l, float3 world, float3 normal, float noise, bool taps)
+// The taps' rotation for `noise` in [0, 1): a turn by that share of a circle, the same for every light
+// at the point.
+float2x2 localTurn(float noise)
+{
+    float s, c;
+    sincos(noise * 6.2831853, s, c);
+    return float2x2(c, -s, s, c);
+}
+
+// The share of light `l` reaching `world` (geometric normal `normal`) past its casters; `turn`
+// (localTurn) turns the taps. `taps` false: one comparison, no offset (particles).
+float localShadow(LocalLightFrame ll, LocalLight l, float3 world, float3 normal, float2x2 turn, bool taps)
 {
     if (l.shape.w == 0)
         return 1.0;
@@ -111,8 +120,6 @@ float localShadow(LocalLightFrame ll, LocalLight l, float3 world, float3 normal,
     const float A = n * F / (F - n);
     const float B = -n / (F - n);
     const float uvPerTexel = 2.0 * face.slot.x / side;
-    const float angle = noise * 6.2831853;
-    const float2x2 turn = float2x2(cos(angle), -sin(angle), sin(angle), cos(angle));
     const float radius = l.intensity.w;
     float filter = kLocalMinFilter;
     // The widest penumbra: an occluder at the search distance from the receiver.
@@ -186,10 +193,15 @@ public float3 localLightsShade(LocalLightFrame ll, LightFrame L, SurfaceInputs s
         return float3(0.0, 0.0, 0.0);
     const FroxelCell cell = localCell(ll, world);
     const uint words = froxelWords(ll.list);
-    if (words == 0)
+    // Nothing is prepared for a point whose cell holds no light.
+    uint any = 0;
+    for (uint w = 0; w < words; ++w)
+        any |= froxelBits(ll.list, cell, w);
+    if (any == 0)
         return float3(0.0, 0.0, 0.0);
     const PointShading p = preparePoint(L, s, world, camera);
     const float bakedWeight = 1.0 - localBakedFade(ll, world);
+    const float2x2 turn = localTurn(noise);
     float3 colour = float3(0.0, 0.0, 0.0);
     for (uint w = 0; w < words; ++w)
     {
@@ -210,7 +222,7 @@ public float3 localLightsShade(LocalLightFrame ll, LightFrame L, SurfaceInputs s
             // Facing away from the light, nothing is lit (a thin surface's back face is its own).
             if (dot(s.geometricNormal, toLight) <= 0.0 && all(s.transmission <= 0.0))
                 continue;
-            const float shadow = localShadow(ll, l, world, s.geometricNormal, noise, true);
+            const float shadow = localShadow(ll, l, world, s.geometricNormal, turn, true);
             if (shadow <= 0.0)
                 continue;
             colour += shadePoint(p, s, toLight, distance, l.intensity.w, e * (shadow * weight));
@@ -247,7 +259,7 @@ public float3 localLightsAt(LocalLightFrame ll, float3 world, float3 normal)
             if (all(e <= 0.0))
                 continue;
             const float facing = saturate(dot(normal, toLight / max(distance, 1e-4)));
-            light += e * (facing * weight * localShadow(ll, l, world, normal, 0.0, false));
+            light += e * (facing * weight * localShadow(ll, l, world, normal, localTurn(0.0), false));
         }
     }
     return light;

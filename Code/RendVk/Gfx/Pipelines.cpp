@@ -7,7 +7,10 @@
 
 #include "ShaderPack.h"
 
+#include <cstdio>
 #include <cstring>
+#include <string>
+#include <vector>
 
 namespace rendvk {
 namespace gfx {
@@ -347,10 +350,13 @@ Pipeline Device::createPipeline(const PipelineDesc& desc)
     info.pColorBlendState = &blend;
     info.pDynamicState = &dynamic;
     info.layout = d.pipelineLayout;
+    if (d.executableStatistics)
+        info.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
     VkPipeline pipeline = VK_NULL_HANDLE;
     if (!check(vkCreateGraphicsPipelines(d.device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline),
                "vkCreateGraphicsPipelines"))
         return refuse("Vulkan refused it");
+    d.logPipelineStatistics(pipeline, name);
     d.nameObject(VK_OBJECT_TYPE_PIPELINE, reinterpret_cast<uint64_t>(pipeline), desc.name);
     d.pipelines.push_back(pipeline);
     d.pipelineIsCompute.push_back(0);
@@ -393,6 +399,8 @@ Pipeline Device::createComputePipeline(const ComputePipelineDesc& desc)
     info.stage.module = module;
     info.stage.pName = desc.entry;
     info.layout = d.pipelineLayout;
+    if (d.executableStatistics)
+        info.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
     VkPipeline pipeline = VK_NULL_HANDLE;
     if (!check(vkCreateComputePipelines(d.device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline),
                "vkCreateComputePipelines"))
@@ -400,6 +408,7 @@ Pipeline Device::createComputePipeline(const ComputePipelineDesc& desc)
         logf("createComputePipeline %s: Vulkan refused it", name);
         return Pipeline();
     }
+    d.logPipelineStatistics(pipeline, name);
     d.nameObject(VK_OBJECT_TYPE_PIPELINE, reinterpret_cast<uint64_t>(pipeline), desc.name);
     d.pipelines.push_back(pipeline);
     d.pipelineIsCompute.push_back(1);
@@ -408,6 +417,55 @@ Pipeline Device::createComputePipeline(const ComputePipelineDesc& desc)
     if (d.presented)
         logf("pipeline %s made after the first present (%zu pipelines)", name, d.pipelines.size());
     return Pipeline{index};
+}
+
+void Device::Impl::logPipelineStatistics(VkPipeline pipeline, const char* name)
+{
+    if (!executableStatistics || !executableProperties)
+        return;
+    VkPipelineInfoKHR pinfo{VK_STRUCTURE_TYPE_PIPELINE_INFO_KHR};
+    pinfo.pipeline = pipeline;
+    uint32_t count = 0;
+    if (executableProperties(device, &pinfo, &count, nullptr) != VK_SUCCESS)
+        return;
+    std::vector<VkPipelineExecutablePropertiesKHR> props(count, {VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_PROPERTIES_KHR});
+    executableProperties(device, &pinfo, &count, props.data());
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        VkPipelineExecutableInfoKHR einfo{VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_INFO_KHR};
+        einfo.pipeline = pipeline;
+        einfo.executableIndex = i;
+        uint32_t statCount = 0;
+        if (executableStatistics(device, &einfo, &statCount, nullptr) != VK_SUCCESS)
+            continue;
+        std::vector<VkPipelineExecutableStatisticKHR> stats(statCount, {VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_STATISTIC_KHR});
+        executableStatistics(device, &einfo, &statCount, stats.data());
+        std::string line;
+        for (const VkPipelineExecutableStatisticKHR& st : stats)
+        {
+            char value[64];
+            switch (st.format)
+            {
+            case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_BOOL32_KHR:
+                std::snprintf(value, sizeof(value), "%s", st.value.b32 ? "yes" : "no");
+                break;
+            case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_INT64_KHR:
+                std::snprintf(value, sizeof(value), "%lld", static_cast<long long>(st.value.i64));
+                break;
+            case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR:
+                std::snprintf(value, sizeof(value), "%llu", static_cast<unsigned long long>(st.value.u64));
+                break;
+            default:
+                std::snprintf(value, sizeof(value), "%g", st.value.f64);
+                break;
+            }
+            line += line.empty() ? "" : ", ";
+            line += st.name;
+            line += " ";
+            line += value;
+        }
+        logf("pipeline stats %s %s: %s", name, props[i].name, line.c_str());
+    }
 }
 
 } // namespace gfx

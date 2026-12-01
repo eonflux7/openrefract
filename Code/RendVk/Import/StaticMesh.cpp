@@ -175,6 +175,14 @@ material::ModelId layersModel()
             entry.pass = scene::kMaterialPass;
             entry.module = "staticlayersscene";
             material::addEntry(id, entry);
+            // M6.7: the scene's and the cut-out shading's entries without the local lights.
+            entry.pass = scene::kUnlitPass;
+            entry.fragmentEntry = "psMainUnlit";
+            material::addEntry(id, entry);
+            entry.pass = scene::kCutoutShadeUnlitPass;
+            entry.fragmentEntry = "psShadeUnlit";
+            material::addEntry(id, entry);
+            entry.fragmentEntry = "psMain";
             // The cut-out prepass and the impostors' bake need no motion (M6.4): vsDepth.
             entry.pass = scene::kCutoutDepthPass;
             entry.vertexEntry = "vsDepth";

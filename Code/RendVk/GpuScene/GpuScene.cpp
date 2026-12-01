@@ -212,8 +212,11 @@ struct CullPush
     // Byte offset in the count buffer of the visibility bits (M5.8): bit i of word i / 32 is set for
     // row i when it is drawn in the view. 0: not written (a stream's dispatch).
     uint32_t visibilityOffset;
+    // The frame's listed local lights (M6.7): what none of them reaches goes to the unlit twins.
+    // None for a depth view.
+    scene::LightReach lights;
 };
-static_assert(sizeof(CullPush) == 84, "CullPush matches cull.slang");
+static_assert(sizeof(CullPush) == 100, "CullPush matches cull.slang");
 
 // Shaders/sort.slang, SortPush.
 struct SortPush
@@ -291,12 +294,16 @@ struct LocalCullFace
 };
 static_assert(sizeof(LocalCullFace) == 112, "LocalCullFace matches cull.slang");
 
-// A bin's run of the draw buffers: its first draw and its space.
+// A bin's run of the draw buffers: its first draw and its space; its unlit twin (M6.7, kNoBin for
+// none), where the culling sends the draws no listed light reaches.
 struct BinRecord
 {
     uint32_t first;
     uint32_t space;
+    uint32_t unlit;
+    uint32_t pad;
 };
+static_assert(sizeof(BinRecord) == 16, "BinRecord matches cull.slang (kBinBytes)");
 
 // The culling pass's statistics, as cull.slang writes them after the bins' counts.
 struct GpuStats
@@ -537,6 +544,11 @@ struct Bin
     gfx::Pipeline prepass;  // null for a bin without a prepass; a water bin's depth stamp
     gfx::Pipeline depth;    // the depth views' (M6.5, Scene.h kDepthViewPass); null: not drawn there
     gfx::Pipeline local;    // the local views' (M6.7, Scene.h kLocalDepthPass); null: not drawn there
+    // M6.7: the bin of the same draws with the pipeline that leaves the local lights out (Scene.h,
+    // kUnlitPass), kNoBin for none; the twin has the space of its bin, which counts the capacity, and
+    // is drawn in the camera's view only (it has no depth or local pipeline).
+    uint32_t unlit = 0xFFFFFFFFu;
+    bool twin = false;  // this bin is another's unlit twin
     gfx::Buffer indices;
     // A water bin (M5.11): drawn by the water pass only (Bucket::water with `pipeline`,
     // Bucket::waterDepth with `prepass`), never with the opaque bucket.
@@ -1119,6 +1131,37 @@ uint32_t binOf(gfx::Pipeline pipeline, gfx::Pipeline prepass, gfx::Buffer indice
     return bin;
 }
 
+// Gives bin `bin` its unlit twin (M6.7): the bin of the same index buffer and prepass with `unlit`,
+// made at first sight. A null `unlit` leaves the bin as it is.
+void setUnlitTwin(uint32_t bin, gfx::Pipeline unlit)
+{
+    State& s = state();
+    if (!unlit)
+        return;
+    const gfx::Buffer indices = s.bins[bin].indices;
+    const auto key = std::make_pair(unlit.index, std::make_pair(indices.index, indices.generation));
+    auto found = s.binIndex.find(key);
+    uint32_t twin;
+    if (found != s.binIndex.end())
+        twin = found->second;
+    else
+    {
+        twin = static_cast<uint32_t>(s.bins.size());
+        Bin t;
+        t.pipeline = unlit;
+        t.prepass = s.bins[bin].prepass;
+        t.indices = indices;
+        t.twin = true;
+        s.bins.push_back(t);
+        s.binIndex.emplace(key, twin);
+    }
+    if (s.bins[bin].unlit != twin)
+    {
+        s.bins[bin].unlit = twin;
+        s.binsChanged = true;
+    }
+}
+
 // Adds `times` instances' worth (negative: takes away) of what an instance of variant `variant` of
 // `m` can draw in each bin to the bins' capacities.
 void countBins(const Mesh& m, uint32_t variant, int64_t times)
@@ -1323,8 +1366,20 @@ bool binParts(Mesh& m, uint32_t meshIndex)
                 gfx::Pipeline local;
                 if (depth && material::hasEntry(model, scene::kLocalDepthPass))
                     local = material::pipeline(model, scene::kLocalDepthPass, ps);
+                // Without the local lights (M6.7), where the model gives the entry.
+                gfx::Pipeline unlit;
+                const char* const unlitPass = prepass ? scene::kCutoutShadeUnlitPass : scene::kUnlitPass;
+                if (pipeline && material::hasEntry(model, unlitPass))
+                {
+                    unlit = material::pipeline(model, unlitPass, ps);
+                    if (!unlit)
+                        complete = false;
+                }
                 if (pipeline)
+                {
                     bin = binOf(pipeline, prepass, m.geometries[part.geometry]->indices.buffer, depth, false, local);
+                    setUnlitTwin(bin, unlit);
+                }
                 else
                     complete = false;
             }
@@ -1399,6 +1454,10 @@ void layoutBins()
     if (!s.binsChanged)
         return;
     s.binsChanged = false;
+    // An unlit twin takes any of its bin's draws: its bin's capacity (M6.7).
+    for (const Bin& b : s.bins)
+        if (b.unlit != kNoBin)
+            s.bins[b.unlit].capacity = b.capacity;
     uint64_t needed = 0;
     bool outgrown = s.binRecords.rows.size() != s.bins.size();
     for (const Bin& b : s.bins)
@@ -1424,11 +1483,18 @@ void layoutBins()
             bin.first = first;
             bin.space = space;
             first += space;
-            s.binRecords.rows[b] = BinRecord{bin.first, bin.space};
+            s.binRecords.rows[b] = BinRecord{bin.first, bin.space, bin.unlit, 0u};
             s.binRecords.mark(b);
         }
         s.binSpace = first;
     }
+    // A twin given since the last layout.
+    for (uint32_t b = 0; b < s.bins.size(); ++b)
+        if (s.binRecords.rows[b].unlit != s.bins[b].unlit)
+        {
+            s.binRecords.rows[b].unlit = s.bins[b].unlit;
+            s.binRecords.mark(b);
+        }
     s.drawOrder.clear();
     s.waterOrder.clear();
     for (uint32_t b = 0; b < s.bins.size(); ++b)
@@ -2469,6 +2535,8 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& camera, c
     push.blendedValues = depth ? 0u : device->descriptor(v.blendedValues[0]);
     push.blendedCapacity = depth ? 0u : kBlendedCapacity;
     push.visibilityOffset = depth ? 0u : static_cast<uint32_t>(v.statsOffset + sizeof(GpuStats));
+    if (!depth)
+        push.lights = scene::lightReach();
     const char* const cullName = depth ? "cull depth view" : "cull";
     const char* const streamName = depth ? "cull depth view stream" : "cull stream";
 
@@ -3207,6 +3275,13 @@ void prepare()
     entry.pass = scene::kMaterialPass;
     entry.module = "standardscene";
     material::addEntry(material::standard::model(), entry);
+    // M6.7: the scene's and the cut-out shading's entries without the local lights.
+    entry.pass = scene::kUnlitPass;
+    entry.fragmentEntry = "psMainUnlit";
+    material::addEntry(material::standard::model(), entry);
+    entry.pass = scene::kCutoutShadeUnlitPass;
+    entry.fragmentEntry = "psShadeUnlit";
+    material::addEntry(material::standard::model(), entry);
     entry.pass = scene::kCutoutDepthPass;
     entry.vertexEntry = "vsDepth";
     entry.fragmentEntry = "psDepth";
@@ -3226,10 +3301,18 @@ void prepare()
     entry.fragmentEntry = "psLocal";
     material::addEntry(material::standard::model(), entry);
     addBlendedModel(material::standard::model(), "standardblended");
-    // The foliage surface (M5.4) likewise.
+    // The foliage surface (M5.4) likewise; every field set again, none carried over from the
+    // standard model's last entry.
     entry.pass = scene::kMaterialPass;
     entry.module = "foliagescene";
+    entry.vertexEntry = "vsMain";
     entry.fragmentEntry = "psMain";
+    material::addEntry(material::foliage::model(), entry);
+    entry.pass = scene::kUnlitPass;
+    entry.fragmentEntry = "psMainUnlit";
+    material::addEntry(material::foliage::model(), entry);
+    entry.pass = scene::kCutoutShadeUnlitPass;
+    entry.fragmentEntry = "psShadeUnlit";
     material::addEntry(material::foliage::model(), entry);
     entry.pass = scene::kCutoutDepthPass;
     entry.vertexEntry = "vsDepth";

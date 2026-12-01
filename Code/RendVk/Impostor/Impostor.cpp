@@ -532,6 +532,11 @@ void prepare()
     entry.pass = scene::kMaterialPass;
     entry.module = "impostorscene";
     material::addEntry(model(), entry);
+    // M6.7: without the local lights.
+    entry.pass = scene::kUnlitPass;
+    entry.fragmentEntry = "psMainUnlit";
+    material::addEntry(model(), entry);
+    entry.fragmentEntry = "psMain";
     // M6.5: the depth views, the views' coverage and depth without the shading.
     entry.pass = scene::kDepthViewPass;
     entry.fragmentEntry = "psDepth";

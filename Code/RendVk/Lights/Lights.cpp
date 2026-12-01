@@ -468,6 +468,11 @@ void submit(const Desc* lights, uint32_t count)
     s.submitted.assign(lights, lights + (lights ? count : 0));
 }
 
+uint32_t listedCount()
+{
+    return state().listedCount;
+}
+
 void beginFrame(const scene::View& camera, uint32_t width, uint32_t height, const float cell[4][4],
                 const float depthRow[4], const froxel::gpu::FroxelGrid& grid, gpu::LocalLightFrame& out)
 {

@@ -42,6 +42,7 @@ struct SelectPush
     uint32_t viewOffset;
     uint32_t nodes;
     uint32_t list;
+    scene::LightReach lights;  // M6.7; none for a depth view
 };
 
 // Shaders/groundpasses.slang, DebugPush.
@@ -162,6 +163,7 @@ struct State
     gfx::Pipeline selectPipeline;
     gfx::Pipeline debugPipeline;
     gfx::Pipeline drawPipeline;
+    gfx::Pipeline unlitPipeline;  // M6.7: psGroundUnlit, for the nodes no listed light reaches
     gfx::Pipeline depthPipeline;  // the depth views' (M6.5): vsGround alone
     gfx::Pipeline checkPipeline;
     gfx::Buffer grid;                    // the grids' 16-bit indices
@@ -190,7 +192,7 @@ State& state()
 
 uint32_t listBytes(uint32_t capacity)
 {
-    return gpu::kGroundListItems + gpu::kGroundKinds * capacity * gpu::kGroundItemBytes;
+    return gpu::kGroundListItems + gpu::kGroundLists * capacity * gpu::kGroundItemBytes;
 }
 
 uint32_t kindCount(const uint8_t* list, uint32_t kind, uint32_t capacity)
@@ -575,10 +577,11 @@ void checkList(const GroundView& g, const uint8_t* bytes, uint64_t frame)
     const uint32_t capacity = static_cast<uint32_t>(s.nodes.size());
     std::vector<uint64_t> gpuItems;
     uint32_t misfiled = 0;  // items in a list of the wrong kind
-    for (uint32_t kind = 0; kind < gpu::kGroundKinds; ++kind)
+    for (uint32_t list = 0; list < gpu::kGroundLists; ++list)
     {
-        const uint8_t* at = bytes + gpu::kGroundListItems + kind * capacity * gpu::kGroundItemBytes;
-        for (uint32_t i = 0, n = kindCount(bytes, kind, capacity); i < n; ++i)
+        const uint32_t kind = list % gpu::kGroundKinds;
+        const uint8_t* at = bytes + gpu::kGroundListItems + list * capacity * gpu::kGroundItemBytes;
+        for (uint32_t i = 0, n = kindCount(bytes, list, capacity); i < n; ++i)
         {
             uint32_t word[2];
             std::memcpy(word, at + i * gpu::kGroundItemBytes, 8);
@@ -720,14 +723,15 @@ void checkDraw(const GroundView& g, const uint8_t* list, const float* vertices, 
     const uint32_t capacity = static_cast<uint32_t>(s.nodes.size());
     std::vector<CheckItem> items;
     bool truncated = false;
-    for (uint32_t kind = 0; kind < gpu::kGroundKinds; ++kind)
+    for (uint32_t l = 0; l < gpu::kGroundLists; ++l)
     {
-        const uint32_t n = kindCount(list, kind, capacity);
+        const uint32_t kind = l % gpu::kGroundKinds;
+        const uint32_t n = kindCount(list, l, capacity);
         truncated |= n > kCheckItems;
         for (uint32_t i = 0; i < std::min(n, kCheckItems); ++i)
         {
             uint32_t word[2];
-            std::memcpy(word, list + gpu::kGroundListItems + (kind * capacity + i) * gpu::kGroundItemBytes, 8);
+            std::memcpy(word, list + gpu::kGroundListItems + (l * capacity + i) * gpu::kGroundItemBytes, 8);
             if (word[0] >= s.nodes.size())
                 continue;
             const GroundNode& node = s.nodes[word[0]];
@@ -740,7 +744,7 @@ void checkDraw(const GroundView& g, const uint8_t* list, const float* vertices, 
             it.side = node.rect.z;
             it.spacing = g.levels[word[1] & 0xFF].w;
             it.squares = kind >= 2 ? kGridSquares / 2 : kGridSquares;
-            it.v = vertices + (size_t(kind) * kCheckItems + i) * kGridVertices * 4;
+            it.v = vertices + (size_t(l) * kCheckItems + i) * kGridVertices * 4;
             items.push_back(it);
         }
     }
@@ -878,8 +882,9 @@ void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view,
         {
             if (index == 0)
             {
-                s.last.full = kindCount(bytes, 0, ~0u) + kindCount(bytes, 1, ~0u);
-                s.last.quarters = kindCount(bytes, 2, ~0u) + kindCount(bytes, 3, ~0u);
+                s.last.full = s.last.quarters = 0;
+                for (uint32_t l = 0; l < gpu::kGroundLists; ++l)
+                    (l % gpu::kGroundKinds >= 2 ? s.last.quarters : s.last.full) += kindCount(bytes, l, ~0u);
                 std::memcpy(&s.last.dropped, bytes + gpu::kGroundListDropped, 4);
                 std::memcpy(&s.last.visible, bytes + gpu::kGroundListVisible, 4);
                 if (!s.firstLogged)
@@ -920,7 +925,7 @@ void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view,
     if (s.check && !v.vertices[ring] && s.checkPipeline)
     {
         gfx::BufferDesc bd;
-        bd.size = uint64_t(gpu::kGroundKinds) * kCheckItems * kGridVertices * 16;
+        bd.size = uint64_t(gpu::kGroundLists) * kCheckItems * kGridVertices * 16;
         bd.usage = gfx::BufferUsage::storage;
         bd.memory = gfx::Memory::readback;
         bd.name = "ground draw check vertices";
@@ -941,18 +946,19 @@ void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view,
     g.counts = {capacity, capacity, s.levels, kGridSquares};
     std::memcpy(constants.data, &g, sizeof(g));
 
-    // The header: each kind's draw with its grid's index range and no instances yet, its items
-    // from instance kind * capacity.
+    // The header: each list's draw with its kind's grid index range and no instances yet, its items
+    // from instance list * capacity.
     uint8_t bytes[gpu::kGroundListItems] = {};
-    for (uint32_t kind = 0; kind < gpu::kGroundKinds; ++kind)
+    for (uint32_t list = 0; list < gpu::kGroundLists; ++list)
     {
+        const uint32_t kind = list % gpu::kGroundKinds;
         gfx::DrawIndexedArgs args{};
         args.indexCount = s.ranges[kind].count;
         args.firstIndex = s.ranges[kind].first;
-        args.firstInstance = kind * capacity;
-        std::memcpy(bytes + gpu::kGroundListArgs + kind * gpu::kGroundArgsBytes, &args, sizeof(args));
+        args.firstInstance = list * capacity;
+        std::memcpy(bytes + gpu::kGroundListArgs + list * gpu::kGroundArgsBytes, &args, sizeof(args));
     }
-    const uint32_t draws = gpu::kGroundKinds;
+    const uint32_t draws = gpu::kGroundLists;
     std::memcpy(bytes + gpu::kGroundListDrawCount, &draws, 4);
     std::memcpy(header.data, bytes, sizeof(bytes));
 
@@ -961,6 +967,8 @@ void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view,
     push.viewOffset = static_cast<uint32_t>(constants.offset);
     push.nodes = device.descriptor(s.table);
     push.list = device.descriptor(v.list);
+    if (index == 0)
+        push.lights = scene::lightReach();
     cmd.copy(header.buffer, header.offset, v.list, 0, gpu::kGroundListItems);
     cmd.dispatch(s.selectPipeline, &push, sizeof(push), (capacity + 63) / 64, 1, 1,
                  index == 0 ? "ground select" : "ground select depth view");
@@ -977,7 +985,7 @@ void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view,
         dp.capacity = capacity;
         dp.checkOut = device.descriptor(v.vertices[ring]);
         dp.checkItems = kCheckItems;
-        cmd.dispatch(s.checkPipeline, &dp, sizeof(dp), (kCheckItems * kGridVertices + 63) / 64, gpu::kGroundKinds, 1,
+        cmd.dispatch(s.checkPipeline, &dp, sizeof(dp), (kCheckItems * kGridVertices + 63) / 64, gpu::kGroundLists, 1,
                      "ground draw check");
     }
     if (v.readback[ring] && cmd.copy(v.list, 0, v.readback[ring], 0, readBytes))
@@ -1046,6 +1054,9 @@ void prepare()
     draw.depthStencil.depthWrite = true;
     draw.depthStencil.depthCompare = scene::kDepthCompare;
     s.drawPipeline = device->createPipeline(draw);
+    draw.name = "ground unlit";
+    draw.fragmentEntry = "psGroundUnlit";
+    s.unlitPipeline = device->createPipeline(draw);
     // The depth views' (M6.5): the same vertices into a depth target alone.
     gfx::PipelineDesc depth;
     depth.name = "ground depth view";
@@ -1183,7 +1194,7 @@ void drawDepth(gfx::CommandList& cmd, uint32_t view, const scene::FrameRef& fram
     cmd.setPipeline(s.depthPipeline);
     cmd.setIndexBuffer(s.grid, 0, gfx::IndexType::uint16);
     cmd.pushConstants(&push, sizeof(push));
-    cmd.drawIndexedIndirect(v.list, gpu::kGroundListArgs, v.list, gpu::kGroundListDrawCount, gpu::kGroundKinds);
+    cmd.drawIndexedIndirect(v.list, gpu::kGroundListArgs, v.list, gpu::kGroundListDrawCount, gpu::kGroundLists);
 }
 
 void setSurface(uint32_t region, material::Instance surface)
@@ -1261,6 +1272,15 @@ void draw(gfx::CommandList& cmd, const scene::FrameRef& frame, float zoom)
     cmd.setIndexBuffer(s.grid, 0, gfx::IndexType::uint16);
     cmd.pushConstants(&push, sizeof(push));
     cmd.drawIndexedIndirect(v.list, gpu::kGroundListArgs, v.list, gpu::kGroundListDrawCount, gpu::kGroundKinds);
+    // The nodes no listed local light reaches, without the light walk (M6.7). The draw count word
+    // says kGroundLists; each call takes kGroundKinds of them.
+    if (s.unlitPipeline)
+    {
+        cmd.setPipeline(s.unlitPipeline);
+        cmd.pushConstants(&push, sizeof(push));
+    }
+    cmd.drawIndexedIndirect(v.list, gpu::kGroundListArgs + gpu::kGroundKinds * gpu::kGroundArgsBytes, v.list,
+                            gpu::kGroundListDrawCount, gpu::kGroundKinds);
     cmd.endTiming();
 }
 
@@ -1272,7 +1292,7 @@ void drawDebug(gfx::CommandList& cmd, const scene::FrameRef& frame)
     if (!s.debug || !s.debugPipeline || !device || !v.list || !heightfield::table())
         return;
     cmd.setPipeline(s.debugPipeline);
-    for (uint32_t kind = 0; kind < gpu::kGroundKinds; ++kind)
+    for (uint32_t kind = 0; kind < gpu::kGroundLists; ++kind)
     {
         DebugPush push{};
         push.frameBuffer = frame.buffer;
@@ -1306,6 +1326,7 @@ void release()
     s.selectPipeline = gfx::Pipeline();
     s.debugPipeline = gfx::Pipeline();
     s.drawPipeline = gfx::Pipeline();
+    s.unlitPipeline = gfx::Pipeline();
     s.depthPipeline = gfx::Pipeline();
     s.checkPipeline = gfx::Pipeline();
     s.normalSampler = 0;

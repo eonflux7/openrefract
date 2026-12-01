@@ -63,8 +63,9 @@ VsOut vsGround(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanInstanc
     return o;
 }
 
-[shader("fragment")]
-SceneOut psGround(VsOut i)
+// The lit colour; the local lights only where `localLit` (M6.7: the selection draws the nodes no listed
+// light reaches with psGroundUnlit, whose pipeline leaves the light walk out).
+SceneOut shadeGround(VsOut i, bool localLit)
 {
     const DrawPush p = push;
     const FrameConstants f = loadFrame(p.frameBuffer, p.frameOffset);
@@ -89,15 +90,29 @@ SceneOut psGround(VsOut i)
     li.shadow = sunVisibility(f, i.world, t.normal, i.position.xy, shadow);
     // The baked point light gives way to the local lights near the camera (M6.7).
     li.irradiance = bakedLight * bakedLightShare(f, i.world);
-    const float3 colour = shade(f.light, s, i.world, f.cameraPosition.xyz, li) + localLights(f, s, i.world, i.position.xy);
+    float3 colour = shade(f.light, s, i.world, f.cameraPosition.xyz, li);
+    if (localLit)
+        colour += localLights(f, s, i.world, i.position.xy);
     // The ground does not move: its motion is the camera's (M6.4).
     return sceneOut(air(f, i.world, float4(colour, 1.0)), sceneMotion(f, i.position, worldToPreviousClip(f, i.world)));
 }
 
-// The check: every vertex of the first checkItems items of each kind, placed as vsGround places
-// them, written as four floats (world x, y, z, and the morph, negated less 1 where the edge rule
-// placed the vertex) at ((kind * checkItems + item) * (kGridSquares + 1)^2 + vertex) * 16. One
-// dispatch row per kind.
+[shader("fragment")]
+SceneOut psGround(VsOut i)
+{
+    return shadeGround(i, true);
+}
+
+[shader("fragment")]
+SceneOut psGroundUnlit(VsOut i)
+{
+    return shadeGround(i, false);
+}
+
+// The check: every vertex of the first checkItems items of each list (Ground/Blocks.h, kGroundLists:
+// `kind` below), placed as vsGround places them, written as four floats (world x, y, z, and the
+// morph, negated less 1 where the edge rule placed the vertex) at ((kind * checkItems + item) *
+// (kGridSquares + 1)^2 + vertex) * 16. One dispatch row per list.
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void csCheckDraw(uint3 id : SV_DispatchThreadID)

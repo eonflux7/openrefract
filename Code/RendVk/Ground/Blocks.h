@@ -36,22 +36,25 @@ RVK_PUBLIC static const uint kGroundNodeMainSplit = 2;
 // kGroundItemQuarter for a quarter (a child drawn at its parent's level, with the half grid).
 RVK_PUBLIC static const uint kGroundItemQuarter = 0x100;
 
-// A node list's items come in four kinds, one indexed indirect draw each: full nodes and quarters,
-// each with the anti-diagonal and the main-diagonal split. Kind = (quarter ? 2 : 0) + (main split ?
-// 1 : 0).
+// A node list's items come in four kinds: full nodes and quarters, each with the anti-diagonal and the
+// main-diagonal split. Kind = (quarter ? 2 : 0) + (main split ? 1 : 0).
 RVK_PUBLIC static const uint kGroundKinds = 4;
+// Since M6.7 each kind is two lists, one indexed indirect draw each: the nodes a listed local light
+// reaches (drawn with the local lights), then those none reaches (drawn without them, Scene.h
+// kUnlitPass). List = kind + (unlit ? kGroundKinds : 0).
+RVK_PUBLIC static const uint kGroundLists = 2 * kGroundKinds;
 
-// A node list's layout, in bytes: the kinds' draws (DrawIndexedArgs of 20 bytes, one after another;
-// a draw's instance count is its number of items and its first instance its kind times the list's
-// capacity), the draw count (kGroundKinds), the items dropped past the capacity, the nodes inside
-// the view, then the items from kGroundListItems, `capacity` of each kind in kind order. An item is
-// 8 bytes: the node and the level word. Item `i` of the whole array is drawn as instance `i`.
+// A node list's layout, in bytes: the lists' draws (DrawIndexedArgs of 20 bytes, one after another;
+// a draw's instance count is its number of items and its first instance its list times the
+// capacity), the draw count (kGroundLists), the items dropped past the capacity, the nodes inside the
+// view, then the items from kGroundListItems, `capacity` of each list in list order. An item is 8
+// bytes: the node and the level word. Item `i` of the whole array is drawn as instance `i`.
 RVK_PUBLIC static const uint kGroundListArgs = 0;
 RVK_PUBLIC static const uint kGroundArgsBytes = 20;
-RVK_PUBLIC static const uint kGroundListDrawCount = 80;
-RVK_PUBLIC static const uint kGroundListDropped = 84;
-RVK_PUBLIC static const uint kGroundListVisible = 88;
-RVK_PUBLIC static const uint kGroundListItems = 96;
+RVK_PUBLIC static const uint kGroundListDrawCount = 160;
+RVK_PUBLIC static const uint kGroundListDropped = 164;
+RVK_PUBLIC static const uint kGroundListVisible = 168;
+RVK_PUBLIC static const uint kGroundListItems = 176;
 RVK_PUBLIC static const uint kGroundItemBytes = 8;
 
 // One node: a square of the ground.

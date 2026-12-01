@@ -137,3 +137,43 @@ Sweep) 0.23 to 0.26 ms in one frame, a frame's live faces at most 0.09 ms, the b
 Left for M6.12: the per-light shading cost (a cheaper shadow where the light is far, fewer filter
 taps for small penumbras), and the movers counted on Clean Sweep (about 120, flags and props that
 animate), which keep lamps' faces live.
+
+### Follow-up, 2026-12-02: lit and unlit pipelines
+
+The estimate above missed the walk's fixed cost. A play session at 1080p ran at a 13.9 ms median, and
+the `shadows` script's views (Release, 1080p, `--timing`) showed M6.7 adding 1.5 to 2 ms of GPU time
+at quality low, where no light is listed: the walk is never entered there, but its registers are
+reserved all the same. `BF2_REND_VK_PIPELINE_STATS=1` (new: the driver's statistics of every pipeline,
+VK_KHR_pipeline_executable_properties) gave 230 to 254 registers a thread for the lit surface shaders,
+164 to 168 with the walk stubbed out. Taking the walk apart (shadow filter, specular lobe, the body
+down to one add) changed nothing; a fixed cell brought both the standard and the ground shaders back to
+168, removing only the cell's matrix fixed the ground but not the standard meshes. The count jumps
+with small changes, which points to an allocator threshold rather than one heavy part, so trimming
+the walk would not last.
+
+The fix (owner decision): every lit material gets an unlit pipeline without the walk (161 to 168
+registers), and the culling sends what no listed light reaches to it (README, Point lights, "Lit and
+unlit pipelines"). Smaller fixes in the walk: nothing is prepared for a point whose cell holds no light
+(the preparation includes a texture read), and the taps' rotation is computed once a point, not once
+a light. Considered and left: projecting into the face once and adding the normal offset (four dot
+products either way), and gathering the blocker search (it would change the look; measure first).
+Found on the way: since M6.7 the foliage's scene entry (its non-cut-out parts) had inherited the
+light faces' vertex stage from the entry before it; it is set explicitly now.
+
+GPU ms per frame, p50 / p95, the `shadows` script's held views, Release, 1080p, sun shadows high
+(runs `20261201-213003-final-high`, `20261202-013428-perf-sunhigh-lightshigh`,
+`20261202-0206*-after-sunhigh-lights{low,high}`):
+
+| Build                       | Plant         | Grass         | Stand         | Air          | Ground draw (all frames) |
+| --------------------------- | ------------- | ------------- | ------------- | ------------ | ------------------------ |
+| M6.6 (no point lights)      | 10.37 / 11.43 | 9.37 / 9.52   | 9.18 / 9.42   | 6.59 / 8.12  | 3.70 / 5.25              |
+| M6.7 as committed, high     | 11.90 / 14.60 | 11.82 / 12.67 | 11.28 / 11.43 | 8.25 / 9.74  | 5.01 / 7.09              |
+| unlit pipelines, lights low | 9.55 / 11.35  | 9.53 / 9.73   | 9.41 / 9.90   | 6.72 / 7.76  | 3.67 / 5.46              |
+| unlit pipelines, high       | 10.93 / 12.28 | 9.95 / 10.70  | 10.73 / 11.61 | 7.71 / 9.00  | 3.95 / 5.76              |
+
+At quality low the cost is gone. At high, what lamps' spheres touch still draws lit, a whole instance
+or ground node at a time; it costs 0.5 to 1.5 ms in these daytime views, where lamps sit near the
+plant. Option 2 of the cost check, the frame constants from a uniform buffer, is in M6.12's notes; it
+may lower both pipelines. Validation 0/0 in `lights`, `lights-debug` and `lights-cleansweep`; the
+ground's check (`BF2_REND_VK_GROUND_CHECK=1`) found its eight lists matching the CPU's selection in
+every frame.

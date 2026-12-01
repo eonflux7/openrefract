@@ -5,6 +5,7 @@ import bindless;
 import frame;
 import ground;
 import heightfield;
+import lightreach;
 
 // The bindless table's buffer binding (bindless.slang), declared writable for the node list.
 [[vk::binding(5, 0)]] RWByteAddressBuffer g_rw[];
@@ -16,6 +17,9 @@ struct SelectPush
     uint viewOffset;
     uint nodes;       // the node table
     uint list;        // the view's node list, its header already written
+    // The frame's listed local lights (M6.7, Scene.h LightReach): a node none of them reaches goes to
+    // its kind's unlit list. None for a depth view, whose lists are all drawn alike.
+    LightReach lights;
 };
 
 // Ground.cpp, DebugPush.
@@ -27,7 +31,7 @@ struct DebugPush
     uint nodes;
     uint list;
     uint capacity;     // items of each kind the list holds
-    uint kind;         // the kind of item to draw (Ground/Blocks.h)
+    uint kind;         // the list of items to draw (Ground/Blocks.h, kGroundLists)
     float lift;        // metres the outlines are drawn above the ground
 };
 
@@ -65,9 +69,18 @@ bool splits(GroundView v, GroundNode n)
            (n.links.z == kGroundNoRegion || nearer(v, n, v.levels[n.links.y + 1].x));
 }
 
-void emit(uint list, uint capacity, GroundNode n, uint node, uint word)
+// Whether a listed local light reaches the node's box (M6.7).
+bool lit(GroundView v, LightReach lights, GroundNode n)
 {
-    const uint kind = groundKind((word & kGroundItemQuarter) != 0, (n.links.w & kGroundNodeMainSplit) != 0);
+    const float3 centre = float3(n.rect.x + n.rect.z * 0.5, (n.heights.x + n.heights.y) * 0.5, n.rect.y + n.rect.z * 0.5);
+    const float3 reach = float3(n.rect.z * 0.5, (n.heights.y - n.heights.x) * 0.5, n.rect.z * 0.5);
+    return lightReaches(lights, v.camera.xyz, centre, reach);
+}
+
+void emit(uint list, uint capacity, GroundNode n, uint node, uint word, bool unlit)
+{
+    const uint kind = groundKind((word & kGroundItemQuarter) != 0, (n.links.w & kGroundNodeMainSplit) != 0) +
+                      (unlit ? kGroundKinds : 0u);
     uint slot;
     g_rw[list].InterlockedAdd(kGroundListArgs + kind * kGroundArgsBytes + 4, 1, slot);
     if (slot >= capacity)
@@ -108,9 +121,9 @@ void csSelect(uint3 id : SV_DispatchThreadID)
         return;
     const uint level = n.links.y;
     if (n.links.x != kGroundNoNode && !nearer(v, n, v.levels[level].x))
-        emit(p.list, v.counts.y, n, id.x, (level - 1) | kGroundItemQuarter);
+        emit(p.list, v.counts.y, n, id.x, (level - 1) | kGroundItemQuarter, !lit(v, p.lights, n));
     else if (!splits(v, n))
-        emit(p.list, v.counts.y, n, id.x, level);
+        emit(p.list, v.counts.y, n, id.x, level, !lit(v, p.lights, n));
 }
 
 struct DebugOut
@@ -136,7 +149,7 @@ static const uint kSegments = 8;
 DebugOut debugVs(uint id : SV_VertexID)
 {
     const DebugPush p = debugPush;
-    const bool quarter = p.kind >= 2;
+    const bool quarter = (p.kind % kGroundKinds) >= 2;
     const uint perItem = 4 * kSegments * 2;
     const uint item = id / perItem;
     DebugOut o;
