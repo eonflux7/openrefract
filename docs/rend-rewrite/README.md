@@ -1994,3 +1994,9 @@ Newest last. A decision that replaces an earlier one says so.
   emitter instance, spawns counted on the CPU and filled on the GPU; lighting per corner in the
   vertex stage with bent normals; a sort key per particle, neighbouring particle records drawn as one
   draw (owner decision, before M5.8).
+- 2026-12-01: The particle import (progress/m5-world.md, decisions 18 to 20): an adapter manager and
+  instance replace retail's in the Vulkan build, with retail's templates kept as the import's input;
+  systems that emit systems are carriers moved on the CPU by the adapter, each owning a native child
+  instance; the native particles gain quadratic drag, prewarm, a speed curve over the emitter's
+  duration, an instance time scale, an owner-given velocity, ellipsoid, ring and outward shapes and
+  a quad pivot (owner decision, before M5.10).
