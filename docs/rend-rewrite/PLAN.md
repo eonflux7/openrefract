@@ -107,9 +107,11 @@ layering rule): M7 builds on them rather than replacing them.
   no shadow beyond the cascades. The cascades replace the lightmap's sun shadow near the camera (M3
   decision 13) and the bundled meshes' sun factor.
 - **Point lights** clustered on the GPU in M5's froxel grid, replacing retail's per-object light
-  gathering: muzzle flashes, explosions, vehicle lights, and the placed lamps, which light every
-  surface at runtime and cast cached cube shadows; their baked share in the lightmaps' red channel
-  is used only beyond their fade distance, like the sun's far mask.
+  gathering: muzzle flashes, explosions, vehicle lights, and the placed lamps. Every light lights
+  every surface at runtime and may cast a cube shadow within a per-frame budget; the lamps' baked
+  share in the lightmaps' red channel is used only beyond their fade distance, like the sun's far
+  mask. Physically modelled (inverse square, sphere lights, the sun's BRDF), intensities calibrated
+  to retail's ratio to the sun.
 - **Fog and the draw range.** The air function M5 left on every surface gets an analytic
   exponential height fog, which the retail layer converts from `Sky.con`'s fog and view distance
   (about retail's distances, a height falloff the main change). The range ends on a sphere around
@@ -175,6 +177,8 @@ when M7 starts; it may split into two milestones then.
 - **Reflections**: box-projected local probes scaled by the baked light (interiors), screen-space
   reflections over them and the sky cube.
 - **Auto exposure**: with physical units an interior sits several stops below the sunlit outside.
+  With it the lights move from retail-calibrated to real-world intensities (lamps and muzzle
+  flashes are invisible against the sun at a fixed exposure), which night needs too.
 - **A physical sky and atmosphere** replacing the sky dome: the sun's light at the ground and the
   sky's light from it, aerial perspective through the air function on top of M6's height fog, each
   map's mood from tunable aerosols and tints, fitted to its retail sky; the dome's clouds as a cloud

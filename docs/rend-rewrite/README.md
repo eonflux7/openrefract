@@ -2501,7 +2501,22 @@ Newest last. A decision that replaces an earlier one says so.
   lamp appears and kept, moving casters redrawn only for the nearest lamps they enter, within a
   per-frame budget. Effect lights cast none, as in retail. One light model for lightmapped and
   unlit surfaces, moving objects shadowed by lamps, and M7's bake keeps no direct light (owner
-  decision).
+  decision). Amended again 2026-12-01 before M6.7: the effect lights cast shadows too, since they
+  now light lightmapped walls and would light through them. One per-frame budget of redrawn cube
+  faces serves every light, in this order: the player's own first-person muzzle flash, explosions,
+  the nearest third-person muzzle flashes, then lamps a moving caster entered; a light past the
+  budget lights unshadowed. Explosions and burning wrecks keep their static faces like the lamps;
+  muzzle flashes may use 64² faces and leave out the shooter's own soldier and weapon (the
+  first-person meshes never cast). Effect lights reach the whole draw range. The model is physical:
+  inverse-square falloff windowed to retail's outer attenuation, sphere lights sized per source
+  (centimetres for a flash, the fireball for an explosion), the sun's BRDF, a smooth spot cone and
+  shadow penumbras from the light's size. Intensities are in candela, calibrated to retail: each
+  light matches retail's illuminance relative to the sun's conversion (`scene::retailLux`) halfway
+  through its range, checked by measured luminance, not by screenshots, so retuning the exposure,
+  the tonemap or the sun keeps the lights in step. Real-world intensities would leave lamps and
+  muzzle flashes invisible against 80,000 lux of sun on vanilla's all-daytime levels; they move to
+  M7 with auto exposure, where interiors and night (the expansion's night levels, time of day)
+  need them (owner decision).
 - 2026-12-01: Fog (M6). Each level's fog is an exponential height fog fitted so that it reaches 50 %
   and 90 % at retail's depths (M6.1's table); the sky takes the fog towards the horizon (owner
   decision, M6.1).

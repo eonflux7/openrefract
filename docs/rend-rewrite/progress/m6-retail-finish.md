@@ -9,23 +9,23 @@ task can move as long as those come first.
 
 ## Tasks
 
-| ID    | Task                                                       | Status | After            |
-| ----- | ---------------------------------------------------------- | ------ | ---------------- |
-| M6.1  | [Finish census](m6/01-finish-census.md)                    | done   |                  |
-| M6.2  | [Harness at 1080p](m6/02-harness-1080p.md)                 | done   | M6.1             |
-| M6.3  | [HUD and name tags](m6/03-hud.md)                          | done   | M6.2             |
-| M6.4  | [Motion vectors and anti-aliasing](m6/04-anti-aliasing.md) | done   | M6.2             |
-| M6.5  | [Shadow views](m6/05-shadow-views.md)                      | done   | M6.1             |
-| M6.6  | [Sun shadows](m6/06-sun-shadows.md)                        | todo   | M6.5             |
-| M6.7  | [Point lights](m6/07-point-lights.md)                      | todo   | M6.6             |
-| M6.8  | [Fog and the draw range](m6/08-fog.md)                     | todo   | M6.1             |
-| M6.9  | [The flare and the glows](m6/09-flare-glows.md)            | todo   | M6.8             |
-| M6.10 | [Post-production](m6/10-post-production.md)                | todo   | M6.4             |
-| M6.11 | [Video options](m6/11-video-options.md)                    | todo   | M6.4, M6.6, M6.7 |
-| M6.12 | [Frame budget](m6/12-frame-budget.md)                      | todo   | M6.3 to M6.11    |
-| M6.13 | [The session](m6/13-session.md)                            | todo   | M6.3             |
-| M6.14 | [D3D9 out](m6/14-d3d9-out.md)                              | todo   | M6.3, M6.10      |
-| M6.15 | [Close](m6/15-close.md)                                    | todo   | all              |
+| ID    | Task                                                       | Status | After              |
+| ----- | ---------------------------------------------------------- | ------ | ------------------ |
+| M6.1  | [Finish census](m6/01-finish-census.md)                    | done   |                    |
+| M6.2  | [Harness at 1080p](m6/02-harness-1080p.md)                 | done   | M6.1               |
+| M6.3  | [HUD and name tags](m6/03-hud.md)                          | done   | M6.2               |
+| M6.4  | [Motion vectors and anti-aliasing](m6/04-anti-aliasing.md) | done   | M6.2               |
+| M6.5  | [Shadow views](m6/05-shadow-views.md)                      | done   | M6.1               |
+| M6.6  | [Sun shadows](m6/06-sun-shadows.md)                        | todo   | M6.5               |
+| M6.7  | [Point lights](m6/07-point-lights.md)                      | todo   | M6.6               |
+| M6.8  | [Fog and the draw range](m6/08-fog.md)                     | todo   | M6.1               |
+| M6.9  | [The flare and the glows](m6/09-flare-glows.md)            | todo   | M6.8               |
+| M6.10 | [Post-production and exposure](m6/10-post-production.md)   | todo   | M6.4, M6.6 to M6.8 |
+| M6.11 | [Video options](m6/11-video-options.md)                    | todo   | M6.4, M6.6, M6.7   |
+| M6.12 | [Frame budget](m6/12-frame-budget.md)                      | todo   | M6.3 to M6.11      |
+| M6.13 | [The session](m6/13-session.md)                            | todo   | M6.3               |
+| M6.14 | [D3D9 out](m6/14-d3d9-out.md)                              | todo   | M6.3, M6.10        |
+| M6.15 | [Close](m6/15-close.md)                                    | todo   | all                |
 
 ## Decisions
 
@@ -36,10 +36,13 @@ Owner decisions of 2026-12-01, after M6.1's census. The full entries, dated, are
    as a fourth setting, and a sharpening after the two temporal ones.
 2. **Sun shadows**: cascades over every caster out to about 150 to 200 m, the lightmaps' baked sun
    (its cosine divided out) beyond; the terrain's double cosine fixed with them.
-3. **Point lights**: every light lights every surface at runtime; the placed lamps cast cached cube
-   shadows (128² faces in an atlas, moving casters within a budget), the red channel only beyond
-   their fade distance; effect lights cast none. Amended before M6.7 (it first kept the lamps baked
-   on lightmapped surfaces).
+3. **Point lights**: every light lights every surface at runtime and may cast a cube shadow (128²
+   faces in an atlas, 64² allowed for muzzle flashes), static faces cached, one per-frame budget of
+   redrawn faces in priority order (own muzzle flash, explosions, nearest muzzle flashes, lamps);
+   the red channel only beyond the lamps' fade distance. Physical model (inverse square, sphere
+   lights, the sun's BRDF), intensities calibrated to retail's ratio to the sun; real-world
+   intensities with M7's auto exposure. Amended twice before M6.7 (it first kept the lamps baked on
+   lightmapped surfaces and the effect lights unshadowed).
 4. **Fog**: per-level exponential height fog fitted to retail's 50 % and 90 % depths; the sky fogged
    towards the horizon.
 5. **Post-production**: the TV view and the shell-shock blur ported; the expansion's modes dropped.
