@@ -93,7 +93,8 @@ public ParticleCorner particleCorner(FrameConstants f, uint values, uint records
     ParticleRecord p = loadParticle(pf.buffers.x, rec.y);
     float3 centre = particleWorld(e, r, p);
     float3 offset;
-    float3 flat;  // the quad's own normal, towards the camera
+    float3 bulge;  // the corner from the quad's centre, which the volume leans the normal towards
+    float3 flat;   // the quad's own normal, towards the camera
     float2 uv = c * float2(0.5, -0.5) + 0.5;
     const uint mode = e.kinds.y;
     if (mode == kParticleDrawRibbon)
@@ -122,6 +123,7 @@ public ParticleCorner particleCorner(FrameConstants f, uint values, uint records
         const float3 side = safeNormalize(cross(tangent, toCamera), right);
         const float size = p.shape.x * particleShapeCurve(pf.buffers.w, e, particleLife(p)).x * r.params.z;
         offset = side * (c.x * 0.5 * size);
+        bulge = offset;
         flat = toCamera;
         const float along = e.frames.y > 0.0 ? float(particleOrdinal(p)) * e.frames.y : particleLife(p);
         uv = float2(c.x * 0.5 + 0.5, along);
@@ -131,7 +133,9 @@ public ParticleCorner particleCorner(FrameConstants f, uint values, uint records
         const float life = particleLife(p);
         const float size = p.shape.x * particleShapeCurve(pf.buffers.w, e, life).x * r.params.z;
         const float sa = sin(p.shape.y), ca = cos(p.shape.y);
-        const float2 turned = float2(ca * c.x - sa * c.y, sa * c.x + ca * c.y);
+        // The corner in the quad's own frame, the pivot on the particle; then turned.
+        const float2 q = c * 0.5 - e.frames.zw;
+        const float2 turned = float2(ca * q.x - sa * q.y, sa * q.x + ca * q.y);
         flat = -forward;
         if (mode == kParticleDrawVelocity)
         {
@@ -140,19 +144,24 @@ public ParticleCorner particleCorner(FrameConstants f, uint values, uint records
             const float3 axis = safeNormalize(across, up);
             const float3 side = safeNormalize(cross(axis, forward), right);
             const float length = size + sqrt(dot(v, v)) * e.spin.z;
-            offset = axis * (c.y * 0.5 * length) + side * (c.x * 0.5 * size);
+            offset = axis * (q.y * length) + side * (q.x * size);
+            bulge = axis * (c.y * length) + side * (c.x * size);
         }
         else if (mode == kParticleDrawOriented)
         {
             const float3 ax = safeNormalize(float3(r.transform[0].x, r.transform[1].x, r.transform[2].x), float3(1.0, 0.0, 0.0));
             const float3 az = safeNormalize(float3(r.transform[0].z, r.transform[1].z, r.transform[2].z), float3(0.0, 0.0, 1.0));
-            offset = (ax * turned.x + az * turned.y) * (0.5 * size);
+            offset = (ax * turned.x + az * turned.y) * size;
+            bulge = (ax * (ca * c.x - sa * c.y) + az * (sa * c.x + ca * c.y)) * size;
             flat = safeNormalize(cross(az, ax), float3(0.0, 1.0, 0.0));
             if (dot(flat, f.cameraPosition.xyz - centre) < 0.0)
                 flat = -flat;
         }
         else
-            offset = (right * turned.x + up * turned.y) * (0.5 * size);
+        {
+            offset = (right * turned.x + up * turned.y) * size;
+            bulge = (right * (ca * c.x - sa * c.y) + up * (sa * c.x + ca * c.y)) * size;
+        }
     }
 
     const float life = particleLife(p);
@@ -161,7 +170,7 @@ public ParticleCorner particleCorner(FrameConstants f, uint values, uint records
     const float3 frames = mode == kParticleDrawRibbon ? float3(0.0, 0.0, 0.0) : frameOf(e, p, seed, life);
 
     // Lit at the corner, its normal leaning outward by the volume.
-    const float3 normal = safeNormalize(lerp(flat, safeNormalize(offset, flat), e.spin.w), flat);
+    const float3 normal = safeNormalize(lerp(flat, safeNormalize(bulge, flat), e.spin.w), flat);
     const LightFrame L = f.light;
     float3 light = float3(0.0, 0.0, 0.0);
     if (e.light.x > 0.0)
@@ -182,7 +191,12 @@ public ParticleCorner particleCorner(FrameConstants f, uint values, uint records
     o.position = worldToClip(f, o.world);
     o.colour = float4(radiance * L.exposure.x, saturate(colour.a * r.params.x));
     if (mode == kParticleDrawRibbon)
+    {
+        // A ribbon over a grid of frames shows the first, once along its length.
+        if (e.texture.w > 1)
+            uv = frameUv(e, 0.0, float2(uv.x, saturate(uv.y)));
         o.uv = float4(uv, uv);
+    }
     else
         o.uv = float4(frameUv(e, frames.x, uv), frameUv(e, frames.y, uv));
     o.params = float4(frames.z, e.light.z, e.light.w, 0.0);

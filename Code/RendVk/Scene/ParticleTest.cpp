@@ -26,6 +26,7 @@ constexpr float kSpacing = 3.0f;     // between columns
 constexpr float kEyeHeight = 1.6f;   // the ground below the camera
 constexpr float kReanchor = 60.0f;   // the camera's distance from the row that moves it
 constexpr float kJump = 15.0f;       // a camera move in one frame that moves it (a spawn)
+constexpr float kBlastPeriod = 3.0f; // the blast's instance is fired again this often, seconds
 
 struct Vertex
 {
@@ -55,6 +56,8 @@ enum Column
     kRain,
     kDebris,
     kNearSmoke,
+    kBlast,      // M5.10's additions: fired again every kBlastPeriod seconds
+    kGroundPuff,
     kGlow,
     kColumns
 };
@@ -75,6 +78,8 @@ struct State
     float right[3] = {1.0f, 0.0f, 0.0f};
     float forward[3] = {0.0f, 0.0f, 1.0f};
     std::chrono::steady_clock::time_point start;
+    float lastBlast = -1e9f;
+    uint32_t blasts = 0;
 };
 
 State& state()
@@ -277,7 +282,7 @@ void makeEmitters(State& s)
         d.name = "test smoke";
         d.rate = 12.0f * k;
         d.shape = particle::Shape::sphere;
-        d.extent[0] = 0.4f;
+        d.extent[0] = d.extent[1] = d.extent[2] = 0.4f;
         d.coneAngle = 15.0f;
         d.speed[0] = 0.5f;
         d.speed[1] = 1.2f;
@@ -400,7 +405,7 @@ void makeEmitters(State& s)
         d.name = "test dust";
         d.rate = 20.0f * k;
         d.shape = particle::Shape::sphere;
-        d.extent[0] = 0.3f;
+        d.extent[0] = d.extent[1] = d.extent[2] = 0.3f;
         d.coneAngle = 180.0f;
         d.speed[0] = 0.1f;
         d.speed[1] = 0.4f;
@@ -466,11 +471,66 @@ void makeEmitters(State& s)
         s.emitters[kDebris] = particle::addEmitter(d);
     }
     {
+        // A ring blast: a prewarmed burst out of a 270° ring band, slowed by quadratic drag, its speed
+        // falling over its short duration, fired again at a quarter of the clock's rate.
+        Desc d;
+        d.name = "test blast";
+        d.rate = 400.0f * k;
+        d.duration = 0.3f;
+        d.prewarm = 0.15f;
+        d.shape = particle::Shape::disc;
+        d.extent[0] = 1.2f;
+        d.extent[1] = 0.1f;
+        d.innerRadius = 1.0f;
+        d.arc = 270.0f;
+        d.outward = true;
+        d.coneAngle = 10.0f;
+        d.speed[0] = 18.0f;
+        d.speed[1] = 24.0f;
+        setCurve(d.speedOverDuration, {{0.0f, 1.0f}, {1.0f, 0.2f}});
+        d.lifetime[0] = 1.5f;
+        d.lifetime[1] = 2.0f;
+        d.size[0] = 0.3f;
+        d.size[1] = 0.5f;
+        d.rotation[1] = 360.0f;
+        const float dust[4] = {0.55f, 0.5f, 0.42f, 1.0f};
+        std::memcpy(d.colourA, dust, sizeof(dust));
+        std::memcpy(d.colourB, dust, sizeof(dust));
+        d.quadraticDrag = 0.3f;
+        d.gravity[1] = -1.0f;
+        setCurve(d.sizeCurve, {{0.0f, 1.0f}, {1.0f, 3.0f}});
+        setCurve(d.opacityCurve, {{0.0f, 0.9f}, {1.0f, 0.0f}});
+        d.texture = s.puff;
+        d.volume = 0.6f;
+        s.emitters[kBlast] = particle::addEmitter(d);
+    }
+    {
+        // Puffs that grow up from the ground: the pivot on their bottom edge.
+        Desc d;
+        d.name = "test ground puff";
+        d.rate = 3.0f * k;
+        d.shape = particle::Shape::sphere;
+        d.extent[0] = 0.6f;
+        d.extent[1] = 0.0f;
+        d.extent[2] = 0.3f;
+        d.lifetime[0] = d.lifetime[1] = 3.0f;
+        d.size[0] = d.size[1] = 0.6f;
+        setCurve(d.sizeCurve, {{0.0f, 0.5f}, {1.0f, 2.5f}});
+        setCurve(d.opacityCurve, {{0.0f, 0.0f}, {0.2f, 0.8f}, {1.0f, 0.0f}});
+        const float grey[4] = {0.5f, 0.5f, 0.5f, 1.0f};
+        std::memcpy(d.colourA, grey, sizeof(grey));
+        std::memcpy(d.colourB, grey, sizeof(grey));
+        d.pivot[1] = -0.5f;
+        d.texture = s.puff;
+        d.softness = 0.2f;
+        s.emitters[kGroundPuff] = particle::addEmitter(d);
+    }
+    {
         Desc d;
         d.name = "test first-person glow";
         d.rate = 15.0f * k;
         d.shape = particle::Shape::sphere;
-        d.extent[0] = 0.02f;
+        d.extent[0] = d.extent[1] = d.extent[2] = 0.02f;
         d.direction[1] = 0.0f;
         d.direction[2] = 1.0f;
         d.coneAngle = 20.0f;
@@ -539,7 +599,8 @@ void makeInstances(State& s, const View& view)
         float ahead;
     } columns[] = {{kSmoke, -12.0f, 0.3f, 0.0f},  {kSparks, -9.0f, 0.2f, 0.0f}, {kTrail, -6.0f, 1.5f, 0.0f},
                    {kFrames, -3.0f, 1.2f, 0.0f},  {kRipples, 0.0f, 0.0f, 0.0f}, {kDust, 3.0f, 1.0f, 0.0f},
-                   {kRain, 6.0f, 4.0f, 0.0f},     {kDebris, 9.0f, 0.3f, 0.0f},  {kNearSmoke, -7.5f, 0.3f, -6.0f}};
+                   {kRain, 6.0f, 4.0f, 0.0f},     {kDebris, 9.0f, 0.3f, 0.0f},  {kNearSmoke, -7.5f, 0.3f, -6.0f},
+                   {kGroundPuff, 4.5f, 0.0f, -7.0f}};
     for (const auto& c : columns)
     {
         if (!particle::alive(s.emitters[c.column]))
@@ -644,6 +705,20 @@ void update(const View& view)
         float t[16];
         place(s, -6.0f + 2.5f * std::cos(time * 1.2f), 1.5f + 0.5f * std::sin(time * 0.7f), 2.5f * std::sin(time * 1.2f), t);
         particle::setTransform(s.instances[kTrail], t);
+    }
+    // The blast, fired again: the last one is released, the new one runs at a quarter of the clock's
+    // rate every other time.
+    if (particle::alive(s.emitters[kBlast]) && time - s.lastBlast >= kBlastPeriod)
+    {
+        s.lastBlast = time;
+        particle::release(s.instances[kBlast]);
+        float t[16];
+        place(s, -1.5f, 0.5f, -7.0f, t);
+        particle::InstanceDesc id;
+        id.emitter = s.emitters[kBlast];
+        id.transform = t;
+        id.timeScale = (s.blasts++ & 1) ? 0.25f : 1.0f;
+        s.instances[kBlast] = particle::addInstance(id);
     }
     // The glow in the camera's space: 0.6 m ahead, 0.25 m right and 0.15 m below the eye.
     if (particle::alive(s.instances[kGlow]))

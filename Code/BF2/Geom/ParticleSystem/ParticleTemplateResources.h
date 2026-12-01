@@ -31,9 +31,15 @@ inline bool particleTemplateLoadTexture(dx9rend::EngineTexture*& texture,
         return false;
 
     dx9rend::textureReleaseRef(texture);
+#if defined(BF2_REND_VK)
+    // rend-rewrite M5.10 (decision 18): no atlas; each template's texture is loaded by name, which the
+    // particle import samples whole (RendVk/Adapter/Particles.cpp).
+    region = 0;
+#else
     region = particleSystemFindTextureRegion(name);
     if (region)
         return true;
+#endif
 
     std::string path(name);
     path += ".dds";

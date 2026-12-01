@@ -121,6 +121,13 @@ struct InstanceSlot
     float spawnScale = 1.0f;
     float speedScale = 1.0f;
     float sizeScale = 1.0f;
+    float timeScale = 1.0f;
+    bool hasVelocity = false;
+    float velocity[3] = {0.0f, 0.0f, 0.0f};
+    bool prewarmed = false;    // its prewarm has been spawned
+    double spawnFrom = 0.0;    // this frame's spawning window, on its clock
+    double spawnUntil = 0.0;
+    double spawnSpan = 0.0;    // the seconds this frame's new particles' ages spread over
     uint32_t seed = 0;
     uint32_t ringFirst = 0;
     uint32_t ringSize = 0;
@@ -319,6 +326,8 @@ void writeEmitter(uint32_t index, const Desc& d)
         flags |= gpu::kParticleFrameOverLife;
     else if (d.randomFrame)
         flags |= gpu::kParticleFrameRandom;
+    if (d.outward)
+        flags |= gpu::kParticleOutward;
     r.kinds = {uint32_t(d.shape), uint32_t(d.draw), flags, index * gpu::kParticleCurveRows};
     r.extent = {d.extent[0], d.extent[1], d.extent[2], d.inherit};
     float dir[3] = {d.direction[0], d.direction[1], d.direction[2]};
@@ -346,11 +355,13 @@ void writeEmitter(uint32_t index, const Desc& d)
     const uint32_t columns = std::max(d.frameColumns, 1u), rows = std::max(d.frameRows, 1u);
     r.texture = {d.texture && device ? device->descriptor(d.texture, gfx::TextureView::srgb) : 0u, columns, rows,
                  std::min(std::max(d.frameCount, 1u), columns * rows)};
-    r.frames = {std::max(d.framesPerSecond, 0.0f), std::max(d.ribbonTiling, 0.0f), 0.0f, 0.0f};
+    r.frames = {std::max(d.framesPerSecond, 0.0f), std::max(d.ribbonTiling, 0.0f), d.pivot[0], d.pivot[1]};
     float meshRadius = std::max(d.meshRadius, 0.0f);
     uint32_t radiusBits = 0;
     std::memcpy(&radiusBits, &meshRadius, 4);
     r.mesh = {d.mesh.index, d.variant, radiusBits, 0u};
+    r.shape2 = {std::max(d.innerRadius, 0.0f), std::min(std::max(d.arc, 0.0f), 360.0f) * kDegrees, 0.0f, 0.0f};
+    r.forces2 = {std::max(d.quadraticDrag, 0.0f), 0.0f, 0.0f, 0.0f};
 
     gpu::float4* const rows0 = &s.curveRows[size_t(index) * gpu::kParticleCurveRows];
     gpu::float4* const rows1 = rows0 + gpu::kParticleCurveSamples;
@@ -425,16 +436,29 @@ bool isFinished(const InstanceSlot& i, const EmitterSlot& e)
 }
 
 // Counts the frame's spawns of instance `i` over `dt` seconds, which moved `moved` metres.
+// The first frame that reaches the delay also spawns the prewarm (Desc::prewarm).
 uint32_t countSpawns(InstanceSlot& i, const Desc& d, double dt, double moved)
 {
-    const double start = i.age, end = i.age + dt;
+    const double start = i.age;
+    double end = i.age + dt;
+    i.spawnSpan = dt;
+    if (!i.prewarmed && !i.stopped && end >= double(d.delay) && d.prewarm > 0.0f)
+    {
+        end += double(d.prewarm);
+        i.spawnSpan += double(d.prewarm);
+    }
+    if (end >= double(d.delay))
+        i.prewarmed = true;
     i.age = end;
+    i.spawnFrom = i.spawnUntil = start;
     if (i.stopped)
         return 0;
     const double from = std::max(start, double(d.delay));
     const double until = d.duration > 0.0f ? std::min(end, double(d.delay) + double(d.duration)) : end;
     if (until <= from)
         return 0;
+    i.spawnFrom = from;
+    i.spawnUntil = until;
     const double scale = std::max(i.spawnScale, 0.0f);
     double count = i.rateCarry;
     if (until > from)
@@ -465,6 +489,15 @@ uint32_t countSpawns(InstanceSlot& i, const Desc& d, double dt, double moved)
     i.burstCarry = bursts - burstN;
     n += burstN;
     return uint32_t(std::min(n, double(i.ringSize)));
+}
+
+// Desc::speedOverDuration at the instance's spawning time `t`.
+float speedFactor(const Desc& d, double t)
+{
+    if (!d.speedOverDuration.count)
+        return 1.0f;
+    const float share = d.duration > 0.0f ? float((t - double(d.delay)) / double(d.duration)) : 0.0f;
+    return std::max(curveAt(d.speedOverDuration, 0, std::min(std::max(share, 0.0f), 1.0f), 1), 0.0f);
 }
 
 void columns(const float* m, gpu::float4 out[3])
@@ -763,6 +796,7 @@ InstanceId addInstance(const InstanceDesc& desc)
     i.spawnScale = desc.spawnScale;
     i.speedScale = desc.speedScale;
     i.sizeScale = desc.sizeScale;
+    i.timeScale = desc.timeScale;
     s.nextSeed = hash(s.nextSeed + 0x632BE5ABu);
     i.seed = desc.seed ? desc.seed : s.nextSeed;
     i.ringFirst = first;
@@ -813,6 +847,22 @@ void setSizeScale(InstanceId id, float v)
 {
     if (InstanceSlot* const i = instanceOf(id))
         i->sizeScale = v;
+}
+
+void setTimeScale(InstanceId id, float v)
+{
+    if (InstanceSlot* const i = instanceOf(id))
+        i->timeScale = v;
+}
+
+void setVelocity(InstanceId id, const float* velocity)
+{
+    if (InstanceSlot* const i = instanceOf(id))
+    {
+        i->hasVelocity = velocity != nullptr;
+        if (velocity)
+            std::memcpy(i->velocity, velocity, sizeof(i->velocity));
+    }
 }
 
 void setLayer(InstanceId id, Layer layer)
@@ -918,8 +968,10 @@ void update(gfx::CommandList& cmd, const scene::View& view)
         const float* p = i.previous;
         const double dx = double(t[12]) - p[12], dy = double(t[13]) - p[13], dz = double(t[14]) - p[14];
         const double moved = std::sqrt(dx * dx + dy * dy + dz * dz);
+        // Its clock: the frame's time step times its time scale.
+        const double step = dt * double(std::max(i.timeScale, 0.0f));
         i.frameFirst = i.head;
-        i.frameCount = countSpawns(i, e.desc, dt, moved);
+        i.frameCount = countSpawns(i, e.desc, step, moved);
         i.head += i.frameCount;
         if (i.frameCount)
             i.lastSpawn = i.age;
@@ -929,13 +981,17 @@ void update(gfx::CommandList& cmd, const scene::View& view)
         columns(i.transform, r.transform);
         columns(i.previous, r.previous);
         const float inv = dt > 0.0 ? float(1.0 / dt) : 0.0f;
-        r.velocity = {float(dx) * inv, float(dy) * inv, float(dz) * inv, float(dt)};
+        if (i.hasVelocity)
+            r.velocity = {i.velocity[0], i.velocity[1], i.velocity[2], float(step)};
+        else
+            r.velocity = {float(dx) * inv, float(dy) * inv, float(dz) * inv, float(step)};
         r.plane = {i.plane.normal[0], i.plane.normal[1], i.plane.normal[2], i.plane.offset};
         r.ring = {i.ringFirst, i.ringSize, i.frameFirst, i.frameCount};
         r.refs = {i.emitter, (i.layer == Layer::overlay ? gpu::kParticleInstanceOverlay : 0u) |
                                  (i.hasPlane ? gpu::kParticleInstancePlane : 0u),
                   i.seed, 0u};
         r.params = {std::max(i.opacity, 0.0f), i.speedScale, std::max(i.sizeScale, 0.0f), 0.0f};
+        r.spawn = {speedFactor(e.desc, i.spawnFrom), speedFactor(e.desc, i.spawnUntil), float(i.spawnSpan), 0.0f};
         std::memcpy(i.previous, i.transform, sizeof(i.previous));
 
         if (i.frameCount)

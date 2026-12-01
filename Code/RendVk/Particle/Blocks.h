@@ -23,9 +23,11 @@ using ::rendvk::gpu::uint4;
 
 // ParticleEmitterRecord::kinds.x, the shape new particles start in (emitter space).
 RVK_PUBLIC static const uint kParticleShapePoint = 0;
-RVK_PUBLIC static const uint kParticleShapeSphere = 1;  // within a sphere of radius extent.x
+RVK_PUBLIC static const uint kParticleShapeSphere = 1;  // within an ellipsoid of radii extent.xyz
 RVK_PUBLIC static const uint kParticleShapeBox = 2;     // within a box of half extents extent.xyz
-RVK_PUBLIC static const uint kParticleShapeDisc = 3;    // within a disc of radius extent.x across x and z
+// Within a ring of radii shape2.x..extent.x across x and z, an arc of shape2.y radians centred on z,
+// extent.y up and down along y.
+RVK_PUBLIC static const uint kParticleShapeDisc = 3;
 
 // ParticleEmitterRecord::kinds.y, how a particle draws.
 RVK_PUBLIC static const uint kParticleDrawBillboard = 0;  // a quad facing the camera
@@ -42,6 +44,7 @@ RVK_PUBLIC static const uint kParticleHoldToPlane = 8;    // kept on its instanc
 RVK_PUBLIC static const uint kParticleLocalSpace = 16;    // lives in its instance's space, moving with it
 RVK_PUBLIC static const uint kParticleFrameOverLife = 32; // its texture's frames play once over its life
 RVK_PUBLIC static const uint kParticleFrameRandom = 64;   // it shows one frame, chosen at random
+RVK_PUBLIC static const uint kParticleOutward = 128;      // its cone is about the direction out of the shape
 // Otherwise the frames play at frames.x per second from a random start, looping.
 
 // ParticleInstanceRecord::refs.y, flags.
@@ -91,13 +94,19 @@ RVK_PUBLIC struct ParticleEmitterRecord
     // x: the texture (bindless index, sRGB view; 0: a soft disc); y: frame columns, z: frame rows; w:
     // the frame count
     RVK_PUBLIC uint4 texture;
-    // x: frames per second; y: a ribbon's texture repeats per segment (0: once along the age); zw unused
+    // x: frames per second; y: a ribbon's texture repeats per segment (0: once along the age); zw: a
+    // quad's pivot, the point of it on the particle in its own frame (-0.5..0.5, x across, y up)
     RVK_PUBLIC float4 frames;
     // x: the mesh's GPU-scene row (gpuscene::MeshId::index); y: its variant; z: asfloat, its radius at
     // scale 1; w unused
     RVK_PUBLIC uint4 mesh;
+    // x: the disc's inner radius, y: its arc, radians; zw unused
+    RVK_PUBLIC float4 shape2;
+    // x: the quadratic drag, per metre (an acceleration of x times the speed through the air squared);
+    // yzw unused
+    RVK_PUBLIC float4 forces2;
 };
-RVK_PUBLIC static const uint kParticleEmitterBytes = 224;
+RVK_PUBLIC static const uint kParticleEmitterBytes = 256;
 
 RVK_PUBLIC struct ParticleInstanceRecord
 {
@@ -105,7 +114,7 @@ RVK_PUBLIC struct ParticleInstanceRecord
     // dot(float4(p, 1), transform[j])
     RVK_PUBLIC float4 transform[3];
     RVK_PUBLIC float4 previous[3];
-    // xyz: the instance's velocity, metres per second; w: the frame's time step, seconds
+    // xyz: the instance's velocity, metres per second; w: the frame's time step on its clock, seconds
     RVK_PUBLIC float4 velocity;
     // The owner's plane: a point p is on it where dot(p, xyz) + w = 0, above it where positive
     RVK_PUBLIC float4 plane;
@@ -116,8 +125,12 @@ RVK_PUBLIC struct ParticleInstanceRecord
     RVK_PUBLIC uint4 refs;
     // x: opacity scale, y: speed scale, z: size scale, w unused
     RVK_PUBLIC float4 params;
+    // The frame's new particles: x, y their speed factor (Desc::speedOverDuration) for the first and
+    // the last of them; z: the seconds their ages spread over (the time step, or more in a prewarmed
+    // first frame); w unused
+    RVK_PUBLIC float4 spawn;
 };
-RVK_PUBLIC static const uint kParticleInstanceBytes = 176;
+RVK_PUBLIC static const uint kParticleInstanceBytes = 192;
 
 // One particle. Dead while life is 0 or age has reached it.
 RVK_PUBLIC struct ParticleRecord

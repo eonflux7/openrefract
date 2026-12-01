@@ -1,0 +1,122 @@
+# rend-rewrite particle import (M5.10): Dalian Plant single player, spawned at Construction Site as
+# in spawn.txt, the retail effects through the native particles. Shots fired level with a capture
+# during each (the first-person muzzle flash, the overlay layer) and after (the impact's dust); then
+# the kit's slots 4 and 5 thrown ahead with captures through the explosion (fire, smoke, debris,
+# mesh particles); then half a minute of the bots' fight for the timing's "particles" counts. Spawn
+# points inside the group are random, so what is in view differs from run to run. Run with
+# --skip-intros and --singleplayer-map Dalian_plant. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ seconds 600
+#@ expect-count 1 device destroyed after
+#@ show particles:
+timeout 420
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME.
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+# Kit 0 (Special Forces), Construction Site, DONE.
+hud-click 130 107
+wait-ms 1500
+hud-click 514 280
+wait-ms 1500
+hud-click 790 547
+wait-ms 10000
+phase spawned
+exec renderer.drawHud 0
+wait-ms 500
+# The soldier spawns looking down; positive mouse y looks up: level.
+move-rel 0 240
+wait-ms 1000
+capture before
+phase shots
+button-down 0
+capture shot-1
+wait-ms 80
+button-up 0
+wait-ms 300
+capture after-shot-1
+wait-ms 600
+button-down 0
+capture shot-2
+wait-ms 80
+button-up 0
+wait-ms 300
+capture after-shot-2
+wait-ms 600
+button-down 0
+capture shot-3
+wait-ms 80
+button-up 0
+wait-ms 300
+capture after-shot-3
+wait-ms 600
+phase throw-4
+key 4 100
+wait-ms 1500
+button-down 0
+wait-ms 300
+button-up 0
+wait-ms 800
+capture throw-4-a
+wait-ms 700
+capture throw-4-b
+wait-ms 500
+capture throw-4-c
+wait-ms 300
+capture throw-4-d
+wait-ms 300
+capture throw-4-e
+wait-ms 400
+capture throw-4-f
+wait-ms 600
+capture throw-4-g
+wait-ms 1000
+capture throw-4-h
+wait-ms 2000
+capture throw-4-i
+wait-ms 2000
+phase throw-5
+key 5 100
+wait-ms 1500
+button-down 0
+wait-ms 300
+button-up 0
+wait-ms 800
+capture throw-5-a
+wait-ms 700
+capture throw-5-b
+wait-ms 500
+capture throw-5-c
+wait-ms 300
+capture throw-5-d
+wait-ms 300
+capture throw-5-e
+wait-ms 400
+capture throw-5-f
+wait-ms 600
+capture throw-5-g
+wait-ms 1000
+capture throw-5-h
+wait-ms 2000
+capture throw-5-i
+wait-ms 2000
+phase fight
+key 3 100
+wait-ms 30000
+capture after-fight
+phase quit
+exec renderer.drawHud 1
+key escape
+wait-ms 3000
+click 1083 19
+wait-ms 2000
+log particles: confirming the quit
+click 693 407
+wait-ms 30000
+end

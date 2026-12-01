@@ -146,8 +146,8 @@
             // switch decides whether the next frame draws them (Adapter/Decals.h).
             if (geom::g_DecalManager)
                 geom::decalAdapterFrame(static_cast<float>(m_frameTime), sw(1696));
-            if (sw(1695) && geom::g_ParticleSystemManager)
-                ::rendvk::scene::skip("ParticleSystemManager::onPathDraw", "M5.10");
+            // The particles (M5.10): the engine's systems are native instances (Adapter/Particles.h),
+            // keyed into the blended sort below; retail's onPathDraw is not called.
             ::rendvk::scene::skip("queue RSMTWater", "M5.11");
             // The blended draws read the world's depth (M5.9: the particles soften against it), so the
             // scene pass continues with its depth read-only; the native particles are keyed into the
@@ -190,7 +190,8 @@
                 if (overlayOpen)
                     ::rendvk::gpuscene::draw(*sceneCommands, ::rendvk::gpuscene::Bucket::overlay, &overlayFrame);
             }
-            ::rendvk::scene::skip("first-person queues (particles)", "M5.10");
+            // First-person particles are native instances in the overlay layer, drawn with the overlay
+            // bucket above (M5.10).
             renderQueuesDiscard();
             ::rendvk::gpuscene::endFrame();
             ::rendvk::scatter::endFrame();

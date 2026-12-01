@@ -1,4 +1,4 @@
-// rend-rewrite M5.9: GPU particles (M5 decisions 7 and 17).
+// rend-rewrite M5.9: GPU particles (M5 decisions 7 and 17; M5.10 added decision 20's features).
 //
 // An emitter is a description: how it spawns (a rate, bursts, a distance moved), the shape new
 // particles start in and their initial ranges (direction, speed, lifetime, size, rotation, spin,
@@ -75,9 +75,10 @@ struct InstanceId
 enum class Shape : uint8_t
 {
     point,
-    sphere,  // within a sphere of radius extent[0]
+    sphere,  // within an ellipsoid of radii extent (a sphere when they are equal)
     box,     // within a box of half extents extent
-    disc,    // within a disc of radius extent[0] across the emitter's x and z
+    disc,    // within a ring of radii innerRadius..extent[0] across the emitter's x and z, `arc` degrees of
+             // it centred on the z axis, extent[1] up and down along y (a band of a cylinder)
 };
 
 enum class Draw : uint8_t
@@ -139,16 +140,27 @@ struct Desc
     uint32_t burstCount = 0;
     float delay = 0.0f;
     float duration = 0.0f;
+    // An instance starts as if it had been running for `prewarm` seconds (its spawns over that time
+    // made in its first frame, spread over their ages and moved by the forces).
+    float prewarm = 0.0f;
 
     // Where new particles start, in the emitter's space, and how they leave: within a cone of
     // `coneAngle` degrees about `direction` (180: any direction), at a speed in `speed`, plus the
     // share `inherit` of the instance's velocity.
+    // `outward`: the cone is about the direction from the shape's centre (the disc's axis) to where
+    // the particle starts, rather than about `direction` (which a start at the centre keeps).
     Shape shape = Shape::point;
     float extent[3] = {0.0f, 0.0f, 0.0f};
+    float innerRadius = 0.0f;  // disc
+    float arc = 360.0f;        // disc, degrees
+    bool outward = false;
     float direction[3] = {0.0f, 1.0f, 0.0f};
     float coneAngle = 0.0f;
     float speed[2] = {0.0f, 0.0f};
     float inherit = 0.0f;
+    // New particles' speed over the instance's spawning time (0 at its start after the delay, 1 at
+    // the end of its duration; with no duration, its value at 0).
+    Curve speedOverDuration;
 
     // Initial ranges, each particle a random point in each.
     float lifetime[2] = {1.0f, 1.0f};  // seconds
@@ -158,13 +170,16 @@ struct Desc
     float colourA[4] = {1.0f, 1.0f, 1.0f, 1.0f};  // linear RGB, opacity; a random mix of A and B
     float colourB[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 
-    // Forces: gravity in world space, metres per second squared; drag, per second, pulling the
-    // velocity towards the wind's times `wind` (Wind/Wind.h; 0: still air).
+    // Forces: gravity in world space, metres per second squared; drag pulling the velocity towards
+    // the wind's times `wind` (Wind/Wind.h; 0: still air), `drag` per second (linear in the speed
+    // through the air) and `quadraticDrag` per metre (an acceleration of quadraticDrag times the
+    // speed squared, as air resistance at speed).
     float gravity[3] = {0.0f, 0.0f, 0.0f};
     float drag = 0.0f;
+    float quadraticDrag = 0.0f;
     float wind = 0.0f;
 
-    // Curves over the life, multiplying the particle's own values.
+    // Curves over the life, multiplying the particle's own values (dragCurve both drags).
     ColourCurve colourCurve;
     Curve opacityCurve;
     Curve sizeCurve;
@@ -188,7 +203,7 @@ struct Desc
     // The texture: linear colour through its sRGB view, alpha the coverage; null for a soft disc.
     // Its frames are a grid of `frameColumns` by `frameRows`, `frameCount` of them read row by row;
     // they play once over the life (overLife), at `framesPerSecond` from a random frame, or one
-    // frame is chosen at random (randomFrame).
+    // frame is chosen at random (randomFrame). A ribbon shows the first frame along its length.
     gfx::Texture texture;
     uint32_t frameColumns = 1;
     uint32_t frameRows = 1;
@@ -209,6 +224,9 @@ struct Desc
     float additive = 0.0f;
     float volume = 0.5f;
     float softness = 0.5f;
+    // The point of a quad (billboard, velocity-aligned or oriented) that sits on the particle, in the
+    // quad's own frame before its rotation: x across, y up (along the velocity), -0.5..0.5 its edges.
+    float pivot[2] = {0.0f, 0.0f};
 
     // Draw::mesh: the mesh variant, and its radius at scale 1 (about its origin).
     gpuscene::MeshId mesh;
@@ -251,6 +269,7 @@ struct InstanceDesc
     float spawnScale = 1.0f;  // multiplies its spawns (the ring is sized for 1)
     float speedScale = 1.0f;  // multiplies new particles' speed
     float sizeScale = 1.0f;   // multiplies its particles' size
+    float timeScale = 1.0f;   // its clock's rate: its spawning and its particles' ageing and motion
     uint32_t seed = 0;        // 0: one of its own
 };
 
@@ -266,6 +285,10 @@ void setOpacity(InstanceId instance, float opacity);
 void setSpawnScale(InstanceId instance, float spawnScale);
 void setSpeedScale(InstanceId instance, float speedScale);
 void setSizeScale(InstanceId instance, float sizeScale);
+void setTimeScale(InstanceId instance, float timeScale);
+// The velocity new particles inherit a share of (Desc::inherit), when the owner knows it; null: the
+// move over the frame.
+void setVelocity(InstanceId instance, const float* velocity);
 void setLayer(InstanceId instance, Layer layer);
 
 // Stops its spawning; its particles live out their lives.

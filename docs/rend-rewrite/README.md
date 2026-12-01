@@ -1237,19 +1237,25 @@ Since M5.9 particles are simulated, sorted and drawn on the GPU (`Particle/Parti
 
 - **The emitter.** Spawning by a rate, by bursts (a time, a count, an interval, repeats) and by the
   distance its instance moves, for a duration after a delay (0: until stopped); the shape new
-  particles start in (a point, a sphere, a box, a disc), a cone about a direction, ranges of speed,
-  lifetime, size, rotation, spin and colour (a random mix of two), and a share of the instance's
-  velocity; gravity, and drag towards the wind's velocity times a share (the wind's direction at the
-  speed its gusts travel, Wind); curves over the life (colour, opacity, size, spin, gravity, drag),
+  particles start in (a point, an ellipsoid with a radius per axis, a box, a ring with an inner
+  radius and an arc about z), a cone about a direction or outward from the shape's centre or axis,
+  ranges of speed, lifetime, size, rotation, spin and colour (a random mix of two), a share of the
+  instance's velocity, a speed curve over the emitter's duration and a prewarm (seconds of spawns at
+  the first frame, aged and moved as they would have been); gravity, drag towards the wind's
+  velocity times a share (the wind's direction at the speed its gusts travel, Wind), and quadratic
+  drag beside it; curves over the life (colour, opacity, size, spin, gravity, drag),
   piecewise linear keys baked into 32 samples each; collision, bounce (with friction) or die, with
   the opaque depth and with the instance's plane, and holding to that plane; living in its
   instance's space (no collision); a texture with a grid of frames (over the life, at a rate, or one
   at random; no texture is a soft disc); and how it draws: a billboard, a velocity-aligned quad, a
-  quad across the emitter's x and z axes (oriented), a ribbon through its particles in spawn order,
-  or a GPU-scene mesh; lit (a share of the sun and the sky), emissive (cd/m² per unit of its
+  quad across the emitter's x and z axes (oriented), a ribbon through its particles in spawn order
+  (over a grid of frames it shows the first, once along its length), or a GPU-scene mesh; a quad's
+  pivot (the point it turns and sits about, in half sizes); lit (a share of the sun and the sky), emissive (cd/m² per unit of its
   colour), additive (0 to 1), with a volume (the corners' normals lean outward) and a softness.
 - **The instance** has its transform (set when it moves; its velocity is the move over the frame),
-  an optional plane, opacity, spawn, speed and size scales and a layer. `stop` ends its spawning,
+  an optional plane, opacity, spawn, speed, size and time scales (the time scale slows its spawning
+  and its particles' step alike), a velocity its owner may give instead of the move over the frame,
+  and a layer. `stop` ends its spawning,
   `release` hands it over to be removed once finished (and stops one that spawns until stopped),
   `remove` takes it at once; `finished` is known from the emitter's settings: no more spawning, and
   the last spawn older than the longest life.
@@ -1257,7 +1263,8 @@ Since M5.9 particles are simulated, sorted and drawn on the GPU (`Particle/Parti
   emitter's capacity: given, or the rate (and the distance spawns at 60 m/s) times the longest life
   plus the bursts that overlap a life, with a tenth spare, at most 8,192. Each frame the CPU counts
   every live instance's spawns and uploads its record (176 bytes); new particles take the ring's
-  next slots in spawn order, overwriting the oldest, each drawn from a hash of its ordinal. 4,096
+  next slots in spawn order, overwriting the oldest, each drawn from a hash of its ordinal (records
+of 256 and 192 bytes since M5.10). 4,096
   instances and 2,048 emitters at most.
 - **Simulation** (before the culling pass, `particle::update` from `scene::begin`): `csUpdate`, a
   workgroup per live instance walking its ring, ages, moves and collides the live particles; depth
@@ -1298,7 +1305,46 @@ emit`, `particle keys`, `particle keys overlay` and `particle mesh rows`.
 (until M5.14). With
 `BF2_REND_VK_PARTICLE_TEST=<n>` the scene places a row of test emitters ahead of the camera, every
 spawn times n (`Scene/ParticleTest.h`); `tools/rendvk/particles.txt` views it on Dalian Plant.
-M5.10 converts the retail templates and implements `IParticleSystemManager` over them.
+
+**The vanilla effects** (M5.10, M5 decisions 18 to 20) go through the particles' adapter,
+`Adapter/Particles.{h,cpp}`. Retail's `ParticleSystemManager` stays registered for its settings,
+console rows and template registries (the engine creates and fills the templates through it); in
+the Vulkan build its instance calls (create, remove, release all, update, pause, the instance list,
+the quality setting, the level's unload) forward to the adapter (`BF2_REND_VK` arms in
+`Geom/ParticleSystem/ParticleSystemManager.cpp`), so retail's instances, pools and CPU simulation
+never run, and template textures load by name, not into retail's particle atlas
+(`ParticleTemplateResources.h`).
+
+- **The conversion**, once per template at its first instance: spawning (rate, bursts, the emit
+  speed graph over the emission time as the speed curve, prewarm), the emitter shape (retail's
+  standard as an ellipsoid, its radial ones as rings leaving outward or along the emit direction,
+  its box), the random ranges (a distribution's value to variation, an exponential to three times
+  its mean, a normal to two deviations), forces (gravity, linear and quadratic air resistance, the
+  wind's share), the cubic graphs sampled into curve keys, collision, texture frames, light (the
+  light factor blends the unlit colour, which shines as a sunlit white surface, into the lit one;
+  additive systems are unlit), colours as linear (a gamma of 2.2 up to 1, overbright above it as a
+  multiplier; chosen by eye), sprite size as retail's half side, and the draw mode: sprites as
+  billboards or velocity-aligned quads, trails as ribbons, non-screen-aligned systems as oriented
+  quads, alpha-blended mesh particles as GPU-scene meshes (the `.bundledMesh` loaded a second time
+  as a bundled template, `rendvk.meshparticle.<name>`) and additive ones as emissive
+  velocity-aligned quads.
+- **The instances.** One class answers every `IParticleSystemInstance` slot the engine calls, over a
+  native instance it places each update from its owner's visual transform (or its parent's matrix),
+  with the owner's velocity, time scale and the first-person layer; emitting, finished, the gas
+  cloud's radius and the effect controller's count of emitters playing are known on the CPU from
+  the template's settings. Systems that emit systems (type 3) move their carriers on the CPU, each
+  owning a native instance of its child template. A template above the effects quality does not
+  start.
+- **Not converted:** a start age (`EffectBundle::setStartAgeForAllEffects`, logged once), single
+  spawns, the light map intensity offset, alpha cull, draw order, emit priority and pool pressure,
+  the distance tiers and near culling, plane history, the per-axis cone (one cone of the larger
+  angle), the rotation graph's hold on the flipbook, emission stopping when unseen, the trails'
+  texture scroll and plane count, the random-start-frame setting, the first-person field of view (overlay
+  particles draw with the overlay's), and retail's correlation of size with speed.
+
+The timing file adds `particles adapter instances`, `removed` (handed over, waiting for their
+particles to go) and `emitters` (converted templates); the level's unload logs what the native
+particles have left.
 
 ### Sky
 
@@ -1608,7 +1654,7 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   the frame's passes (`Particle.{h,cpp}`) and the blocks shared with Slang (`Blocks.h`); its shaders
   are `Shaders/particle.slang` (shared), `particlesim.slang` (the simulation, keys and mesh rows) and
   `particledraw.slang` (the blended pipeline's particle path). The test scene is
-  `Scene/ParticleTest.{h,cpp}`.
+  `Scene/ParticleTest.{h,cpp}`; the retail effects' adapter is `Adapter/Particles.{h,cpp}`.
 - `Code/RendVk/Scatter/` is the scatter (M5.6, Scatter above): layers, types, the ground's inputs,
   the stream and its writer (`Scatter.{h,cpp}`); its shader is `Shaders/scatter.slang`.
 - `Code/RendVk/Wind/` is the wind (M5.4, Lighting's Wind above): the settings and the frame's state

@@ -7,9 +7,10 @@
 //   with that frame's camera (the surface and its normal rebuilt from three depth samples). A
 //   particle in its instance's space (kParticleLocalSpace) only moves.
 // - csEmit writes the frame's new particles in the ring, in spawn order, each from a hash of its
-//   ordinal: a place in the emitter's shape and a direction in its cone, along the instance's path
-//   over the frame (its transform eased from the last frame's), aged by the part of the frame since
-//   it was spawned.
+//   ordinal: a place in the emitter's shape and a direction in its cone (about the emitter's
+//   direction, or out of the shape), along the instance's path over the frame (its transform eased
+//   from the last frame's), aged by the part of the frame (or of a prewarm) since it was spawned and
+//   moved by the forces over that age.
 // - csKeys writes each live particle (each ribbon segment) in view as a quad record and a depth key
 //   into the GPU scene's blended list (GpuScene.h, QuadTarget).
 // - csMeshRows writes each live mesh particle as a row of the GPU scene's transient stream.
@@ -185,7 +186,7 @@ void csUpdate(uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID)
     const ParticleInstanceRecord r = loadInstance(push.instances, index);
     const ParticleEmitterRecord e = loadEmitter(push.emitters, r.refs.x);
     const SimConstants c = loadConstants();
-    const float dt = push.dt;
+    const float dt = r.velocity.w;  // on the instance's clock
     const bool local = (e.kinds.z & kParticleLocalSpace) != 0;
     const bool hasPlane = (r.refs.y & kParticleInstancePlane) != 0;
     const float3 planeNormal = r.plane.xyz;
@@ -205,9 +206,8 @@ void csUpdate(uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID)
         }
         const float life = particleLife(p);
         const float4 shape = particleShapeCurve(push.curves, e, life);
-        float3 v = p.velocity.xyz + e.forces.xyz * (shape.z * dt);
         const float3 air = local ? float3(0.0, 0.0, 0.0) : c.wind.xyz * e.collision.x;
-        v = air + (v - air) * exp(-e.forces.w * shape.w * dt);
+        float3 v = applyForces(p.velocity.xyz, e, shape, air, dt);
         float3 pos = p.position.xyz + v * dt;
         p.shape.y += p.shape.z * shape.y * dt;
         const float radius = p.shape.x * shape.x * r.params.z * e.collision.w;
@@ -252,6 +252,19 @@ void csUpdate(uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID)
     endCount(t, kStatAlive);
 }
 
+// The forces over `dt` seconds on velocity `v` at life share curves `shape` (size, spin, gravity,
+// drag): gravity, then the drags towards the air's velocity `air`, the linear one exactly and the
+// quadratic one by its exact solution along the relative velocity.
+float3 applyForces(float3 v, ParticleEmitterRecord e, float4 shape, float3 air, float dt)
+{
+    v += e.forces.xyz * (shape.z * dt);
+    float3 rel = (v - air) * exp(-e.forces.w * shape.w * dt);
+    const float k = e.forces2.x * shape.w;
+    if (k > 0.0)
+        rel *= 1.0 / (1.0 + k * length(rel) * dt);
+    return air + rel;
+}
+
 // An orthonormal basis about unit `n`.
 void basis(float3 n, out float3 a, out float3 b)
 {
@@ -274,8 +287,10 @@ void csEmit(uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID)
     const uint index = listEntry(group.x);
     const ParticleInstanceRecord r = loadInstance(push.instances, index);
     const ParticleEmitterRecord e = loadEmitter(push.emitters, r.refs.x);
+    const SimConstants c = loadConstants();
     const uint count = r.ring.w;
     const bool localSpace = (e.kinds.z & kParticleLocalSpace) != 0;
+    const float3 air = localSpace ? float3(0.0, 0.0, 0.0) : c.wind.xyz * e.collision.x;
     if (local.x == 0)
         g_rw[push.stats].InterlockedAdd(kStatAlive, count);
     for (uint k = local.x; k < count; k += 64)
@@ -284,32 +299,44 @@ void csEmit(uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID)
         const uint seed = particleSeed(r.refs.z, ordinal);
         // Along the frame's path: the first new particle nearest the last frame's place.
         const float along = (float(k) + 0.5) / float(count);
-        const float age = (1.0 - along) * push.dt;
+        const float age = (1.0 - along) * r.spawn.z;
 
         // A place in the shape, in the emitter's space.
         float3 at = float3(0.0, 0.0, 0.0);
         const float u0 = particleRandom(seed, 0), u1 = particleRandom(seed, 1), u2 = particleRandom(seed, 2);
+        float3 out = e.direction.xyz;  // the shape's outward direction there
         if (e.kinds.x == kParticleShapeSphere)
         {
             const float z = u0 * 2.0 - 1.0, phi = u1 * kTwoPi;
             const float s = sqrt(max(1.0 - z * z, 0.0));
-            at = float3(s * cos(phi), z, s * sin(phi)) * (e.extent.x * pow(u2, 1.0 / 3.0));
+            at = float3(s * cos(phi), z, s * sin(phi)) * (e.extent.xyz * pow(u2, 1.0 / 3.0));
+            out = at;
         }
         else if (e.kinds.x == kParticleShapeBox)
+        {
             at = (float3(u0, u1, u2) * 2.0 - 1.0) * e.extent.xyz;
+            out = at;
+        }
         else if (e.kinds.x == kParticleShapeDisc)
         {
-            const float rr = e.extent.x * sqrt(u0), phi = u1 * kTwoPi;
-            at = float3(rr * cos(phi), 0.0, rr * sin(phi));
+            const float inner = min(e.shape2.x, e.extent.x);
+            const float rr = sqrt(lerp(inner * inner, e.extent.x * e.extent.x, u0));
+            const float phi = (u1 - 0.5) * e.shape2.y;
+            at = float3(rr * sin(phi), (u2 * 2.0 - 1.0) * e.extent.y, rr * cos(phi));
+            out = float3(at.x, 0.0, at.z);
         }
+        float3 axis = e.direction.xyz;
+        if ((e.kinds.z & kParticleOutward) != 0 && dot(out, out) > 1e-12)
+            axis = normalize(out);
         // A direction in the cone (uniform over its cap).
         const float cosTheta = lerp(1.0, e.direction.w, particleRandom(seed, 3));
         const float sinTheta = sqrt(max(1.0 - cosTheta * cosTheta, 0.0));
         const float phi = particleRandom(seed, 4) * kTwoPi;
         float3 a, b;
-        basis(e.direction.xyz, a, b);
-        const float3 dir = e.direction.xyz * cosTheta + (a * cos(phi) + b * sin(phi)) * sinTheta;
-        const float speed = lerp(e.speedLife.x, e.speedLife.y, particleRandom(seed, 5)) * r.params.y;
+        basis(axis, a, b);
+        const float3 dir = axis * cosTheta + (a * cos(phi) + b * sin(phi)) * sinTheta;
+        const float speed = lerp(e.speedLife.x, e.speedLife.y, particleRandom(seed, 5)) * r.params.y *
+                            lerp(r.spawn.x, r.spawn.y, along);
 
         float3 pos, vel;
         if (localSpace)
@@ -323,12 +350,25 @@ void csEmit(uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID)
             const float3 worldDir = instanceDirection(r, dir);
             vel = (dot(worldDir, worldDir) > 0.0 ? normalize(worldDir) : dir) * speed + r.velocity.xyz * e.extent.w;
         }
+        // Moved over its age by the forces, in steps of at most a sixtieth of a second (16 at most);
+        // no collisions until its first update.
+        const float life = lerp(e.speedLife.z, e.speedLife.w, particleRandom(seed, 6));
+        const uint steps = clamp(uint(ceil(age * 60.0)), 1u, 16u);
+        const float h = age / float(steps);
+        for (uint s = 0; s < steps; ++s)
+        {
+            const float4 shape = particleShapeCurve(push.curves, e, saturate((float(s) + 0.5) * h / life));
+            const float3 next = applyForces(vel, e, shape, air, h);
+            pos += (vel + next) * (0.5 * h);
+            vel = next;
+        }
         ParticleRecord p;
-        p.position = float4(pos + vel * age, age);
-        p.velocity = float4(vel, lerp(e.speedLife.z, e.speedLife.w, particleRandom(seed, 6)));
+        p.position = float4(pos, age);
+        p.velocity = float4(vel, life);
+        const float spin = lerp(e.spin.x, e.spin.y, particleRandom(seed, 9));
         p.shape = float4(lerp(e.sizeRotation.x, e.sizeRotation.y, particleRandom(seed, 7)),
-                         lerp(e.sizeRotation.z, e.sizeRotation.w, particleRandom(seed, 8)),
-                         lerp(e.spin.x, e.spin.y, particleRandom(seed, 9)), asfloat(ordinal));
+                         lerp(e.sizeRotation.z, e.sizeRotation.w, particleRandom(seed, 8)) + spin * age, spin,
+                         asfloat(ordinal));
         p.colour = lerp(e.colourA, e.colourB, particleRandom(seed, 10));
         storeParticle(particleSlot(r, ordinal), p);
     }
@@ -376,9 +416,9 @@ void csKeys(uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID)
             centre = 0.5 * (centre + next);
         }
         else if (e.kinds.y == kParticleDrawVelocity)
-            radius = 0.5 * (size + length(particleVelocity(e, r, p)) * e.spin.z);
+            radius = (0.5 + length(e.frames.zw)) * (size + length(particleVelocity(e, r, p)) * e.spin.z);
         else
-            radius *= 1.41421356;  // a turned square's corners
+            radius = (0.70710678 + length(e.frames.zw)) * size;  // a turned square's corners, off its pivot
         if (!inView(c, centre, radius))
             continue;
         uint place;

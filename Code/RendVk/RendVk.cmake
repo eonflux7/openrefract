@@ -48,6 +48,7 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Adapter/Undergrowth.cpp"
         "${BF2_REND_VK_DIR}/Adapter/Roads.cpp"
         "${BF2_REND_VK_DIR}/Adapter/Decals.cpp"
+        "${BF2_REND_VK_DIR}/Adapter/Particles.cpp"
         "${BF2_REND_VK_DIR}/Import/StaticMesh.cpp"
         "${BF2_REND_VK_DIR}/Import/BundledMesh.cpp"
         "${BF2_REND_VK_DIR}/Import/SkinnedMesh.cpp"

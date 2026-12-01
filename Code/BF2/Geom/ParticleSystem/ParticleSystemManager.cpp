@@ -28,6 +28,10 @@
 #include "../../Core/ConsoleObjects.h"
 #include "../../Core/SettingsRepostitory.h"
 #include "../../Math/Frustum.h"
+#if defined(BF2_REND_VK)
+// rend-rewrite M5.10: the instance calls forward to the native particles' adapter.
+#include "../../../RendVk/Adapter/Particles.h"
+#endif
 #include "../../RendDX9/RendDX9Math.h"       // the RendDX9.dll Math copies
 #include "../../RendDX9/ShaderParameter.h"
 #include "../../RendDX9/QueueProfiler.h"          // the draw wrappers' profiler scopes
@@ -377,6 +381,10 @@ IParticleSystemInstance* RD9_THUNK psm_createInstance(void* self RD9_THUNK_EDX, 
     // the null check follows pool initialization and returns null exactly.
     if (!systemTemplate)
         return 0;
+#if defined(BF2_REND_VK)
+    // rend-rewrite M5.10: an adapter instance over the native particles (Adapter/Particles.h).
+    return particleAdapterCreate(systemTemplate);
+#endif
 
     const int type=systemTemplate->getSystemType();
     // Unsigned type validation rejects negative values as well as values above four.
@@ -436,6 +444,10 @@ void RD9_THUNK psm_removeInstance(void* self RD9_THUNK_EDX, IParticleSystemInsta
     ParticleSystemManager* const manager = static_cast<ParticleSystemManager*>(self);
     if (!manager->m_poolsInitialized || manager->m_tearingDown)
         return;
+#if defined(BF2_REND_VK)
+    particleAdapterRemove(instance);   // rend-rewrite M5.10
+    return;
+#endif
 
     if (static_cast<unsigned int>(instance->reserved39()) > 0)
     {
@@ -458,6 +470,10 @@ void RD9_THUNK psm_removeInstance(void* self RD9_THUNK_EDX, IParticleSystemInsta
 void RD9_THUNK psm_reserved24(void* self RD9_THUNK_EDX)
 {
     ParticleSystemManager* const manager = static_cast<ParticleSystemManager*>(self);
+#if defined(BF2_REND_VK)
+    particleAdapterReleaseAll();   // rend-rewrite M5.10
+    return;
+#endif
     psmRemoveActive(manager, false);
     psmDrainDestroy(manager);
     const unsigned int count = static_cast<unsigned int>(manager->m_instances.size());
@@ -477,6 +493,10 @@ void RD9_THUNK psm_togglePause(void* self RD9_THUNK_EDX)
 {
     ParticleSystemManager* manager = static_cast<ParticleSystemManager*>(self);
     manager->m_paused = manager->m_paused ? 0 : 1;
+#if defined(BF2_REND_VK)
+    particleAdapterPause(manager->m_paused != 0);   // rend-rewrite M5.10
+    return;
+#endif
 
     const unsigned int count = static_cast<unsigned int>(manager->m_instances.size());
     for (unsigned int i = 0; i < count; ++i)
@@ -671,6 +691,9 @@ void RD9_THUNK psm_applySettings(void* rawSelf RD9_THUNK_EDX, const ParticleSyst
 
     self->m_shaderQuality = config->shaderQuality;                         // +0x8CAC
     self->m_qualityLevel = config->qualityLevel;                           // +0x8CB0
+#if defined(BF2_REND_VK)
+    particleAdapterSetQuality(self->m_qualityLevel);   // rend-rewrite M5.10
+#endif
     psmRecomputeDerivedSettings(self);
     self->m_settingsApplied = 1;                                           // +0x8C93
 }
@@ -1090,6 +1113,9 @@ IParticleSystemTemplate* RD9_THUNK psm_createParticleSystem(void* self RD9_THUNK
 // declares.
 ParticleSystemInstanceList* RD9_THUNK psm_getInstances(void* self RD9_THUNK_EDX)
 {
+#if defined(BF2_REND_VK)
+    return particleAdapterInstances();   // rend-rewrite M5.10
+#endif
     return &static_cast<ParticleSystemManager*>(self)->m_instances;
 }
 
@@ -1098,6 +1124,11 @@ ParticleSystemInstanceList* RD9_THUNK psm_getInstances(void* self RD9_THUNK_EDX)
 void RD9_THUNK psm_update(void* rawSelf RD9_THUNK_EDX, float dt)
 {
     ParticleSystemManager* const self = static_cast<ParticleSystemManager*>(rawSelf);
+#if defined(BF2_REND_VK)
+    self->m_deltaTime = dt;
+    particleAdapterUpdate(dt, self->m_qualityLevel);   // rend-rewrite M5.10
+    return;
+#endif
     psmRemoveActive(self, false);
     psmDrainDestroy(self);
     psmReclassify(self);
@@ -1555,6 +1586,9 @@ void particleSystemManagerUnloadLevel(IParticleSystemManager* manager)
     ParticleSystemManager* const self = reinterpret_cast<ParticleSystemManager*>(manager);
     if (!self->m_poolsInitialized)
         return;
+#if defined(BF2_REND_VK)
+    particleAdapterUnload();   // rend-rewrite M5.10: instances and emitters before the templates
+#endif
 
     manager->reserved_releaseAllInstances();                               // vtbl +0x24, 0x100D4820
     self->m_poolsInitialized = 0;                                          // +0x8C92
