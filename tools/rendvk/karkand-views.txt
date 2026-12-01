@@ -12,7 +12,7 @@ phase loading
 wait-log ingameMap.tga
 phase loaded
 wait-ms 6000
-click 1100 777
+click 1581 1049
 wait-ms 5000
 phase spawn-screen
 exec renderer.drawHud 0

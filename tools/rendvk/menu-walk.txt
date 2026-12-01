@@ -1,6 +1,6 @@
 # rend-rewrite menu walk (M1.1 census, M1.10 close): every main menu page, the options tabs, credits,
-# then Dalian Plant single player up to the loaded-map screen. 1280x800 window; the menu is 800x600
-# scaled by 4/3 with a 107 px left offset. Run with --skip-intros (+restart 1). BF2_INPUT_SCRIPT format:
+# then Dalian Plant single player up to the loaded-map screen. 1920x1080 window; the menu is 800x600
+# scaled by 1.8 with a 240 px left offset. Run with --skip-intros (+restart 1). BF2_INPUT_SCRIPT format:
 # docs/macos-c-input-script.md. "log phase NAME" lines split the census (tools/rendvk/census.py --log).
 #
 # tools/rendvk/run.py reads these:
@@ -10,76 +10,76 @@ wait-log mods/bf2/Movies/menu.bik
 log phase login
 wait-ms 3000
 capture login
-click 819 552
+click 1202 745
 wait-ms 4000
 log phase main
 capture main
 wait-ms 2000
 log phase bfhq-dialog
-click 198 19
+click 363 26
 wait-ms 2000
 capture bfhq
-click 832 406
+click 1219 548
 wait-ms 1500
 log phase multiplayer
-click 375 19
+click 602 26
 wait-ms 2500
 capture mp-local
-click 198 62
+click 363 84
 wait-ms 2500
 capture mp-internet
 # Join Internet needs an online account: dismiss the NOT ONLINE dialog with NO.
-click 832 406
+click 1219 548
 wait-ms 1500
-click 552 62
+click 841 84
 wait-ms 2500
 capture mp-create
 log phase singleplayer
-click 552 19
+click 841 26
 wait-ms 2500
 capture sp
 log phase sp-maps
-click 168 374
+click 322 505
 wait-ms 1500
 capture sp-daqing
-click 168 458
+click 322 618
 wait-ms 1500
-click 168 645
+click 322 871
 wait-ms 1500
 capture sp-karkand
-click 168 354
+click 322 478
 wait-ms 1500
 log phase community
-click 729 19
+click 1080 26
 wait-ms 2500
 capture community
-click 374 62
+click 601 84
 wait-ms 2500
 capture community-custom
 log phase options
-click 906 19
+click 1319 26
 wait-ms 2500
 capture opt-game
-click 374 62
+click 601 84
 wait-ms 2000
 capture opt-controls
-click 552 62
+click 841 84
 wait-ms 2000
 capture opt-falcon
-click 730 62
+click 1082 84
 wait-ms 2000
 capture opt-video
-click 906 62
+click 1319 84
 wait-ms 2000
 capture opt-audio
 log phase credits
-click 1083 62
+click 1558 84
 wait-ms 8000
 capture credits
 log phase sp-start
-click 552 19
+click 841 26
 wait-ms 2500
-click 1083 779
+click 1558 1052
 log phase loading
 wait-ms 3000
 capture loading

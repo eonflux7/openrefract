@@ -17,15 +17,15 @@ wait-log ingameMap.tga
 phase loaded
 wait-ms 6000
 # JOIN GAME.
-click 1100 777
+click 1581 1049
 wait-ms 5000
 phase spawn-screen
 # Kit 0 (Special Forces), Construction Site, DONE.
-hud-click 130 107
+hud-click 183 107
 wait-ms 1500
-hud-click 514 280
+hud-click 567 280
 wait-ms 1500
-hud-click 790 547
+hud-click 855 547
 wait-ms 10000
 phase spawned
 exec renderer.drawHud 0
@@ -114,9 +114,9 @@ phase quit
 exec renderer.drawHud 1
 key escape
 wait-ms 3000
-click 1083 19
+click 1558 26
 wait-ms 2000
 log particles: confirming the quit
-click 693 407
+click 1032 550
 wait-ms 30000
 end

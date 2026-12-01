@@ -26,7 +26,7 @@ wait-log ingameMap.tga
 phase loaded
 wait-ms 6000
 # JOIN GAME (Escape sometimes goes to the main menu instead).
-click 1100 777
+click 1581 1049
 wait-ms 5000
 phase spawn-screen
 exec renderer.drawHud 0
@@ -121,9 +121,9 @@ camera-off
 key escape
 wait-ms 3000
 phase quit
-click 1083 19
+click 1558 26
 wait-ms 2000
 log grass: confirming the quit
-click 693 407
+click 1032 550
 wait-ms 30000
 end

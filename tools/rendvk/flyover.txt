@@ -1,6 +1,6 @@
 # rend-rewrite fly-over (M2.2): Dalian Plant single player from the loaded-map screen, a scripted
 # camera over the plant, out to sea, an overview, the four map edges looking out at the surrounding
-# terrain, then a still view and a full turn at ground level. 1280x800 window. Run with
+# terrain, then a still view and a full turn at ground level. 1920x1080 window. Run with
 # --skip-intros and --singleplayer-map Dalian_plant (without --skip-intros the map does not load).
 # Format: docs/macos-c-input-script.md (camera, fly, camera-fov, phase).
 #
@@ -28,7 +28,7 @@ wait-log ingameMap.tga
 phase loaded
 wait-ms 6000
 # JOIN GAME (Escape sometimes goes to the main menu instead).
-click 1100 777
+click 1581 1049
 wait-ms 5000
 phase spawn-screen
 exec renderer.drawHud 0
@@ -142,9 +142,9 @@ wait-ms 3000
 capture menu-over-scene
 phase quit
 camera-off
-click 1083 19
+click 1558 26
 wait-ms 2000
 log flyover: confirming the quit
-click 693 407
+click 1032 550
 wait-ms 30000
 end

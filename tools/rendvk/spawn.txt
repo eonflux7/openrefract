@@ -1,10 +1,10 @@
 # rend-rewrite spawn (M3.11): Dalian Plant single player from the loaded-map screen to a spawned
-# USMC Special Forces soldier at Construction Site, for the first-person draws. 1280x800 window.
+# USMC Special Forces soldier at Construction Site, for the first-person draws. 1920x1080 window.
 # Run with --skip-intros and --singleplayer-map Dalian_plant. Format: docs/macos-c-input-script.md.
 #
 # The spawn is the HUD's own path (no console route exists): JOIN GAME, kit 0, a press on the map
-# at Construction Site, DONE. The HUD is 960x600 logical units at 16:10 (docs/widescreen-hud.md):
-# screen = hud-click x 4/3. Spawn points inside the group are random, so the views differ from
+# at Construction Site, DONE. The HUD is 1066.7x600 logical units at 16:9 (docs/widescreen-hud.md):
+# screen = hud-click x 1.8. Spawn points inside the group are random, so the views differ from
 # run to run; the first-person weapon is in every one. The HUD is switched off after the spawn so
 # captures show the scene. Quits through the menu, so the device logs its validation count.
 #
@@ -17,16 +17,16 @@ wait-log ingameMap.tga
 phase loaded
 wait-ms 6000
 # JOIN GAME (Escape sometimes goes to the main menu instead).
-click 1100 777
+click 1581 1049
 wait-ms 5000
 phase spawn-screen
 capture spawn-screen
 # Kit 0 (Special Forces), Construction Site, DONE.
-hud-click 130 107
+hud-click 183 107
 wait-ms 1500
-hud-click 514 280
+hud-click 567 280
 wait-ms 1500
-hud-click 790 547
+hud-click 855 547
 wait-ms 10000
 phase spawned
 exec renderer.drawHud 0
@@ -49,9 +49,9 @@ phase quit
 exec renderer.drawHud 1
 key escape
 wait-ms 3000
-click 1083 19
+click 1558 26
 wait-ms 2000
 log spawn: confirming the quit
-click 693 407
+click 1032 550
 wait-ms 30000
 end

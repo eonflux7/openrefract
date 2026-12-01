@@ -1,0 +1,99 @@
+# rend-rewrite fly-over of Dragon Valley (M6.2), M6's heavy map (decision 6): the densest level
+# (1,703 statics and 1,548 trees), a 500 m view and 16 lamps in glow bundles. Single player from the
+# loaded-map screen, a scripted camera with the HUD off: an overview from the south, the village in
+# the densest statics, the lamps on the ship in the north-east river, a view into the sun from the
+# western hills, a long shallow view north from the southern hills at the draw range, a walk at eye height
+# through the densest stand of trees and a turn among the northern statics, then QUIT and YES from
+# the in-game menu so the renderer shuts down and logs its validation count. 1920x1080 window. Run
+# with --skip-intros and --singleplayer-map Dragon_Valley. Format: docs/macos-c-input-script.md;
+# conventions as flyover.txt.
+#
+# The primary terrain is 2048 m square around the origin; heights run from 37 to 159 m. The statics'
+# median position is (-64, 75, 208), most lie within x -351..219, z -614..877; the densest statics
+# are around (-224, 480), the densest trees around (96, -736), the lamps on the ship around
+# (350, 60, 850). The
+# sun comes from the north-east (direction -0.68/-0.68/-0.26, 43 degrees up). Eye heights are 1.8 m
+# over the cluster's heights, sampled every 8 m.
+#
+# Kubra Dam was the first choice for the heavy map; its archive has no single-player AI data
+# (sp1/16 has no StrategicAreas.ai), so hosting it stops on the AI's assertion (M6.2).
+#
+# The wind's time is held (BF2_REND_VK_WIND_TIME) so the swaying trees repeat between runs (M5.5).
+#
+# tools/rendvk/run.py reads these:
+#@ map Dragon_Valley
+#@ env BF2_REND_VK_WIND_TIME=100
+#@ expect-count 1 device destroyed after
+timeout 420
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME.
+click 1581 1049
+wait-ms 5000
+phase spawn-screen
+exec renderer.drawHud 0
+camera-fov 60
+camera -64 330 -500 0 -22
+wait-frames 30
+capture overview
+
+# The village from the south-east, 60 m over the valley floor.
+phase village
+fly -100 120 380 -51 -15 600
+wait-frames 30
+capture village
+
+# The lamps on the ship in the river.
+phase lamps
+fly 300 75 780 39 -10 600
+wait-frames 30
+capture lamps
+
+# Into the sun from the western hills, 3 m over the ground (the valley floor at (0, 300) is the
+# river, whose underwater fog the camera would show).
+phase into-sun
+fly -300 112 0 69 5 600
+wait-frames 30
+capture into-sun
+
+# From the southern hills, 15 m over the ground, north across the valley out to its draw range.
+phase long-shallow
+fly 0 116 -500 0 -3 600
+wait-frames 300
+capture long-shallow
+
+# Through the densest trees at eye height, west to east.
+phase tree-walk
+wait-frames 2
+camera 56 104.1 -736 90 -5
+wait-frames 30
+capture trees-start
+fly 96 105.8 -736 90 -5 60
+fly 136 103.2 -736 90 -5 60
+wait-frames 30
+capture trees-end
+wait-frames 2
+
+# Among the northern statics at eye height, a full turn.
+phase statics-turn
+camera -224 75.2 736 0 0
+wait-frames 300
+capture statics
+fly -224 75.2 736 360 0 480
+wait-frames 30
+capture statics-turned
+
+phase menu
+key escape
+wait-ms 3000
+capture menu-over-scene
+phase quit
+camera-off
+click 1558 26
+wait-ms 2000
+log dragon-flyover: confirming the quit
+click 1032 550
+wait-ms 30000
+end

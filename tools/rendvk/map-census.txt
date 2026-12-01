@@ -1,11 +1,11 @@
 # rend-rewrite map walk (M2.1 world census): Dalian Plant single player from the loaded-map screen
 # to a spawned USMC soldier at Construction Site, out of the spawn building, a still view, a full
-# turn, sky and ground, a short run. 1280x800 window. Run with --skip-intros and
+# turn, sky and ground, a short run. 1920x1080 window. Run with --skip-intros and
 # --singleplayer-map Dalian_plant (without --skip-intros the map does not load). BF2_INPUT_SCRIPT
 # format: docs/macos-c-input-script.md. "log phase NAME" lines split the census
 # (tools/rendvk/census.py --log).
 #
-# The HUD is 960x600 logical units at 16:10 (docs/widescreen-hud.md): screen = hud-click x 4/3.
+# The HUD is 1066.7x600 logical units at 16:9 (docs/widescreen-hud.md): screen = hud-click x 1.8.
 # Spawn positions inside the Construction Site group are random; the walk out of the building
 # assumes the usual one (opening to the left) and the census does not depend on it.
 #
@@ -19,17 +19,17 @@ log phase loaded
 wait-ms 6000
 capture loaded
 # JOIN GAME (Escape sometimes goes to the main menu instead, see play-combat.txt).
-click 1100 777
+click 1581 1049
 log phase spawn-screen
 wait-ms 5000
 capture spawn-screen
 # Kit 0 (Special Forces), Construction Site, DONE.
-hud-click 130 107
+hud-click 183 107
 wait-ms 1500
-hud-click 514 280
+hud-click 567 280
 wait-ms 1500
 capture spawn-point
-hud-click 790 547
+hud-click 855 547
 wait-ms 10000
 log phase spawned
 capture spawned

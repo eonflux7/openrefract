@@ -10,15 +10,15 @@ wait-log ingameMap.tga
 phase loaded
 wait-ms 6000
 # JOIN GAME.
-click 1100 777
+click 1581 1049
 wait-ms 5000
 phase spawn-screen
 # Kit 0 (Special Forces), Construction Site, DONE.
-hud-click 130 107
+hud-click 183 107
 wait-ms 1500
-hud-click 514 280
+hud-click 567 280
 wait-ms 1500
-hud-click 790 547
+hud-click 855 547
 wait-ms 3000
 phase play
 log play-spawned: the player has the input

@@ -2,7 +2,7 @@
 # scripted camera with the HUD off: a view down into the town, a pass over it, the four views of
 # karkand-views.txt, a long shallow view across the town out past its statics' cull distance (the
 # transparent bucket), a full turn at street level, then QUIT and YES from the in-game menu so the
-# renderer shuts down and logs its validation count. 1280x800 window. Run with --skip-intros and
+# renderer shuts down and logs its validation count. 1920x1080 window. Run with --skip-intros and
 # --singleplayer-map Strike_at_Karkand. Format: docs/macos-c-input-script.md; conventions as
 # flyover.txt.
 #
@@ -22,7 +22,7 @@ wait-log ingameMap.tga
 phase loaded
 wait-ms 6000
 # JOIN GAME.
-click 1100 777
+click 1581 1049
 wait-ms 5000
 phase spawn-screen
 exec renderer.drawHud 0
@@ -117,9 +117,9 @@ wait-ms 3000
 capture menu-over-scene
 phase quit
 camera-off
-click 1083 19
+click 1558 26
 wait-ms 2000
 log karkand-flyover: confirming the quit
-click 693 407
+click 1032 550
 wait-ms 30000
 end

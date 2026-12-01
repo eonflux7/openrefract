@@ -183,7 +183,9 @@ extra environment and the log lines it expects. Every run must also have no `[FR
 abort trace or segmentation fault, exit code 0, and 0 validation errors. The report gives each
 run's load times, phases, presents and validation count, plus a contact sheet of its captures. It
 also scores each capture against the script's baseline (`--baseline` saves one) and makes a
-side-by-side sheet of the captures that differ:
+side-by-side sheet of the captures that differ. The client runs at 1920x1080 (since M6.2; before it
+1280x800), the size the scripts' menu and HUD positions are written for; `--width` and `--height`
+change it for runs without clicks:
 
 ```sh
 tools/rendvk/run.py --list
@@ -245,7 +247,8 @@ surrounding terrain, a still view and a full turn at ground level, and (since M3
 shallow view across the plant, with a capture at each held view; it ends with QUIT and YES from the
 in-game menu, so the device is destroyed and logs its validation count. `fushe-flyover.txt` (FuShe
 Pass: clouds and hills) and `karkand-flyover.txt` (Strike at Karkand: a town on a 513 grid with a
-140 m view distance) fly the same kind of path on the other two maps M3.13 checks, each with a long
+140 m view distance) fly the same kind of path on the other two maps M3.13 checks, and since M6.2
+`dragon-flyover.txt` on Dragon Valley, M6's heavy map (the densest statics and trees), each with a long
 shallow view that reaches statics fading at their cull distance (the transparent bucket). Since
 M4.7 all three also walk at eye height (1.8 m over the heightmap cluster's heights) along a steep
 hillside, turn fully on it, and walk along roads, for the terrain's full-resolution near field;
@@ -2300,9 +2303,10 @@ Newest last. A decision that replaces an earlier one says so.
   refused (owner decision, M6.1).
 - 2026-12-01: Frame budget (M6). The test harness runs at 1920x1080, and M6 targets 100 fps there on
   the test machine (RTX 2060): a Release frame of at most 10 ms at the 95th percentile. Its maps are Dalian Plant, FuShe
-  Pass and Strike at Karkand, as before, and Kubra Dam as the heavy one: the longest view (600 m), the
-  lowest sun (13°, the longest shadows), 1,569 trees and 23 placed lamps (M6.1). Dragon Valley, the
-  densest level (3,251 objects), is the alternative (owner decision, M6.1).
+  Pass and Strike at Karkand, as before, and Dragon Valley as the heavy one: the densest level (1,703
+  statics, 1,548 trees), a 500 m view and 16 placed lamps. Kubra Dam (the longest view and the lowest
+  sun) was chosen first, but its archive has no single-player AI data, so it cannot be hosted as
+  single player (M6.2) (owner decision, M6.1).
 - 2026-12-01: Anti-aliasing (M6). Three settings: off, SMAA (a post filter on the tonemapped image)
   and temporal anti-aliasing (projection jitter, motion vectors from every opaque pass, a history
   resolved with a neighbourhood clamp, a mask for what has no motion vectors). No MSAA: every pass

@@ -133,7 +133,8 @@ class Run:
                "--content", str(CONTENT), "--state", str(AGENT / "state"),
                "--output-root", str(self.session), "--warm-cache", str(cache),
                "--purpose", f"run.py {self.name}",
-               "--seconds", str(self.args.seconds or self.script.seconds)]
+               "--seconds", str(self.args.seconds or self.script.seconds),
+               "--width", str(self.args.width), "--height", str(self.args.height)]
         if not self.script.intros:
             cmd.append("--skip-intros")
         game_map = self.args.map or self.script.map
@@ -382,6 +383,8 @@ def main():
     parser.add_argument("--no-build", action="store_true")
     parser.add_argument("--env", action="append", default=[], metavar="NAME=VALUE", help="extra environment, every run")
     parser.add_argument("--map", help="override the scripts' #@ map")
+    parser.add_argument("--width", type=int, default=1920, help="window width (the scripts' positions are for 1920x1080)")
+    parser.add_argument("--height", type=int, default=1080, help="window height")
     parser.add_argument("--expect", action="append", default=[], metavar="REGEX", help="extra expectation, every run")
     parser.add_argument("--show", action="append", default=[], metavar="REGEX", help="report matching log lines")
     parser.add_argument("--seconds", type=float, help="override the time limit of each run")

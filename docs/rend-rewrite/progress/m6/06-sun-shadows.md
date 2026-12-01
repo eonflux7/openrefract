@@ -21,6 +21,6 @@ Cascaded shadow maps for the sun (decision 2).
 ## Done when
 
 Shadows on the four maps from the ground and the air with no visible seam at the cascades' end or
-at the far mask, Kubra Dam's low sun included; their cost at 1080p in the notes; validation-clean.
+at the far mask, Dalian Plant's low sun (22 degrees) included; their cost at 1080p in the notes; validation-clean.
 
 ## Notes
