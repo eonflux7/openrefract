@@ -1,0 +1,129 @@
+# rend-rewrite session (M6.1): Dalian Plant single player (16 players with bots) with the HUD on,
+# through the screens and views a player reaches on foot, for the finish census: the loaded-map
+# screen, the spawn screen, the spawn (kit 0, Construction Site), the HUD while turning and walking,
+# the big map (M), the scoreboard (Tab), the squad and commander screen (Caps Lock), the commo rose
+# (Q), the rifle's zoom (right button), a burst of fire, the camera under the sea, and two minutes of
+# the scripted camera over the plant with the HUD still on while the bots fight. Run with
+# --skip-intros and --singleplayer-map Dalian_plant; BF2_REND_VK_CENSUS records what reaches the
+# stand-in. Bots move at random, so the counts differ from run to run. Format:
+# docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ seconds 800
+#@ expect-count 1 device destroyed after
+timeout 420
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+capture loaded
+# JOIN GAME.
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+capture spawn-screen
+# Kit 0 (Special Forces), Construction Site, DONE.
+hud-click 130 107
+wait-ms 1500
+hud-click 514 280
+wait-ms 1500
+hud-click 790 547
+wait-ms 10000
+
+phase hud
+capture hud
+move-rel 300 0
+wait-ms 1500
+capture hud-turned
+key w 3000
+wait-ms 500
+capture hud-walked
+
+phase map
+key m
+wait-ms 1500
+capture map-1
+key m
+wait-ms 1500
+capture map-2
+key m
+wait-ms 1500
+capture map-3
+
+phase scoreboard
+key-down tab
+wait-ms 1500
+capture scoreboard
+key-up tab
+wait-ms 500
+
+phase leader
+key capital
+wait-ms 2000
+capture leader
+key capital
+wait-ms 1000
+
+phase commo
+key-down q
+wait-ms 1500
+capture commo
+key-up q
+wait-ms 1000
+
+phase zoom
+key 3
+wait-ms 1500
+button-down 1
+wait-ms 1500
+capture zoom
+button-up 1
+wait-ms 1000
+
+phase fire
+move-rel 0 -200
+button-down 0
+wait-ms 300
+capture fire
+wait-ms 1500
+button-up 0
+wait-ms 1000
+capture fired
+
+phase underwater
+camera-fov 60
+camera 500 130 -150 90 8
+wait-frames 60
+capture underwater
+camera 420 160 -150 90 0
+wait-frames 30
+capture above-water
+
+phase fight
+camera -160 223 -160 0 -30
+wait-frames 30
+fly -60 223 -60 270 -30 1500
+capture fight-east
+fly -160 223 40 180 -30 1500
+capture fight-north
+fly -260 223 -60 90 -30 1500
+fly -160 223 -160 0 -30 1500
+capture fight-south
+wait-ms 60000
+capture fight-end
+camera-off
+wait-ms 3000
+capture back
+
+phase menu
+key escape
+wait-ms 3000
+capture menu
+phase quit
+click 1083 19
+wait-ms 2000
+log session: confirming the quit
+click 693 407
+wait-ms 30000
+end

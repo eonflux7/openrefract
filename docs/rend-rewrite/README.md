@@ -218,14 +218,20 @@ BF2_REND_VK_CENSUS=$PWD/census.txt BF2_INPUT_SCRIPT=$PWD/tools/rendvk/menu-walk.
 
 ### Content census
 
-Two scripts survey the vanilla content as the game reads it, without running it:
+Three scripts survey the vanilla content as the game reads it, without running it:
 `tools/rendvk/terrain_census.py` (M4.1: the heightmap cluster, `terraindata.raw` and the patches'
-maps) and `tools/rendvk/world_census.py` (M5.1: the placed trees and their templates, the
-undergrowth, the compiled roads, the water, and the particle and decal templates). Both take the mod
-directory and print a report; `--json` keeps everything, `--level` limits the levels, and
-`world_census.py --overdraw LEVEL` also rasterises grass and tree views with the textures' alpha to
+maps), `tools/rendvk/world_census.py` (M5.1: the placed trees and their templates, the
+undergrowth, the compiled roads, the water, and the particle and decal templates) and
+`tools/rendvk/finish_census.py` (M6.1: each level's sun, fog, draw range, flare and lightmaps, the
+placed lights and glows, the light-source templates and the bundled meshes' additive glows). Each
+takes the mod directory and prints a report; `--json` keeps everything, `--level` limits the levels,
+and `world_census.py --overdraw LEVEL` also rasterises grass and tree views with the textures' alpha to
 count the fragments a cut-out surface shades. `tools/rendvk/firefight.txt` is the run for live
 effect counts: Dalian Plant with bots, the player spawned, five minutes of a camera over the plant.
+`tools/rendvk/session.txt` (M6.1) goes through what a player reaches on foot with the HUD on (the
+spawn screen, the map, the scoreboard, the squad screen, the commo rose, a zoom, fire, under the sea,
+a fight); run with `--env 'BF2_REND_VK_CENSUS={session}/census.txt'` it lists what still reaches the
+D3D9 stand-in.
 
 ```sh
 tools/rendvk/world_census.py ~/games/openbf2/bf2/mods/bf2 --overdraw Dalian_plant --json world.json

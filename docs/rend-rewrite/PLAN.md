@@ -87,7 +87,7 @@ is out of scope: its pass stays logged and skipped.
 
 Tasks: [progress/m5-world.md](progress/m5-world.md)
 
-## M6: Retail finish (planned)
+## M6: Retail finish (active)
 
 Goal: everything retail shows draws through native systems, a full session works, and no Direct3D 9
 is left in the Vulkan build.
@@ -135,6 +135,8 @@ Kept as they are: retail's lightmaps as baked inputs (their occlusion and baked 
 sky dome, the instances' sun and sky visibility for content without lightmaps, the manual exposure.
 Occlusion culling moves here from M7 only if the stability run's frame times need it.
 
+Tasks: [progress/m6-retail-finish.md](progress/m6-retail-finish.md)
+
 ## M7: New look (planned)
 
 Goal: the look we want, physically based, leaving room for time of day, weather, volumetrics and
@@ -157,9 +159,9 @@ when M7 starts; it may split into two milestones then.
     retail maps; moving it redoes only the sun bake. Each map keeps its own mood.
   - *Directional*: sky visibility and bounce as L1 spherical harmonics per texel, so normal maps
     show in shade, relit at runtime by the sky's light and the sun's colour.
-  - *Local lights*: for the first pass retail's baked point light (the red channel, the only record:
-    vanilla levels ship no placed lights) is carried into the new bake; maps re-author their lights
-    as native placed lights later.
+  - *Local lights*: for the first pass retail's baked point light (the red channel) is carried into
+    the new bake; maps re-author their lights as native placed lights later. Vanilla levels place
+    lights only as the small lamps the glow bundles carry (up to 107 per level, M6.1).
   - *A sparse probe volume* for everything not lightmapped (vehicles, soldiers, foliage, particles,
     later volumetric fog), with leak prevention: interiors matter, replacing the bundled meshes'
     chosen sky visibility under a roof.
