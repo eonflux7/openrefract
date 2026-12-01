@@ -97,7 +97,10 @@ per-cluster culling or a visibility buffer decided alongside it, cascaded shadow
 occlusion, anti-aliasing, fog, glow and the sun flare, a physical sky and atmosphere with clouds
 (replacing the sky dome), reflections (screen-space over the captured sky cube, with local probes
 and ray tracing unlikely, since the renderer targets mid-budget PCs), and tonemapping are in, and the visual
-direction is settled. The exact list is decided when M6 starts. M6 also
+direction is settled. The exact list is decided when M6 starts. Also to decide then: water
+interaction (boat wakes, splashes, ripples round swimmers) as a small local simulation that follows
+the camera and vehicles and adds to M5.11's FFT normals, and whether the water surface may move,
+which needs a mask for the water inside boat hulls. M6 also
 decides what replaces the retail baked lighting, if anything: keeping retail's lightmaps (with
 their sun shadow giving way to the cascaded shadows), our own bake tool, or runtime global
 illumination. It also sets the draw distance together with the fog; the fog itself is decided
