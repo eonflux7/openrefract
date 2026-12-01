@@ -37,31 +37,38 @@ constexpr float kGamma = 2.2f;
 // TerrainShader_Hi.fx's vTexScale.y: the side planes' v per unit of height.
 constexpr float kSideV = -0.0061514801f;
 
-// Roughness by the detail texture's name (decision 11). Tuned by eye.
+// Roughness and specular occlusion by the detail texture's name (decision 11 as amended). Retail's
+// terrain has no gloss; the specular occlusion is how much of its reflection a surface's small-scale
+// geometry hides: most for grass and other vegetation, least for wet and smooth surfaces. Tuned by
+// eye.
 struct SurfaceClass
 {
     const char* pattern;
     float roughness;
+    float specularOcclusion;
 };
 const SurfaceClass kClasses[] = {
-    {"tarmac", 0.8f}, {"concrete", 0.8f}, {"cobble", 0.8f}, {"rock", 0.85f}, {"stone", 0.85f},
-    {"snow", 0.6f},   {"mud", 0.8f},      {"sand", 0.9f},   {"beach", 0.9f}, {"gravel", 0.9f},
+    {"tarmac", 0.8f, 0.5f},  {"concrete", 0.8f, 0.5f}, {"cobble", 0.8f, 0.5f}, {"rock", 0.85f, 0.5f},
+    {"stone", 0.85f, 0.5f},  {"snow", 0.6f, 0.8f},     {"mud", 0.8f, 0.6f},    {"sand", 0.9f, 0.4f},
+    {"beach", 0.9f, 0.4f},   {"gravel", 0.9f, 0.4f},
 };
-constexpr float kDefaultRoughness = 0.95f;  // grass, dirt, leaves, fields
-constexpr float kWetRoughness = 0.35f;      // the environment-mapped layers
+const SurfaceClass kDefaultClass = {"", 0.95f, 0.35f};  // grass, dirt, leaves, fields
+const SurfaceClass kWetClass = {"", 0.35f, 1.0f};       // the environment-mapped layers
+constexpr float kDefaultRoughness = 0.95f;              // kDefaultClass's, also the far terrain's
+constexpr float kDefaultSpecularOcclusion = 0.35f;
 
-float roughnessOf(const dx9rend::EngineTexture* texture, bool wet)
+const SurfaceClass& surfaceClass(const dx9rend::EngineTexture* texture, bool wet)
 {
     if (wet)
-        return kWetRoughness;
+        return kWetClass;
     if (!texture)
-        return kDefaultRoughness;
+        return kDefaultClass;
     std::string name(texture->name);
     std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
     for (const SurfaceClass& c : kClasses)
         if (name.find(c.pattern) != std::string::npos)
-            return c.roughness;
-    return kDefaultRoughness;
+            return c;
+    return kDefaultClass;
 }
 
 gfx::Texture gpu(void* texture)
@@ -153,6 +160,7 @@ mt::Desc patchDesc(const geom::Terrain& t, const Key& k, const TerrainMaps& maps
     // detail, which the native terrain does not have.
     variations(t, d, patch, farTopTiling(t), t.m_farSideTiling.x);
     d.farRoughness = kDefaultRoughness;
+    d.farSpecularOcclusion = kDefaultSpecularOcclusion;
     d.triplanarThresholds[0] = 0.2f;
     d.triplanarThresholds[1] = 0.5f;
     d.triplanarThresholds[2] = 0.2f;
@@ -170,6 +178,7 @@ mt::Desc patchDesc(const geom::Terrain& t, const Key& k, const TerrainMaps& maps
         // Retail's layers fade into the macro colour.
         l.farColourFromMean = false;
         l.farRoughness = kDefaultRoughness;
+        l.farSpecularOcclusion = kDefaultSpecularOcclusion;
         if (!r)
             continue;
         l.colour = gpu(r->texture);
@@ -179,7 +188,9 @@ mt::Desc patchDesc(const geom::Terrain& t, const Key& k, const TerrainMaps& maps
         if (r->sideNormalTexture != r->normalTexture)
             l.sideNormal = gpu(r->sideNormalTexture);
         l.colourFactor[0] = l.colourFactor[1] = l.colourFactor[2] = kDetailFactor;
-        l.roughness = roughnessOf(static_cast<const dx9rend::EngineTexture*>(r->texture), r->envMap != 0);
+        const SurfaceClass& c = surfaceClass(static_cast<const dx9rend::EngineTexture*>(r->texture), r->envMap != 0);
+        l.roughness = c.roughness;
+        l.specularOcclusion = c.specularOcclusion;
         l.mapping.projection = r->planeMap ? mt::Projection::triplanar : mt::Projection::top;
         l.mapping.topScale = r->topTiling / patch;
         l.mapping.sideScale[0] = r->sideTiling.x / patch;
@@ -204,6 +215,7 @@ mt::Desc ringDesc(const geom::Terrain& t, const TerrainMaps& maps)
                static_cast<float>(patches * t.m_farSideTiling.x / quarter));
     d.variations[0].nearStrength = 1.0f;
     d.farRoughness = kDefaultRoughness;
+    d.farSpecularOcclusion = kDefaultSpecularOcclusion;
     d.triplanarThresholds[0] = 0.2f;
     d.triplanarThresholds[1] = 0.5f;
     d.triplanarThresholds[2] = 0.2f;

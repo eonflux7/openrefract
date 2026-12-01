@@ -62,6 +62,10 @@ Owner decisions of 2026-11-27 and 2026-11-28. The full entries, dated, are in th
     mask, so any conversion is a guess. Materials are classed by their texture paths and tuned by
     eye; metalness is 0 except for bare metal. Static content is not searched for gloss; the bundled
     meshes' gloss in the colour map's alpha varies roughness within the class's range.
+    *Amended 2026-12-01 (progress/m5-world.md, notes):* retail's gloss is read as a smoothness mask
+    wherever retail reads it (the static detail map's alpha or StaticGloss; the bundled colour or
+    normal map's alpha or StaticGloss) and moves roughness and specular occlusion together within
+    each class's range; every class also sets a specular occlusion.
 12. **Compact terrain is ported only if vanilla uses it** (M3.10).
 13. **The lightmap's sun shadow is temporary.** It gives way to cascaded shadows whatever M6 decides
     about baked lighting; only the occlusion and indirect channels can stay.

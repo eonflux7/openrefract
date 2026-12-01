@@ -41,19 +41,21 @@ constexpr uint8_t kNoJoint = 0xFF;
 // retail's finalizeMaterials sets them for its alpha materials (alphaTestRef 127, no culling).
 constexpr float kAlphaRef = 127.0f / 255.0f;
 
-// Roughness by the colour texture's and the template's paths (decision 11). Vanilla's skinned
-// textures are one atlas per soldier kit, head, flag or prop, so the classes are coarse; metalness
-// is 0 and retail's gloss (the normal map's alpha) is not read. Tuned by eye.
+// Roughness and specular occlusion by the colour texture's and the template's paths (decision 11
+// as amended). Vanilla's skinned textures are one atlas per soldier kit, head, flag or prop, so the
+// classes are coarse; metalness is 0 and retail's gloss (the normal map's alpha) is not read. The
+// specular occlusion is below 1 for fabric, whose fibres hide much of its reflection. Tuned by eye.
 struct SurfaceClass
 {
     const char* pattern;
     float roughness;
+    float specularOcclusion;
 };
 const SurfaceClass kClasses[] = {
-    {"head", 0.5f},  {"flag", 0.85f}, {"cloth", 0.85f}, {"parachute", 0.8f},
-    {"antenna", 0.6f}, {"oil_pump", 0.6f},
+    {"head", 0.5f, 0.8f},      {"flag", 0.85f, 0.4f},     {"cloth", 0.85f, 0.4f}, {"parachute", 0.8f, 0.5f},
+    {"antenna", 0.6f, 0.8f},   {"oil_pump", 0.6f, 0.8f},
 };
-const SurfaceClass kDefaultClass = {"", 0.7f};
+const SurfaceClass kDefaultClass = {"", 0.7f, 0.5f};  // soldier kits: mostly fabric
 
 std::string lower(const char* s)
 {
@@ -188,6 +190,7 @@ material::standard::Desc standardDesc(const geom::SkinnedMeshTemplate& t, const 
     else if (part.normalMap)
         d.normal = texture::of(part.normalMap);
     d.roughness[0] = d.roughness[1] = part.roughness;
+    d.specularOcclusion[0] = d.specularOcclusion[1] = part.specularOcclusion;
     d.metalness = 0.0f;
     const std::map<uint32_t, std::string>::const_iterator technique =
         t.m_import.techniques.find(techniqueKey(part.geom, part.lod, part.index));
@@ -593,11 +596,12 @@ void skinnedIndices(geom::SkinnedMeshTemplate& t, const uint16_t* indices, uint3
                 part.objectSpaceNormal = normal.objectSpace;
                 if (normal.texture)
                     part.normalMapPath = normal.texture->name;
-                part.roughness = surfaceClass(!material.textures.empty() && material.textures[0]
-                                                  ? material.textures[0]->name.c_str()
-                                                  : nullptr,
-                                              t.m_path.c_str())
-                                     .roughness;
+                const SurfaceClass& surface = surfaceClass(!material.textures.empty() && material.textures[0]
+                                                               ? material.textures[0]->name.c_str()
+                                                               : nullptr,
+                                                           t.m_path.c_str());
+                part.roughness = surface.roughness;
+                part.specularOcclusion = surface.specularOcclusion;
                 part.vertexOffset = static_cast<int32_t>(material.vertexStart);
                 part.firstIndex = material.indexStart;
                 part.indexCount = lists ? material.primitiveCount * 3u : 0u;

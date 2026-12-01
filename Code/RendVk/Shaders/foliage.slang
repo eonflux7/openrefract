@@ -80,6 +80,7 @@ public SurfaceInputs evaluateFoliage(FoliageSurface m, SurfacePoint point, float
     s.volumeNormal = volumeNormal;
     s.roughness = lerp(m.surface.x, m.surface.y, orm.g);
     s.metalness = 0.0;
+    s.specularOcclusion = m.reflection.x;
     s.occlusion = lerp(1.0, orm.r, m.surface.z) * lerp(1.0, vertexOcclusion, m.surface.w);
 
     s.alpha = 1.0;

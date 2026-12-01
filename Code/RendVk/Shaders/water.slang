@@ -146,6 +146,7 @@ public WaterShade shadeWater(FrameConstants f, WaterSurface m, float3 world, flo
     s.roughness = waves.roughness;
     s.metalness = 0.0;
     s.occlusion = 1.0;
+    s.specularOcclusion = 1.0;
     s.transmission = float3(0.0, 0.0, 0.0);
     s.reflectance = kWaterF0;
     s.clipped = false;

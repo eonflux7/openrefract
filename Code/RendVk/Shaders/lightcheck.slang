@@ -52,6 +52,7 @@ float4 psMain(float4 position : SV_Position) : SV_Target0
     s.roughness = c.surface.x;
     s.metalness = c.base.a;
     s.occlusion = c.surface.y;
+    s.specularOcclusion = c.view.w;
     s.clipped = false;
     LightInputs li;
     li.shadow = c.surface.z;

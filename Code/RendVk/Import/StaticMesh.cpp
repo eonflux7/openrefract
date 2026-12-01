@@ -14,6 +14,7 @@
 #include "../Material/Foliage.h"
 #include "../Material/Standard.h"
 #include "../Scene/Scene.h"
+#include "../Texture/Formats.h"
 #include "../Texture/Texture.h"
 
 #include <algorithm>
@@ -54,24 +55,33 @@ enum Slot
     slotCrackNormal = 6,
 };
 
-// Roughness and metalness by the material's texture paths (decision 11). Retail's gloss is a
-// specular-strength mask, so nothing in the content gives either; vanilla's static textures are
-// mostly shared atlases, so the classes are coarse. The first pattern found in the base texture's
-// path, else the detail texture's, else the template's, wins. Tuned by eye.
+// Roughness, specular occlusion and metalness by the material's texture paths and its gloss
+// (decision 11 as amended). Retail's gloss is a smoothness mask: the detail map's alpha where the
+// material has a detail map and no alpha test, else its StaticGloss (RaShaderSTM.fx,
+// getCompositeDiffuse). A smooth surface is both glossier and less hidden by its small-scale
+// geometry, so the gloss moves the roughness and the specular occlusion together, from each
+// class's values at gloss 0 to those at gloss 1. Vanilla's static textures are mostly shared
+// atlases, so the classes are coarse. The first pattern found in the base texture's path, else the
+// detail texture's, else the template's, wins. Tuned by eye.
 struct SurfaceClass
 {
     const char* pattern;
-    float roughness;
+    float roughness[2];  // at gloss 0 and 1
+    float occlusion[2];  // the specular occlusion, likewise
     float metalness;
 };
 const SurfaceClass kClasses[] = {
-    {"glass", 0.08f, 0.0f},    {"mirror", 0.08f, 0.0f},    {"water", 0.08f, 0.0f},
-    {"tarmac", 0.85f, 0.0f},   {"road", 0.85f, 0.0f},      {"rock", 0.9f, 0.0f},
-    {"stone", 0.9f, 0.0f},     {"concrete", 0.85f, 0.0f},  {"vegitation", 0.8f, 0.0f},
-    {"carrier", 0.55f, 0.0f},  {"hull", 0.55f, 0.0f},      {"vehicles", 0.55f, 0.0f},
-    {"wreck", 0.6f, 0.0f},     {"train", 0.6f, 0.0f},
+    {"glass", {0.08f, 0.08f}, {1.0f, 1.0f}, 0.0f},      {"mirror", {0.08f, 0.08f}, {1.0f, 1.0f}, 0.0f},
+    {"water", {0.08f, 0.08f}, {1.0f, 1.0f}, 0.0f},      {"tarmac", {0.9f, 0.65f}, {0.35f, 0.8f}, 0.0f},
+    {"road", {0.9f, 0.65f}, {0.35f, 0.8f}, 0.0f},       {"rock", {0.9f, 0.65f}, {0.35f, 0.8f}, 0.0f},
+    {"stone", {0.9f, 0.65f}, {0.35f, 0.8f}, 0.0f},      {"concrete", {0.9f, 0.6f}, {0.35f, 0.85f}, 0.0f},
+    {"vegitation", {0.9f, 0.6f}, {0.35f, 0.8f}, 0.0f},  {"carrier", {0.8f, 0.4f}, {0.45f, 1.0f}, 0.0f},
+    {"hull", {0.8f, 0.4f}, {0.45f, 1.0f}, 0.0f},        {"vehicles", {0.8f, 0.4f}, {0.45f, 1.0f}, 0.0f},
+    {"wreck", {0.9f, 0.65f}, {0.3f, 0.7f}, 0.0f},       {"train", {0.85f, 0.45f}, {0.4f, 1.0f}, 0.0f},
 };
-const SurfaceClass kDefaultClass = {"", 0.75f, 0.0f};
+const SurfaceClass kDefaultClass = {"", {0.9f, 0.5f}, {0.4f, 1.0f}, 0.0f};
+// Leaves (foliageDesc): their wax reflects, but a crown hides most of it among its leaves.
+constexpr float kLeafSpecularOcclusion = 0.4f;
 
 std::string lower(const std::string& s)
 {
@@ -206,7 +216,15 @@ struct Source
     bool normalOnDetail = false;
     bool cutout = false;
     const char* paths[3] = {nullptr, nullptr, nullptr};
+    // Retail's gloss: the detail map's alpha (glossFromDetail), else the constant.
+    bool glossFromDetail = false;
+    float gloss = 0.1f;
 };
+
+float mix(const float v[2], float t)
+{
+    return v[0] + (v[1] - v[0]) * t;
+}
 
 Source readSource(const geom::StaticMeshTemplate& t, const geom::StaticMeshMaterial& m)
 {
@@ -249,6 +267,10 @@ Source readSource(const geom::StaticMeshTemplate& t, const geom::StaticMeshMater
     s.paths[0] = base ? base->name.c_str() : nullptr;
     s.paths[1] = detail ? detail->name.c_str() : nullptr;
     s.paths[2] = t.m_path.c_str();
+    // The gloss: the detail map's alpha without an alpha test, else StaticGloss. A detail map whose
+    // format has no alpha would give full gloss everywhere; it takes the constant instead.
+    s.gloss = reinterpret_cast<const geom::RaMaterialParameters*>(m.m_parameters)->staticGloss.value;
+    s.glossFromDetail = s.detailSet >= 0 && !s.cutout && detail && texture::hasAlpha(detail->format);
     return s;
 }
 
@@ -263,8 +285,20 @@ material::standard::Desc standardDesc(const geom::StaticMeshTemplate& t, const S
         d.detailNormal = s.normal;
     else
         d.normal = s.normal;
-    d.roughness[0] = d.roughness[1] = c.roughness;
     d.metalness = c.metalness;
+    if (s.glossFromDetail)
+    {
+        d.mask = material::standard::Desc::Mask::detailAlpha;
+        d.roughness[0] = c.roughness[0];
+        d.roughness[1] = c.roughness[1];
+        d.specularOcclusion[0] = c.occlusion[0];
+        d.specularOcclusion[1] = c.occlusion[1];
+    }
+    else
+    {
+        d.roughness[0] = d.roughness[1] = mix(c.roughness, s.gloss);
+        d.specularOcclusion[0] = d.specularOcclusion[1] = mix(c.occlusion, s.gloss);
+    }
     d.texcoordSet = 0;
     d.detailTexcoordSet = static_cast<uint8_t>(s.detailSet > 0 ? s.detailSet : 0);
     d.state.alpha = s.cutout ? material::AlphaMode::cutout : material::AlphaMode::opaque;
@@ -279,7 +313,17 @@ gpu::StaticLayers layersBlock(const geom::StaticMeshTemplate& t, const Source& s
 {
     const SurfaceClass& c = surfaceClass(s.paths);
     gpu::StaticLayers b{};
-    b.surface = {c.roughness, c.metalness, 0.5f, 1.0f};
+    b.surface = {0.0f, c.metalness, 0.5f, 1.0f};
+    if (s.glossFromDetail)
+    {
+        b.options.y = gpu::kStaticLayersMaskDetailAlpha;
+        b.reflection = {c.roughness[0], c.roughness[1], c.occlusion[0], c.occlusion[1]};
+    }
+    else
+    {
+        const float r = mix(c.roughness, s.gloss), o = mix(c.occlusion, s.gloss);
+        b.reflection = {r, r, o, o};
+    }
     b.sets = {uint32_t(s.baseSet), uint32_t(s.detailSet > 0 ? s.detailSet : 0), uint32_t(s.dirtSet > 0 ? s.dirtSet : 0),
               uint32_t(s.crackSet > 0 ? s.crackSet : 0)};
     b.options.x = !s.normal ? gpu::kStaticLayersNormalNone
@@ -320,6 +364,7 @@ material::foliage::Desc foliageDesc(const geom::StaticMeshTemplate& t, const Sou
     d.baseColour = s.base;
     d.texcoordSet = 0;
     d.roughness[0] = d.roughness[1] = 0.8f;
+    d.specularOcclusion = kLeafSpecularOcclusion;
     d.transmissionColour[0] = 1.0f;
     d.transmissionColour[1] = 1.0f;
     d.transmissionColour[2] = 0.6f;
@@ -804,10 +849,10 @@ void staticMaterials(geom::StaticMeshTemplate& t)
             ++failed;
         else if (material::model(part.instance) == water::model())
             ++g_totals.water;
-        else if (material::model(part.instance) == layersModel())
-            ++layers;
         else if (material::model(part.instance) == material::foliage::model())
             ++foliage;
+        else if (material::model(part.instance) == layersModel())
+            ++layers;
         else
             ++standard;
     }
@@ -906,7 +951,7 @@ void refresh()
     if (images == g_imagesSeen)
         return;
     g_imagesSeen = images;
-    uint32_t parts = 0;
+    uint32_t parts = 0, glossMasked = 0;
     bool roads = false;
     for (geom::StaticMeshTemplate* t : live())
     {
@@ -914,6 +959,8 @@ void refresh()
         for (StaticPart& part : t->m_import.parts)
         {
             translate(*t, part);
+            if (part.material && readSource(*t, *part.material).glossFromDetail)
+                ++glossMasked;
             gpuscene::setMaterial(t->m_import.mesh, part.scenePart, part.instance);
             for (const StaticPart::Level& level : part.levels)
                 gpuscene::setMaterial(t->m_import.mesh, level.scenePart, part.instance);
@@ -926,8 +973,10 @@ void refresh()
     static uint32_t refreshes = 0;
     if (parts && ++refreshes <= 4)
     {
-        std::fprintf(stderr, "[rend-vk] import: textures got images; %u static-mesh material instances rebuilt%s\n", parts,
-                     refreshes == 4 ? " (further ones are not logged)" : "");
+        std::fprintf(stderr,
+                     "[rend-vk] import: textures got images; %u static-mesh material instances rebuilt, %u with "
+                     "their gloss from the detail map's alpha%s\n",
+                     parts, glossMasked, refreshes == 4 ? " (further ones are not logged)" : "");
         std::fflush(stderr);
     }
 }

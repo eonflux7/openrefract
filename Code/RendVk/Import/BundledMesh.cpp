@@ -12,6 +12,7 @@
 #include "../Lod/Lod.h"
 #include "../Material/Standard.h"
 #include "../Mesh/Mesh.h"
+#include "../Texture/Formats.h"
 #include "../Texture/Texture.h"
 
 #include <algorithm>
@@ -42,24 +43,32 @@ constexpr int kKindAlphaTest = 2;
 constexpr float kAlphaRef = 127.0f / 255.0f;
 constexpr float kBrightnessRef = 15.0f / 255.0f;
 
-// Roughness by the material's texture paths and its gloss (decision 11). Retail's gloss is a
-// specular-strength mask: where a `colormapgloss` technique stores it in the colour map's alpha, it
-// varies the roughness from `rough` (no gloss) to `smooth` (full gloss); elsewhere the material is
-// `flat`. Vanilla's bundled textures are one atlas per vehicle or weapon, so the classes are
-// coarse; metalness is 0 (painted surfaces). Tuned by eye.
+// Roughness and specular occlusion by the material's texture paths and its gloss (decision 11 as
+// amended). Retail's gloss is a smoothness mask: the colour map's alpha with a `colormapgloss`
+// technique, else the normal map's alpha, else the template's StaticGloss for the material
+// (RaShaderBM.fx; getSpecularStaticGloss, 0.15 unless the content sets it, up to 4 for some
+// windows, taken at most 1). A smooth surface is both glossier and less hidden by its small-scale
+// geometry, so the gloss moves the roughness and the specular occlusion together, from each class's
+// values at gloss 0 to those at gloss 1. Vanilla's bundled textures are one atlas per vehicle or
+// weapon, so the classes are coarse; metalness is 0 (painted surfaces). Tuned by eye.
 struct SurfaceClass
 {
     const char* pattern;
-    float rough;
-    float smooth;
-    float flat;
+    float roughness[2];  // at gloss 0 and 1
+    float occlusion[2];  // the specular occlusion, likewise
 };
 const SurfaceClass kClasses[] = {
-    {"glass", 0.15f, 0.05f, 0.08f},  {"window", 0.15f, 0.05f, 0.08f}, {"scope", 0.15f, 0.05f, 0.08f},
-    {"zoom", 0.15f, 0.05f, 0.08f},   {"wreck", 0.9f, 0.6f, 0.85f},    {"cockpit", 0.7f, 0.35f, 0.6f},
-    {"handheld", 0.7f, 0.3f, 0.55f},
+    {"glass", {0.08f, 0.08f}, {1.0f, 1.0f}},    {"window", {0.08f, 0.08f}, {1.0f, 1.0f}},
+    {"scope", {0.08f, 0.08f}, {1.0f, 1.0f}},    {"zoom", {0.08f, 0.08f}, {1.0f, 1.0f}},
+    {"wreck", {0.9f, 0.65f}, {0.3f, 0.7f}},     {"cockpit", {0.8f, 0.45f}, {0.4f, 1.0f}},
+    {"handheld", {0.8f, 0.45f}, {0.35f, 1.0f}},
 };
-const SurfaceClass kDefaultClass = {"", 0.75f, 0.3f, 0.6f};
+const SurfaceClass kDefaultClass = {"", {0.85f, 0.45f}, {0.4f, 1.0f}};
+
+float mix(const float v[2], float t)
+{
+    return v[0] + (v[1] - v[0]) * t;
+}
 
 std::string lower(const char* s)
 {
@@ -116,6 +125,8 @@ struct Source
 {
     gfx::Texture colour, normal, gi;
     bool gloss = false;        // `colormapgloss`: the colour map's alpha is the gloss
+    bool normalGloss = false;  // else the normal map's alpha is, where its format has one
+    float staticGloss = 0.15f; // else this constant, 0..1
     bool animated = false;     // `animated`: the texture coordinates are animated
     bool additive = false;     // `alpha_one`: the additive glows, not drawn (below)
     int kind = 0;
@@ -123,7 +134,7 @@ struct Source
     const char* colourPath = nullptr;
 };
 
-Source readSource(const geom::BundledMeshMaterial& m)
+Source readSource(const geom::BundledMeshMaterial& m, float staticGloss)
 {
     Source s;
     const geom::BundledMeshState* const state = m.m_state;
@@ -143,7 +154,11 @@ Source readSource(const geom::BundledMeshMaterial& m)
     // The normal map is texture 1 when its name ends in _b.dds (BundledMeshStateManager::read); the
     // state manager leaves it unloaded at the lower shader qualities.
     if (state->m_normalMap && textures.size() > 1 && textures[1])
+    {
         s.normal = texture::of(textures[1]);
+        s.normalGloss = !s.gloss && texture::hasAlpha(textures[1]->format);
+    }
+    s.staticGloss = std::min(std::max(staticGloss, 0.0f), 1.0f);
     // The GI map: retail binds the last texture whenever a texture past the first is neither the
     // normal map nor the SpecularLUT (finalizeMaterials). Where that last texture is the LUT itself
     // (a non-_b map in slot 1), retail multiplies by the LUT; here there is no GI map then.
@@ -168,14 +183,19 @@ material::standard::Desc standardDesc(const geom::BundledMeshTemplate& t, const 
     // here, in every light, as a detail colour on the same set.
     d.detailColour = s.gi;
     d.detailTexcoordSet = 0;
-    if (s.gloss)
+    if (s.gloss || s.normalGloss)
     {
-        d.roughnessFromBaseAlpha = true;
-        d.roughness[0] = c.rough;
-        d.roughness[1] = c.smooth;
+        d.mask = s.gloss ? material::standard::Desc::Mask::baseAlpha : material::standard::Desc::Mask::normalAlpha;
+        d.roughness[0] = c.roughness[0];
+        d.roughness[1] = c.roughness[1];
+        d.specularOcclusion[0] = c.occlusion[0];
+        d.specularOcclusion[1] = c.occlusion[1];
     }
     else
-        d.roughness[0] = d.roughness[1] = c.flat;
+    {
+        d.roughness[0] = d.roughness[1] = mix(c.roughness, s.staticGloss);
+        d.specularOcclusion[0] = d.specularOcclusion[1] = mix(c.occlusion, s.staticGloss);
+    }
     d.metalness = 0.0f;
     if (s.animated && t.m_import.animatedTexcoords)
         d.animationSet = 1;
@@ -208,7 +228,7 @@ Totals g_totals;
 // flares are (M6).
 void translate(const geom::BundledMeshTemplate& t, BundledPart& part)
 {
-    const Source s = readSource(*part.material);
+    const Source s = readSource(*part.material, part.staticGloss);
     if (s.additive)
         return;
     const material::standard::Desc d = standardDesc(t, s);
@@ -487,12 +507,15 @@ void bundledIndices(geom::BundledMeshTemplate& t, const uint16_t* indices, uint3
         material::destroy(part.instance);
     imported.parts.clear();
     bool strips = false;
-    for (const auto& lods : t.m_materials)
-        for (const auto& materials : lods)
-            for (const geom::BundledMeshMaterial* m : materials)
+    for (size_t g = 0; g < t.m_materials.size(); ++g)
+        for (size_t l = 0; l < t.m_materials[g].size(); ++l)
+            for (size_t i = 0; i < t.m_materials[g][l].size(); ++i)
             {
+                const geom::BundledMeshMaterial* const m = t.m_materials[g][l][i];
                 BundledPart part;
                 part.material = m;
+                part.staticGloss = t.getSpecularStaticGloss(static_cast<int>(g), static_cast<int>(l),
+                                                            static_cast<unsigned char>(i));
                 if (m)
                 {
                     part.vertexOffset = static_cast<int32_t>(m->m_vertexStart);

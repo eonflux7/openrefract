@@ -11,9 +11,14 @@
 //   darken);
 // - normal = the detail normal map reoriented onto the base normal map (both tangent-space, scaled
 //   by their normal scales), in the surface's tangent frame;
-// - roughness = mix(roughness[0], roughness[1], ORM green, or the base colour's alpha);
+// - roughness = mix(roughness[0], roughness[1], ORM green, or the mask);
 //   metalness = metalness * ORM blue;
-//   occlusion = mix(1, ORM red, occlusionStrength).
+//   occlusion = mix(1, ORM red, occlusionStrength);
+// - specular occlusion = specularOcclusion[1], or mix(specularOcclusion[0], specularOcclusion[1],
+//   the mask) (SurfaceInputs.specularOcclusion);
+// - the mask, when it has a source, is the base colour texture's alpha or the detail colour
+//   texture's or the normal map's (Mask): one smoothness channel that moves the roughness and the specular occlusion
+//   together, as a smooth surface is both glossier and less hidden by its small-scale geometry.
 //
 // A texture left null is absent and takes its neutral value (Blocks.h). Colour textures (base and
 // detail colour) are sampled through their sRGB views: a colour texture whose format has none is
@@ -48,11 +53,21 @@ struct Desc
     float normalScale = 1.0f;
     float detailNormalScale = 1.0f;
     float alphaCutoff = 0.5f;  // AlphaMode::cutout
+    // The specular occlusion, 0..1 (SurfaceInputs.specularOcclusion): at mask 0 and 1 with a mask,
+    // otherwise [1] alone.
+    float specularOcclusion[2] = {1.0f, 1.0f};
 
-    // Where roughness and alpha come from (Blocks.h, kStandard*): the roughness from the base
-    // colour texture's alpha rather than the ORM texture's green, and the alpha from the base
-    // colour's brightness.
-    bool roughnessFromBaseAlpha = false;
+    // The mask's source (Blocks.h, kStandardMask*). With the base colour's alpha, the alpha is the
+    // base colour factor's alone.
+    enum class Mask : uint8_t
+    {
+        none,
+        baseAlpha,
+        detailAlpha,
+        normalAlpha,
+    };
+    Mask mask = Mask::none;
+    // The alpha from the base colour's brightness (kStandardAlphaFromBrightness).
     bool alphaFromBrightness = false;
 
     // Texture coordinates: the set the geometry provides (0 to 7) and its transform, uv * xy + zw.

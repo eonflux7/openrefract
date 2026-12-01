@@ -122,6 +122,11 @@ full-update radius, so they are not seen to stop updating; statics show beyond i
 M5.12's crossfade is retuned under the haze.
 Checked with moving objects, after finding out whether the server sends clients the state of far
 objects at all.
+Materials, beside the look (2026-12-01, M5 notes on the plastic look): roughness widened at import
+by the normal map's variance within each mip (Toksvig), so bumpy detail reads rough at a distance
+and distant highlights stop shimmering; and optional per-material overrides, so content that ships
+its own PBR maps (an ORM texture, a mask) replaces the converted values of decision 11 while retail
+content keeps its conversion.
 
 ## M7: Playable (planned)
 

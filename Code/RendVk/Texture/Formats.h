@@ -47,6 +47,21 @@ enum D3DFormat : uint32_t
     d3dATI1 = 0x31495441u,  // MAKEFOURCC('A', 'T', 'I', '1')
 };
 
+// Whether D3D9 format `d3dFormat` has an alpha channel. One without (DXT1 among them: its 1-bit
+// alpha is not used by the content) reads alpha as 1.
+inline bool hasAlpha(uint32_t d3dFormat)
+{
+    switch (d3dFormat)
+    {
+    case d3dA8R8G8B8: case d3dA1R5G5B5: case d3dA4R4G4B4: case d3dA8: case d3dA2B10G10R10:
+    case d3dA8B8G8R8: case d3dA8L8: case d3dA16B16G16R16F: case d3dA32B32G32R32F:
+    case d3dDXT2: case d3dDXT3: case d3dDXT4: case d3dDXT5:
+        return true;
+    default:
+        return false;
+    }
+}
+
 // The GPU format a texture of D3D9 format `d3dFormat` is stored in, and the swizzle that makes it
 // read as D3D9 reads that format: opaque alpha for the formats without alpha, luminance and alpha
 // for L8, A8 and A8L8, the component order of A4R4G4B4. False for formats with no GPU format.

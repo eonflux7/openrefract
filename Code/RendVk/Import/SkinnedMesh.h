@@ -66,6 +66,7 @@ struct SkinnedPart
     bool objectSpaceNormal = false;  // the normal map is an object-space one (`_b_os`)
     std::string normalMapPath;       // for logs
     float roughness = 0.7f;          // the surface class's
+    float specularOcclusion = 0.5f;  // likewise
 
     struct Level
     {

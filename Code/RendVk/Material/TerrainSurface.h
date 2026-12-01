@@ -17,9 +17,10 @@
 //   roughness, the geometry's normal;
 // - the fade, f = clamp((view distance - fadeStart) / (fadeEnd - fadeStart), 0, 1), takes each
 //   layer towards its far values: colour_i = mix(colourFactor * colour texture, farColour, f),
-//   roughness_i = mix(roughness, farRoughness_i, f); detail colour = sum(weight * colour_i) + r,
-//   detail roughness likewise; the far colour is by default the colour texture's mean (its last
-//   mip) times the factor, the far roughness the layer's own;
+//   roughness_i = mix(roughness, farRoughness_i, f), specular occlusion_i likewise; detail colour =
+//   sum(weight * colour_i) + r, detail roughness and specular occlusion likewise (the far values
+//   for the remainder); the far colour is by default the colour texture's mean (its last mip)
+//   times the factor, the far roughness and specular occlusion the layer's own;
 // - normal = normalize(mix(normalize(sum(weight * layer normal) + r * normal), normal, f)), each
 //   layer's normal map read in its planes' frames, the side normal map on the side planes;
 // - base colour = macro colour * detail colour * the variation terms. A term with a texture is
@@ -79,6 +80,7 @@ struct Layer
     gfx::Texture sideNormal;  // null: the normal map on the side planes too
     float colourFactor[3] = {1.0f, 1.0f, 1.0f};  // linear RGB
     float roughness = 1.0f;
+    float specularOcclusion = 1.0f;  // 0..1, 1 for none (SurfaceInputs.specularOcclusion)
     float normalScale = 1.0f;
     Mapping mapping;
     uint8_t weightSlice = 0;    // the weights' array slice
@@ -88,6 +90,7 @@ struct Layer
     bool farColourFromMean = true;
     float farColour[3] = {1.0f, 1.0f, 1.0f};  // linear RGB, when not from the mean
     float farRoughness = -1.0f;               // below 0: the layer's roughness
+    float farSpecularOcclusion = -1.0f;       // below 0: the layer's specular occlusion
 };
 
 struct Variation
@@ -132,6 +135,7 @@ struct Desc
     float fadeStart = kDefaultFadeStart;  // view distances
     float fadeEnd = kDefaultFadeEnd;      // at or below fadeStart: the layers end at fadeStart
     float farRoughness = 1.0f;
+    float farSpecularOcclusion = 1.0f;  // where no layer is drawn
     float triplanarThresholds[3] = {0.0f, 0.0f, 0.0f};
 
     Map macro;     // the macro colour (sampled through its sRGB view); absent: white

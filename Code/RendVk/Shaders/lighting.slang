@@ -3,7 +3,8 @@
 //
 // The model: a Lambert diffuse and a GGX specular lobe (Trowbridge-Reitz distribution,
 // height-correlated Smith visibility, Schlick Fresnel), metal/roughness with the surface's dielectric
-// reflectance (SurfaceInputs.reflectance: 0.04 for most, since M5.11), lit by
+// reflectance (SurfaceInputs.reflectance: 0.04 for most, since M5.11) and the specular times the
+// surface's specular occlusion (SurfaceInputs.specularOcclusion, its cavity), lit by
 // - the sun, a directional light, times the shadow input;
 // - diffuse irradiance computed ahead of time (baked light), when the caller gives it;
 // - the environment: diffuse from its nine SH coefficients, specular from its prefiltered cube
@@ -164,7 +165,7 @@ public float3 shade(LightFrame L, SurfaceInputs s, float3 position, float3 camer
             const float noH = saturate(dot(n, h));
             const float voH = saturate(dot(v, h));
             sun += distributionGgx(noH, a) * visibilitySmithGgx(noV, noL, a) * fresnelSchlick(f0, voH) *
-                   (1.0 + f0 * (1.0 / max(ess, 1e-4) - 1.0)) * noL;
+                   (1.0 + f0 * (1.0 / max(ess, 1e-4) - 1.0)) * (noL * s.specularOcclusion);
         }
         colour += sun * L.sunIlluminance.rgb * li.shadow;
     }
@@ -178,7 +179,8 @@ public float3 shade(LightFrame L, SurfaceInputs s, float3 position, float3 camer
         const float3 specular = fssEss * environmentSpecular(L, r, roughness) + fmsEms * irradiance;
         const float3 diffuseIrradiance = volume ? environmentIrradiance(L, nd) : irradiance;
         const float3 diffuse = diffuseColour * (1.0 - fssEss - fmsEms) * diffuseIrradiance;
-        const float so = specularOcclusion(noV, s.occlusion, a) * horizonOcclusion(r, s.geometricNormal);
+        const float so = specularOcclusion(noV, s.occlusion, a) * horizonOcclusion(r, s.geometricNormal) *
+                         s.specularOcclusion;
         colour += (diffuse * s.occlusion + specular * so) * L.exposure.z;
     }
 

@@ -39,7 +39,8 @@ float standardAlpha(StandardSurface m, float4 base)
 {
     if ((m.params.z & kStandardAlphaFromBrightness) != 0)
         return min(base.r + base.g + base.b, 1.0);
-    return (m.params.z & kStandardRoughnessFromBaseAlpha) != 0 ? m.baseColour.a : base.a;
+    const uint mask = (m.params.z & kStandardMaskBits) >> kStandardMaskShift;
+    return mask == kStandardMaskBaseAlpha ? m.baseColour.a : base.a;
 }
 
 // Whether a cut-out surface discards the point with main texture coordinates `uv` (SurfacePoint.uv):
@@ -75,22 +76,30 @@ public SurfaceInputs evaluateStandard(StandardSurface m, SurfacePoint p)
     s.transmission = float3(0.0, 0.0, 0.0);
     s.reflectance = kDielectricF0;
     s.baseColour = base.rgb;
+    const float4 detail = sampleOr(m.textures.w, sampler, detailUv, ddetailx, ddetaily, one);
     if (m.textures.w != 0)
-        s.baseColour *= m.detailColour.rgb * sampleOr(m.textures.w, sampler, detailUv, ddetailx, ddetaily, one).rgb;
+        s.baseColour *= m.detailColour.rgb * detail.rgb;
 
     float3 n = float3(0.0, 0.0, 1.0);
+    const float4 normalTexel = sampleOr(m.textures.y, sampler, uv, duvx, duvy, one);
     if (m.textures.y != 0)
-        n = decodeNormal(sampleOr(m.textures.y, sampler, uv, duvx, duvy, one), m.scales.x);
+        n = decodeNormal(normalTexel, m.scales.x);
     if (m.params.x != 0)
         n = reorient(n, decodeNormal(sampleOr(m.params.x, sampler, detailUv, ddetailx, ddetaily, one), m.scales.y));
     s.normal = toWorld(frame, n);
     s.geometricNormal = p.normal;
     s.volumeNormal = float3(0.0, 0.0, 0.0);
 
-    const bool roughnessFromAlpha = (m.params.z & kStandardRoughnessFromBaseAlpha) != 0;
-    s.roughness = lerp(m.surface.x, m.surface.y, roughnessFromAlpha ? base.a : orm.g);
+    // The mask, where the block names one, drives the roughness and the specular occlusion together.
+    const uint maskSource = (m.params.z & kStandardMaskBits) >> kStandardMaskShift;
+    const bool masked = maskSource != kStandardMaskNone;
+    const float mask = maskSource == kStandardMaskBaseAlpha     ? base.a
+                       : maskSource == kStandardMaskDetailAlpha ? detail.a
+                                                                : normalTexel.a;
+    s.roughness = lerp(m.surface.x, m.surface.y, masked ? mask : orm.g);
     s.metalness = m.surface.z * orm.b;
     s.occlusion = lerp(1.0, orm.r, m.surface.w);
+    s.specularOcclusion = masked ? lerp(m.detailColour.w, m.scales.w, mask) : m.scales.w;
 
     const float alpha = standardAlpha(m, base);
     s.alpha = 1.0;

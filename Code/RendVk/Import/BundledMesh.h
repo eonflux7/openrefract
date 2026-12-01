@@ -42,6 +42,7 @@ namespace retail {
 struct BundledPart
 {
     const ::dice::hfe::geom::BundledMeshMaterial* material = nullptr;
+    float staticGloss = 0.15f;  // the template's StaticGloss for the material (getSpecularStaticGloss)
     uint32_t firstIndex = 0;  // a triangle list in the template's pool indices
     uint32_t indexCount = 0;
     int32_t vertexOffset = 0;

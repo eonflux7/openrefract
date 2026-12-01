@@ -340,3 +340,32 @@ dielectric reflection of 0.04 is about a tenth of the dark ground's light, white
 sky. Decision 11's tables set only roughness, so nothing lowers it; a change of decision 11 for
 specular strength is to decide.
 
+### 2026-12-01 — specular occlusion and retail's gloss as a smoothness mask
+
+Decision 11 amended (owner's ruling, after the note above). Retail's gloss is a smoothness mask,
+read wherever retail reads it: statics take the detail map's alpha, or StaticGloss (0.1) without
+one, with an alpha test, or where the detail map's format has no alpha (RaShaderSTM.fx); bundled
+meshes take the colour map's alpha (`colormapgloss`), else the normal map's, else the template's
+StaticGloss (0.15 unless set; content sets up to 4 on windows, taken at most 1). The gloss moves the
+roughness and a new input, specular occlusion, together between each class's values at gloss 0 and
+1: a smooth surface is both glossier and less hidden by its small-scale geometry. Every class also
+sets a specular occlusion (grass 0.35, leaves 0.4, fabric 0.5), and the hidden reflection is
+absorbed rather than given to the diffuse.
+
+Natively: `SurfaceInputs.specularOcclusion` in every model; the standard surface gets a mask (the
+base colour's, the detail colour's or the normal map's alpha) driving roughness and specular
+occlusion, replacing `roughnessFromBaseAlpha`; the foliage and retail-layers blocks gain a row.
+Retail stays in the import: no native code knows gloss, StaticGloss or the class tables.
+
+Measured: vanilla's static detail alphas are low for buildings (industry atlases 0.13 to 0.20,
+the cooling tower 0.08, roads 0.08, `common_01/02` about 0.3), so retail's statics were mostly
+matte; ours had a flat 0.7 strength with roughness 0.75. On Dalian 695 of 741 static material
+instances take the mask once their images arrive (the format is known only then; the refresh logs
+the count). The terrain loses its blue-grey sheen (mean change about 5/255 a view, the ground
+greener); the zoomed plant view in `scene-views.txt` shows matte concrete and softly glossy pipes.
+Not checked: the first-person weapon in daylight (the scripted spawns landed indoors).
+
+Retail's separate, dimmer sun for statics (`staticSunColor`) is not imported: the native model has
+one physical sun, and a difference in brightness would be the import's colour conversion or the
+exposure to fix. M6 takes Toksvig roughness and per-material overrides (PLAN.md).
+

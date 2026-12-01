@@ -644,9 +644,14 @@ the only code that knows the static-mesh technique bits; nothing native names it
   registers: base times detail times dirt, crack blended over by its alpha, each on its own set; the
   normal map on the base or detail set, blended towards the crack normal map by the crack's alpha,
   as retail's static-mesh shader composites them, but in linear space and with crack drawn on every
-  material that has it (retail draws crack only with a normal map). Roughness and metalness come
-  from a surface-class table on the texture paths (decision 11): vanilla's static textures are
-  mostly shared atlases, so the classes are coarse; metalness is 0. Retail gloss is not read.
+  material that has it (retail draws crack only with a normal map). Roughness, specular occlusion
+  and metalness come from a surface-class table on the texture paths (decision 11 as amended):
+  vanilla's static textures are mostly shared atlases, so the classes are coarse; metalness is 0.
+  Retail's gloss, the detail map's alpha (or `StaticGloss`, 0.1 by default, without a detail map,
+  with an alpha test or where the detail map's format has no alpha), moves the roughness and the
+  specular occlusion together between the class's values at gloss 0 and 1: as the standard
+  surface's mask (`Mask::detailAlpha`) or the retail layers' (`kStaticLayersMaskDetailAlpha`), else
+  as constants. Vanilla's detail alphas are low for most buildings (about 0.1 to 0.3).
 - **Textures arrive later.** The texture manager gives a material's textures their images after the
   template has loaded, and reloads replace them in place. The model follows what the material names
   (flag, texture and coordinate set), and every imported instance is rebuilt before the next draw
@@ -689,10 +694,12 @@ code that knows the bundled technique names and texture slots.
   share no vertices and every vertex names one part, so no level joins two parts.
 - **Materials** become standard surfaces (`translate`): the colour map as the base colour, the
   `_b` normal map (texture 1, which the state manager loads only at the highest shader quality),
-  roughness from a class table on the colour map's and template's paths (decision 11). A
-  `colormapgloss` technique keeps its gloss in the colour map's alpha, which varies the roughness
-  between the class's rough and smooth values (`roughnessFromBaseAlpha`); other materials take the
-  class's flat value; metalness is 0. The GI map (vanilla's are grey burn and grime maps over the
+  roughness and specular occlusion from a class table on the colour map's and template's paths
+  (decision 11 as amended), moved together between the class's values at gloss 0 and 1 by retail's
+  gloss: the colour map's alpha with a `colormapgloss` technique (`Mask::baseAlpha`), else the
+  normal map's alpha where its format has one (`Mask::normalAlpha`), else the template's
+  `StaticGloss` for the material (0.15 unless the content sets it; taken at most 1) as constants;
+  metalness is 0. The GI map (vanilla's are grey burn and grime maps over the
   base colour's coordinates, mostly the wrecks') multiplies the base colour as a detail colour on
   the same set, since retail multiplies diffuse and specular by it: as ambient occlusion alone it
   would vanish in the sun. Where retail binds the SpecularLUT as the GI map (a non-`_b` map in slot
@@ -702,7 +709,7 @@ code that knows the bundled technique names and texture slots.
   their texture coordinates (set 0 plus set 1 through the instance's texture transforms). The
   `alpha_one` additive glows (light coronas retail fades by a visibility ray, `BMadditive`) are not
   drawn until the flares are (M6). Environment maps are dropped (decision 8), and so are the
-  SpecularLUT, the static gloss and the cockpit's static sun.
+  SpecularLUT and the cockpit's static sun.
 - **The touch** (`Mesh/BundledMeshDraw.inc`, the Vulkan `BundledMesh::draw`, and
   `Mesh/BundledMeshScene.cpp`) keeps retail's early outs, the height probe every other frame, the
   zero-matrix marker (part 1 holding it points every part at part 0) and the first-person decision,
@@ -748,7 +755,8 @@ slots and palettes.
   (texture 1) as it is when it is a tangent-space `_b` map, converted when it is an object-space
   `_b_os` map (below); alpha-tested techniques (`alpha_test` in the name, from `readMaterials`) cut
   at 127/255 and draw both faces; roughness from a class table on the colour map's and template's
-  paths (decision 11; heads 0.5, flags and cloth 0.85, the rest 0.7), metalness 0. Retail's gloss
+  paths (decision 11 as amended; heads 0.5, flags and cloth 0.85, the rest 0.7), and a specular
+  occlusion likewise (heads 0.8, flags and cloth 0.4, the rest 0.5: fabric), metalness 0. Retail's gloss
   (the normal map's alpha), the SpecularLUT, the `humanskin` path, the light easing and the point
   lights are not used.
 - **Object-space normal maps** (`Import/ObjectNormals.{h,cpp}`): 13 vanilla maps, the soldiers' and
@@ -828,9 +836,10 @@ textures and tiling. Each detail texture becomes a layer of the surface: its col
 `_normal`, `_side` and `_sideNormal` companions, none of which vanilla ships), weighted by its
 channel of the patch's detail maps (layer i: map i / 3, channels blue, green, red; in the stitched
 weights slice i / 3, channel i % 3), top-mapped or, plane-mapped, triplanar, with retail's tiling turned into scales per metre; retail's detail factor
-of 2 in gamma space is a linear colour factor of 2^2.2. Roughness comes from a class table on the
-texture names (decision 11), and the environment-mapped layers, whose reflection is dropped, are
-classed wet. Since M4.3 the patches' maps are stitched into whole-terrain textures
+of 2 in gamma space is a linear colour factor of 2^2.2. Roughness and specular occlusion come from
+a class table on the texture names (decision 11 as amended; grass and the default 0.35, rock and
+tarmac 0.5), and the environment-mapped layers, whose reflection is dropped, are classed wet
+(occlusion 1). Since M4.3 the patches' maps are stitched into whole-terrain textures
 (`Import/TerrainMaps.{h,cpp}`, with texture composition, a patch a cell): the colour maps are the
 macro colour, the detail maps the weights (each patch's layers only, normalised), the low-detail maps
 the strengths and the lightmaps the baked map (green the sun's visibility as the shadow input, blue
@@ -1522,11 +1531,17 @@ materials, Retail import above), as do the material spheres (M3.4).
   texture coordinate sets. It compares them with the formulas evaluated in C++ and aborts the client
   on a difference, since C++ and the shaders would then disagree on the blocks. It logs
   `[rend-vk] material: check: 4 standard-surface cases evaluate on the GPU as expected`.
-- Since M3.11 the standard surface has three options: the roughness from the base colour's alpha
-  instead of the ORM texture's green (`roughnessFromBaseAlpha`; the alpha is then the factor's),
-  the alpha from the base colour's brightness (`alphaFromBrightness`, for content whose alpha holds
-  something else) and animated main texture coordinates (`animationSet`, GPU scene above). They
-  live in the block's `params.z`.
+- Since M3.11 the standard surface has options: the alpha from the base colour's brightness
+  (`alphaFromBrightness`, for content whose alpha holds something else) and animated main texture
+  coordinates (`animationSet`, GPU scene above). Since 2026-12-01 it also has a **mask** (`mask`):
+  a smoothness channel, the base colour's, the detail colour's or the normal map's alpha, that
+  moves the roughness (in place of the ORM texture's green) and the specular occlusion together
+  between their values at 0 and 1 (`roughness`, `specularOcclusion`); with the base colour's alpha
+  the alpha is the factor's. It replaces M3.11's `roughnessFromBaseAlpha`. They live in the block's
+  `params.z`. Every model gives the lighting a **specular occlusion** (`SurfaceInputs.specularOcclusion`,
+  1 for none): the share of its reflection a surface's small-scale geometry leaves visible (grass,
+  leaves among leaves, fabric, porous surfaces); the foliage, terrain and retail-layers blocks carry
+  their own.
 - Since M5.4 the **foliage surface** (`Material/Foliage.h`, `Shaders/foliage.slang`) is the third
   native model, for leaves, scattered vegetation and other thin, cut-out plant content (M5 decision
   13): base colour, a normal map, roughness and occlusion from an ORM texture (blue not read: a
@@ -1574,7 +1589,8 @@ material spheres show it, and static meshes draw through it since M3.5.
   a dielectric reflectance of 0.04 and roughness clamped to 0.045; the sun times the shadow input;
   the environment's diffuse light from nine SH coefficients and its specular light from a
   prefiltered cube with Karis's split sum, with the multiple-scattering energy a single lobe loses
-  added back (Fdez-Aguera), times the occlusion input and the specular occlusion derived from it,
+  added back (Fdez-Aguera), times the occlusion input and the specular occlusion derived from it
+  and the surface's own (`SurfaceInputs.specularOcclusion`, absorbed: the diffuse does not gain it),
   the specular also faded where the normal map bends the reflection below the geometric surface
   (`SurfaceInputs.geometricNormal`, Russell's horizon occlusion); a surface with a volume normal
   takes its diffuse terms and transmission about it and its specular about its own normal;
@@ -2170,3 +2186,10 @@ Newest last. A decision that replaces an earlier one says so.
   before the blended sort, then stamped into the depth; particle depth collisions ignore points at
   the water's heights. The sea plane ends at the view's range, as the terrain does. Reflections stay the sky cube's until M6 (owner
   decision, before M5.11).
+- 2026-12-01: Specular occlusion and retail's gloss as a smoothness mask (progress/m5-world.md,
+  decision 11 as amended). Every surface model gives the lighting a specular occlusion, absorbed,
+  not given to the diffuse; the standard surface's mask (base, detail or normal map alpha) moves
+  roughness and specular occlusion together, replacing `roughnessFromBaseAlpha`. The import reads
+  retail's gloss wherever retail does (statics: the detail alpha or StaticGloss; bundled meshes:
+  the colour or normal map's alpha or StaticGloss) and converts it through the class tables.
+  Horizon occlusion and the foliage's card reflection came first the same day (owner decision).

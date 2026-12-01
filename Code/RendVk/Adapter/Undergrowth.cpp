@@ -104,6 +104,7 @@ constexpr float kRetailSubdivide = 15.0f;
 
 // The leaves' look, as the trees' (Import/StaticMesh.cpp, foliageDesc), by eye.
 constexpr float kRoughness = 0.8f;
+constexpr float kSpecularOcclusion = 0.4f;
 constexpr float kTransmissionStrength = 0.35f;
 // The wind's flutter at a blade's top, metres per unit of strength.
 constexpr float kFlutter = 0.02f;
@@ -150,6 +151,7 @@ rendvk::material::foliage::Desc foliageDesc(rendvk::gfx::Texture atlas, float al
     d.name = "undergrowth";
     d.baseColour = atlas;
     d.roughness[0] = d.roughness[1] = kRoughness;
+    d.specularOcclusion = kSpecularOcclusion;
     d.transmissionColour[0] = 1.0f;
     d.transmissionColour[1] = 1.0f;
     d.transmissionColour[2] = 0.6f;

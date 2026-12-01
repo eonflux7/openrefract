@@ -181,9 +181,11 @@ public SurfaceInputs evaluateTerrain(uint buffer, uint address, TerrainPoint p, 
     const float span = m.fade.y - m.fade.x;
     const float fade = span > 0.0 ? saturate((p.viewDistance - m.fade.x) / span) : (p.viewDistance < m.fade.x ? 0.0 : 1.0);
     const float farRoughness = m.fade.z;
+    const float farSpecular = m.fade.w;
 
     float3 detail = float3(1.0, 1.0, 1.0);
     float roughness = farRoughness;
+    float specular = farSpecular;
     float3 normal = n;
     const uint layers = min(m.header.x, kTerrainLayers);
     if (layers != 0 && m.weights.texture.x != 0)
@@ -192,6 +194,7 @@ public SurfaceInputs evaluateTerrain(uint buffer, uint address, TerrainPoint p, 
         sampleWeights(m.weights, mapSampler, p.position, dpx, dpy, slices);
         float3 colourSum = float3(0.0, 0.0, 0.0);
         float roughnessSum = 0.0;
+        float specularSum = 0.0;
         float3 normalSum = float3(0.0, 0.0, 0.0);
         float total = 0.0;
         for (uint i = 0; i < layers; ++i)
@@ -202,6 +205,7 @@ public SurfaceInputs evaluateTerrain(uint buffer, uint address, TerrainPoint p, 
                 continue;
             float3 colour = farColour(l, layerSampler);
             float layerRoughness = l.fadeTo.w;
+            float layerSpecular = l.shape.z;
             float3 layerNormal = n;
             if (fade < 1.0)
             {
@@ -213,12 +217,14 @@ public SurfaceInputs evaluateTerrain(uint buffer, uint address, TerrainPoint p, 
                                       l.params.x, c, w).rgb;
                 colour = lerp(near, colour, fade);
                 layerRoughness = lerp(l.colour.w, layerRoughness, fade);
+                layerSpecular = lerp(l.shape.y, layerSpecular, fade);
                 if (l.textures.y != 0)
                     layerNormal = projectedNormal(l.textures.y, l.textures.w != 0 ? l.textures.w : l.textures.y,
                                                   layerSampler, l.params.x, c, w, l.scale, l.shape.x, n);
             }
             colourSum += weight * colour;
             roughnessSum += weight * layerRoughness;
+            specularSum += weight * layerSpecular;
             normalSum += weight * layerNormal;
             total += weight;
         }
@@ -227,11 +233,13 @@ public SurfaceInputs evaluateTerrain(uint buffer, uint address, TerrainPoint p, 
         {
             colourSum /= total;
             roughnessSum /= total;
+            specularSum /= total;
             normalSum /= total;
         }
         const float rest = saturate(1.0 - total);
         detail = colourSum + rest;
         roughness = roughnessSum + rest * farRoughness;
+        specular = specularSum + rest * farSpecular;
         const float3 blended = normalSum + rest * n;
         const float3 faded = lerp(dot(blended, blended) > 0.0 ? normalize(blended) : n, n, fade);
         normal = dot(faded, faded) > 0.0 ? normalize(faded) : n;
@@ -272,6 +280,7 @@ public SurfaceInputs evaluateTerrain(uint buffer, uint address, TerrainPoint p, 
     o.geometricNormal = n;
     o.volumeNormal = float3(0.0, 0.0, 0.0);
     o.roughness = roughness;
+    o.specularOcclusion = specular;
     o.metalness = 0.0;
     o.occlusion = occlusionChannel < 4 ? channel(baked, occlusionChannel) : 1.0;
     o.clipped = false;

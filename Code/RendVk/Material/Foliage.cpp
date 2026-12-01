@@ -67,6 +67,7 @@ gpu::FoliageSurface block(const Desc& desc)
     b.surface = f4(desc.roughness[0], desc.roughness[1], desc.occlusionStrength, desc.vertexOcclusionStrength);
     b.shape = f4(desc.normalScale, desc.alphaCutoff, 0.0f, 0.0f);
     b.uvTransform = f4(desc.uvTransform[0], desc.uvTransform[1], desc.uvTransform[2], desc.uvTransform[3]);
+    b.reflection = f4(desc.specularOcclusion, 0.0f, 0.0f, 0.0f);
     b.params.y = desc.texcoordSet;
     b.params.z = desc.volumeNormals ? gpu::kFoliageVolumeNormals : 0u;
     b.params.w = alphaMode(desc.state.alpha);

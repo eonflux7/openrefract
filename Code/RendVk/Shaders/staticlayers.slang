@@ -50,7 +50,8 @@ public SurfaceInputs evaluateStaticLayers(StaticLayers m, SurfacePoint p, Static
     const float3x3 frame = tangentFrame(p, normalUv);
 
     float4 colour = sampleOr(m.colours.x, sampler, uv.base, one);
-    colour.rgb *= sampleOr(m.colours.y, sampler, uv.detail, one).rgb;
+    const float4 detail = sampleOr(m.colours.y, sampler, uv.detail, one);
+    colour.rgb *= detail.rgb;
     colour.rgb *= sampleOr(m.colours.z, sampler, uv.dirt, one).rgb;
     const float4 crack = sampleOr(m.colours.w, sampler, uv.crack, float4(0.0, 0.0, 0.0, 0.0));
     colour.rgb = lerp(colour.rgb, crack.rgb, crack.a);
@@ -71,8 +72,12 @@ public SurfaceInputs evaluateStaticLayers(StaticLayers m, SurfacePoint p, Static
     s.normal = toWorld(frame, n);
     s.geometricNormal = p.normal;
     s.volumeNormal = float3(0.0, 0.0, 0.0);
-    s.roughness = m.surface.x;
+    // The mask, the detail layer's alpha where the block names it, moves the roughness and the
+    // specular occlusion together.
+    const float mask = m.options.y == kStaticLayersMaskDetailAlpha ? detail.a : 1.0;
+    s.roughness = lerp(m.reflection.x, m.reflection.y, mask);
     s.metalness = m.surface.y;
+    s.specularOcclusion = lerp(m.reflection.z, m.reflection.w, mask);
     s.occlusion = 1.0;
     s.alpha = 1.0;
     s.clipped = false;

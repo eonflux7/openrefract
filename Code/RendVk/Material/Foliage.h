@@ -13,7 +13,8 @@
 // - normal = the normal map scaled by normalScale, in the surface's tangent frame; two-sided by
 //   default, the back face shading with its normal reversed (the scene entries flip it), unless
 //   the geometry's normals are volume normals (volumeNormals, M5.5);
-// - roughness = mix(roughness[0], roughness[1], ORM green); metalness 0;
+// - roughness = mix(roughness[0], roughness[1], ORM green); metalness 0; specular occlusion =
+//   specularOcclusion (SurfaceInputs.specularOcclusion);
 // - occlusion = mix(1, ORM red, occlusionStrength) * mix(1, the vertex's occlusion,
 //   vertexOcclusionStrength); the vertex's comes from the geometry (mesh::Usage::foliage), 1 when
 //   it has none.
@@ -49,6 +50,7 @@ struct Desc
     float transmissionColour[3] = {1.0f, 1.0f, 1.0f};      // linear RGB, at most 1, times the base colour
     float transmissionStrength = 0.4f;                     // 0..1
     float roughness[2] = {0.6f, 0.6f};                     // at ORM green 0 and 1
+    float specularOcclusion = 1.0f;                        // 0..1, 1 for none
     float occlusionStrength = 1.0f;
     float vertexOcclusionStrength = 1.0f;
     float normalScale = 1.0f;

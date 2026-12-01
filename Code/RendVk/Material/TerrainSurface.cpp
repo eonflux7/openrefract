@@ -104,7 +104,7 @@ Block block(const Desc& desc)
     s.header.z = device ? device->sampler(desc.mapSampler) : 0;
     float fade[2] = {desc.fadeStart, desc.fadeEnd};
     fadeOverride(fade);
-    s.fade = f4(fade[0], fade[1], desc.farRoughness, 0.0f);
+    s.fade = f4(fade[0], fade[1], desc.farRoughness, desc.farSpecularOcclusion);
     s.triplanar = f4(desc.triplanarThresholds[0], desc.triplanarThresholds[1], desc.triplanarThresholds[2], 0.0f);
     for (int v = 0; v < kVariations; ++v)
     {
@@ -130,7 +130,8 @@ Block block(const Desc& desc)
         l.params.y = in.weightSlice;
         l.params.z = in.weightChannel & 3u;
         l.params.w = in.farColourFromMean ? gpu::kTerrainFarFromMean : 0u;
-        l.shape = f4(in.normalScale, 0.0f, 0.0f, 0.0f);
+        l.shape = f4(in.normalScale, in.specularOcclusion,
+                     in.farSpecularOcclusion < 0.0f ? in.specularOcclusion : in.farSpecularOcclusion, 0.0f);
         l.fadeTo = f4(in.farColour[0], in.farColour[1], in.farColour[2],
                       in.farRoughness < 0.0f ? in.roughness : in.farRoughness);
     }

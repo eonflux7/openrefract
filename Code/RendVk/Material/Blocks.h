@@ -44,12 +44,16 @@ RVK_PUBLIC static const uint kAlphaBlended = 2;  // blended over the scene by al
 RVK_PUBLIC struct StandardSurface
 {
     RVK_PUBLIC float4 baseColour;   // linear RGB and alpha, times the base colour texture
-    RVK_PUBLIC float4 detailColour; // linear RGB, times the detail colour texture; w unused
-    // x, y: the roughness at ORM green 0 and 1; z: metalness, times ORM blue; w: occlusion strength
-    // (0 ignores the ORM red channel, 1 applies it fully)
+    // rgb: linear, times the detail colour texture; w: the specular occlusion at mask 0
+    // (kStandardMask*)
+    RVK_PUBLIC float4 detailColour;
+    // x, y: the roughness at ORM green 0 and 1, or at mask 0 and 1 with a mask (kStandardMask*);
+    // z: metalness, times ORM blue; w: occlusion strength (0 ignores the ORM red channel, 1 applies
+    // it fully)
     RVK_PUBLIC float4 surface;
     // x: base normal scale, y: detail normal scale (each scales the map's x and y), z: alpha cutoff
-    // (kAlphaCutout), w unused
+    // (kAlphaCutout), w: the specular occlusion (SurfaceInputs.specularOcclusion), at mask 1 with a
+    // mask
     RVK_PUBLIC float4 scales;
     RVK_PUBLIC float4 uvTransform;       // the main texture coordinates: uv * xy + zw
     RVK_PUBLIC float4 detailUvTransform; // the detail texture coordinates: uv * xy + zw
@@ -57,17 +61,26 @@ RVK_PUBLIC struct StandardSurface
     RVK_PUBLIC uint4 textures;
     // x: detail normal map; y: sampler (bindless table index); z: texture coordinate sets, the main
     // one in bits 0-7, the detail one in bits 8-15 and the main one's animation set in bits 16-23
-    // (0xFF: not animated), and the kStandard* options; w: alpha mode (kAlpha*)
+    // (0xFF: not animated), the kStandard* options and the mask's source (kStandardMask*, bits
+    // 26-27); w: alpha mode (kAlpha*)
     RVK_PUBLIC uint4 params;
 };
 
 // Options of the standard surface, in StandardSurface.params.z.
-// The roughness is read from the base colour texture's alpha instead of the ORM texture's green;
-// the alpha is then the base colour factor's alone.
-RVK_PUBLIC static const uint kStandardRoughnessFromBaseAlpha = 0x1000000;
 // The alpha is the base colour's brightness (red + green + blue, at most 1), for content whose
 // base colour alpha holds something else.
 RVK_PUBLIC static const uint kStandardAlphaFromBrightness = 0x2000000;
+// The mask: a texture channel, 0..1, that drives the roughness (surface.x to .y, in place of the
+// ORM texture's green) and the specular occlusion (detailColour.w to scales.w) together, for
+// content that packs a smoothness mask into a texture's alpha. Its source, in params.z bits 26-27:
+// none, the base colour texture's alpha (the alpha is then the base colour factor's alone), the
+// detail colour texture's alpha or the normal map's alpha (each 1 without the texture).
+RVK_PUBLIC static const uint kStandardMaskShift = 26;
+RVK_PUBLIC static const uint kStandardMaskBits = 0xC000000;
+RVK_PUBLIC static const uint kStandardMaskNone = 0;
+RVK_PUBLIC static const uint kStandardMaskBaseAlpha = 1;
+RVK_PUBLIC static const uint kStandardMaskDetailAlpha = 2;
+RVK_PUBLIC static const uint kStandardMaskNormalAlpha = 3;
 
 // The foliage surface (Material/Foliage.h, M5.4): a thin, two-sided surface for leaves and other
 // plants: base colour, a normal map, roughness and occlusion from an ORM texture, an alpha mode,
@@ -92,6 +105,8 @@ RVK_PUBLIC struct FoliageSurface
     // x: sampler (bindless table index); y: the texture coordinate set; z: the kFoliage* options;
     // w: alpha mode (kAlpha*)
     RVK_PUBLIC uint4 params;
+    // x: the specular occlusion (SurfaceInputs.specularOcclusion); yzw unused
+    RVK_PUBLIC float4 reflection;
 };
 // FoliageSurface.params.z: the normals are the plant's volume normals (Foliage.h, volumeNormals).
 RVK_PUBLIC static const uint kFoliageVolumeNormals = 1;
@@ -134,8 +149,8 @@ RVK_PUBLIC struct TerrainSurface
     // x: layers in use (at most kTerrainLayers); y: the layers' and variations' sampler, z: the
     // maps' sampler (bindless table indices); w unused
     RVK_PUBLIC uint4 header;
-    // x, y: the view distances where the layers start and finish fading out; z: the roughness
-    // where no layer is drawn; w unused
+    // x, y: the view distances where the layers start and finish fading out; z, w: the roughness
+    // and the specular occlusion where no layer is drawn
     RVK_PUBLIC float4 fade;
     // xyz: the triplanar thresholds, subtracted from the normal's absolute components before they
     // become plane weights; w unused
@@ -167,13 +182,15 @@ RVK_PUBLIC struct TerrainLayer
     // x: projection (kProjection*); y: the weights' slice; z: its channel (0-3); w: options
     // (kTerrainFar*)
     RVK_PUBLIC uint4 params;
-    RVK_PUBLIC float4 shape;   // x: normal scale; yzw unused
+    // x: normal scale; y: specular occlusion (SurfaceInputs.specularOcclusion); z: the specular
+    // occlusion it fades to; w unused
+    RVK_PUBLIC float4 shape;
     RVK_PUBLIC float4 fadeTo;  // linear RGB the colour fades to, w: the roughness it fades to
 };
 
 #ifdef __cplusplus
 static_assert(sizeof(StandardSurface) == 8 * kRowBytes, "StandardSurface is 8 rows");
-static_assert(sizeof(FoliageSurface) == 7 * kRowBytes, "FoliageSurface is 7 rows");
+static_assert(sizeof(FoliageSurface) == 8 * kRowBytes, "FoliageSurface is 8 rows");
 static_assert(sizeof(TerrainSurface) == kTerrainSurfaceRows * kRowBytes, "TerrainSurface rows");
 static_assert(sizeof(TerrainLayer) == kTerrainLayerRows * kRowBytes, "TerrainLayer rows");
 static_assert(kTerrainBlockRows == kTerrainSurfaceRows + kTerrainLayers * kTerrainLayerRows, "terrain block rows");

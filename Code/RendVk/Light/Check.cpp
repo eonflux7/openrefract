@@ -141,6 +141,7 @@ struct Surface
     double base[3];
     double metalness, roughness, occlusion, shadow;
     double transmission;  // grey (M5.4)
+    double specularOcclusion;
 };
 
 // The shading of Shaders/lighting.slang, shade(), with an environment whose prefiltered radiance
@@ -174,7 +175,7 @@ void reference(const Surface& s, double env, const V3* sunDirection, double sun,
                 const double voH = clampd(dot(s.v, h), 0.0, 1.0);
                 const double f = f0 + (1.0 - f0) * std::pow(1.0 - voH, 5.0);
                 const double spec = distributionGgx(noH, a) * visibilitySmithGgx(noV, noL, a) * f *
-                                    (1.0 + f0 * (1.0 / std::fmax(ess, 1e-4) - 1.0));
+                                    (1.0 + f0 * (1.0 / std::fmax(ess, 1e-4) - 1.0)) * s.specularOcclusion;
                 colour += (kd / kPi + spec) * sun * noL * s.shadow;
             }
         }
@@ -191,7 +192,7 @@ void reference(const Surface& s, double env, const V3* sunDirection, double sun,
                 clampd(std::pow(noV + s.occlusion, std::exp2(-16.0 * a - 1.0)) - 1.0 + s.occlusion, 0.0, 1.0);
             const double diffuse = kd * (1.0 - fssEss - fmsEms) * env;
             const double specular = (fssEss + fmsEms) * env;
-            colour += diffuse * s.occlusion + specular * so;
+            colour += diffuse * s.occlusion + specular * so * s.specularOcclusion;
         }
         out[c] = colour;
     }
@@ -211,13 +212,13 @@ float halfToFloat(uint16_t h)
 }
 
 Case makeCase(V3 n, V3 v, double base, double metalness, double roughness, double occlusion, double shadow,
-              bool irradiance = false, double transmission = 0.0)
+              bool irradiance = false, double transmission = 0.0, double specularOcclusion = 1.0)
 {
     Case c{};
     n = normalise(n);
     v = normalise(v);
     const float nn[4] = {float(n.x), float(n.y), float(n.z), irradiance ? 1.0f : 0.0f};
-    const float vv[4] = {float(v.x), float(v.y), float(v.z), 0.0f};
+    const float vv[4] = {float(v.x), float(v.y), float(v.z), float(specularOcclusion)};
     const float bb[4] = {float(base), float(base), float(base), float(metalness)};
     const float ss[4] = {float(roughness), float(occlusion), float(shadow), float(transmission)};
     std::memcpy(c.normal, nn, sizeof(nn));
@@ -239,6 +240,7 @@ Surface surfaceOf(const Case& c)
     s.occlusion = c.surface[1];
     s.shadow = c.surface[2];
     s.transmission = c.surface[3];
+    s.specularOcclusion = c.view[3];
     return s;
 }
 
@@ -287,6 +289,9 @@ void runCheck()
         // transmission within 1 stays below the furnace's 1.
         f.cases.push_back(makeCase(up, {0.0, 0.7, 0.7}, 0.45, 0.0, 0.6, 1.0, 1.0, false, 0.4));
         f.cases.push_back(makeCase(up, {0.0, 0.4, 0.9}, 0.3, 0.0, 0.8, 0.6, 1.0, false, 0.5));
+        // Specular occlusion: the hidden reflection is absorbed, at a grazing view too.
+        f.cases.push_back(makeCase(up, {0.0, 0.15, 0.99}, 0.1, 0.0, 0.95, 1.0, 1.0, false, 0.0, 0.35));
+        f.cases.push_back(makeCase(up, {0.0, 0.4, 0.9}, 0.8, 1.0, 0.3, 1.0, 1.0, false, 0.0, 0.5));
         for (const Case& c : f.cases)
         {
             double out[3];
@@ -339,6 +344,7 @@ void runCheck()
         f.cases.push_back(makeCase(l, l, 0.4, 0.0, 0.7, 1.0, 1.0, false, 0.5));
         f.cases.push_back(makeCase(sunDirection, sunDirection, 0.4, 0.0, 0.7, 1.0, 1.0, false, 0.5));
         f.cases.push_back(makeCase(normalise({0.3, -0.2, 0.9}), {0.1, -0.1, 0.9}, 0.4, 0.0, 0.7, 1.0, 0.5, false, 0.6));
+        f.cases.push_back(makeCase(up, mirror, 0.04, 0.0, 0.2, 1.0, 1.0, false, 0.0, 0.25));  // a weak highlight
         for (const Case& c : f.cases)
         {
             double out[3];

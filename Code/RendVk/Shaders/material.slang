@@ -43,6 +43,11 @@ public struct SurfaceInputs
     public float roughness;    // perceptual, 0..1
     public float metalness;
     public float occlusion;    // ambient occlusion, 1 for none
+    // Specular occlusion, 0..1, 1 for none: the share of its reflection the surface's small-scale
+    // geometry, finer than the mesh and its normal map, leaves visible (cavity), at normal incidence
+    // and grazing alike: grass blades, leaves among leaves, fabric fibres, porous or dusty surfaces.
+    // The light it hides is absorbed, not added to the diffuse.
+    public float specularOcclusion;
     // Diffuse transmission (M5.4), linear RGB: the share of the light arriving at the back face that
     // leaves the front as a Lambert term, for thin surfaces such as leaves. 0 for every surface
     // that is not thin; a model that transmits takes it from what it reflects, so the reflected

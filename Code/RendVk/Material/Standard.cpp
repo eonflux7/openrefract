@@ -56,15 +56,19 @@ gpu::StandardSurface block(const Desc& desc)
 {
     gpu::StandardSurface b{};
     b.baseColour = f4(desc.baseColourFactor);
-    b.detailColour = f4(desc.detailColourFactor[0], desc.detailColourFactor[1], desc.detailColourFactor[2], 0.0f);
+    b.detailColour = f4(desc.detailColourFactor[0], desc.detailColourFactor[1], desc.detailColourFactor[2],
+                        desc.specularOcclusion[0]);
     b.surface = f4(desc.roughness[0], desc.roughness[1], desc.metalness, desc.occlusionStrength);
-    b.scales = f4(desc.normalScale, desc.detailNormalScale, desc.alphaCutoff, 0.0f);
+    b.scales = f4(desc.normalScale, desc.detailNormalScale, desc.alphaCutoff, desc.specularOcclusion[1]);
     b.uvTransform = f4(desc.uvTransform);
     b.detailUvTransform = f4(desc.detailUvTransform);
     b.params.z = uint32_t(desc.texcoordSet) | (uint32_t(desc.detailTexcoordSet) << 8) |
                  (uint32_t(desc.animationSet < 8 ? desc.animationSet : Desc::kNoAnimation) << 16);
-    if (desc.roughnessFromBaseAlpha)
-        b.params.z |= gpu::kStandardRoughnessFromBaseAlpha;
+    const uint32_t mask = desc.mask == Desc::Mask::baseAlpha     ? gpu::kStandardMaskBaseAlpha
+                          : desc.mask == Desc::Mask::detailAlpha ? gpu::kStandardMaskDetailAlpha
+                          : desc.mask == Desc::Mask::normalAlpha ? gpu::kStandardMaskNormalAlpha
+                                                                 : gpu::kStandardMaskNone;
+    b.params.z |= mask << gpu::kStandardMaskShift;
     if (desc.alphaFromBrightness)
         b.params.z |= gpu::kStandardAlphaFromBrightness;
     b.params.w = alphaMode(desc.state.alpha);
