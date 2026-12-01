@@ -2480,7 +2480,8 @@ Newest last. A decision that replaces an earlier one says so.
   matter. Mappers bake offline on the GPU with a headless mode of the renderer (a command-line tool,
   later BF2Editor); the geometry bake does not depend on the sun, which the mapper places and only
   the sun bake follows. Retail's baked point light is carried into the first bakes, since vanilla
-  levels ship no placed lights; maps re-author them later. Time of day, weather and volumetrics are
+  levels ship no placed lights; maps re-author them later (amended by the point-light decision
+  below: the lamps are runtime lights, the red channel only their far fallback). Time of day, weather and volumetrics are
   out of scope, with room left for them. Settles the 2026-11-27 decision's open choice (owner
   decision, M5 close).
 - 2026-12-01: Sun shadows (M6). Cascades cover every caster (statics, trees, the terrain, moving
@@ -2492,6 +2493,15 @@ Newest last. A decision that replaces an earlier one says so.
   lamps the glow bundles carry are already baked into the lightmaps' red channel, so they light only
   what has no lightmap (vehicles, soldiers, particles), as retail's `affectLightmappedObjects`
   decides; the effect lights (muzzle flashes, explosions) light everything (owner decision, M6.1).
+  Amended 2026-12-01 before M6.7: every light lights every surface at runtime, the placed lamps
+  included, as the sun's cascades do near the camera; the lightmaps' red channel is used only beyond
+  the lamps' fade distance (retail's 100 m light radius), like the sun's far mask. The placed lamps
+  cast shadows, since without the bake's occlusion they would light through walls: a cube (a single
+  face for a spot) of 128² faces per lamp in a shared atlas, the static casters drawn once when the
+  lamp appears and kept, moving casters redrawn only for the nearest lamps they enter, within a
+  per-frame budget. Effect lights cast none, as in retail. One light model for lightmapped and
+  unlit surfaces, moving objects shadowed by lamps, and M7's bake keeps no direct light (owner
+  decision).
 - 2026-12-01: Fog (M6). Each level's fog is an exponential height fog fitted so that it reaches 50 %
   and 90 % at retail's depths (M6.1's table); the sky takes the fog towards the horizon (owner
   decision, M6.1).

@@ -107,7 +107,9 @@ layering rule): M7 builds on them rather than replacing them.
   no shadow beyond the cascades. The cascades replace the lightmap's sun shadow near the camera (M3
   decision 13) and the bundled meshes' sun factor.
 - **Point lights** clustered on the GPU in M5's froxel grid, replacing retail's per-object light
-  gathering: muzzle flashes, explosions, vehicle lights.
+  gathering: muzzle flashes, explosions, vehicle lights, and the placed lamps, which light every
+  surface at runtime and cast cached cube shadows; their baked share in the lightmaps' red channel
+  is used only beyond their fade distance, like the sun's far mask.
 - **Fog and the draw range.** The air function M5 left on every surface gets an analytic
   exponential height fog, which the retail layer converts from `Sky.con`'s fog and view distance
   (about retail's distances, a height falloff the main change). The range ends on a sphere around
@@ -131,8 +133,9 @@ layering rule): M7 builds on them rather than replacing them.
   without the stand-in. Whatever `PostProductionFrameWork` still draws in a session is ported or
   dropped by decision first.
 
-Kept as they are: retail's lightmaps as baked inputs (their occlusion and baked point light), the
-sky dome, the instances' sun and sky visibility for content without lightmaps, the manual exposure.
+Kept as they are: retail's lightmaps as baked inputs (their occlusion, and their baked point light
+beyond the lamps' fade distance), the sky dome, the instances' sun and sky visibility for content
+without lightmaps, the manual exposure.
 Occlusion culling moves here from M7 only if the stability run's frame times need it.
 
 Tasks: [progress/m6-retail-finish.md](progress/m6-retail-finish.md)
@@ -159,8 +162,9 @@ when M7 starts; it may split into two milestones then.
     retail maps; moving it redoes only the sun bake. Each map keeps its own mood.
   - *Directional*: sky visibility and bounce as L1 spherical harmonics per texel, so normal maps
     show in shade, relit at runtime by the sky's light and the sun's colour.
-  - *Local lights*: for the first pass retail's baked point light (the red channel) is carried into
-    the new bake; maps re-author their lights as native placed lights later. Vanilla levels place
+  - *Local lights* stay at runtime (M6.7): the bake stores no light of theirs, only the far fallback
+    that retail's red channel gives in M6, baked from the same lamps; their bounce is left out of the
+    first bakes. Maps re-author their lights as native placed lights later. Vanilla levels place
     lights only as the small lamps the glow bundles carry (up to 107 per level, M6.1).
   - *A sparse probe volume* for everything not lightmapped (vehicles, soldiers, foliage, particles,
     later volumetric fog), with leak prevention: interiors matter, replacing the bundled meshes'
