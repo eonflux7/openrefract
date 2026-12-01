@@ -244,6 +244,7 @@ inline unsigned int psmScaledLimit(unsigned int capacity, float factor)
 #endif
 }
 
+#if !defined(BF2_REND_VK)   // rend-rewrite M5.13: retail's instances and renderers are not built
 // [INFERRED] private names for the embedded renderer frame helpers.
 // PE 0x1016F6C0
 void psmBeginSpriteFrame(unsigned char* particles)
@@ -286,9 +287,11 @@ void psmEndNsaFrame(unsigned char* nsa)
     const unsigned int nsaLimit = psmScaledLimit(psmNsaField<unsigned int>(nsa, 0x0004), factor);
     psmNsaField<unsigned char>(nsa, 0x0424) = psmNsaField<unsigned int>(nsa, 0x0420) > nsaLimit;
 }
+#endif
 
 } // anonymous namespace
 
+#if !defined(BF2_REND_VK)   // the Vulkan world half calls neither (rend-rewrite M5.13)
 void particleSystemManagerBeginFrame(IParticleSystemManager* managerInterface)
 {
     ParticleSystemManager* const manager = reinterpret_cast<ParticleSystemManager*>(managerInterface);
@@ -303,6 +306,7 @@ void particleSystemManagerEndFrame(IParticleSystemManager* managerInterface)
     psmEndSpriteFrame(manager->m_particleSystemRenderer);
     psmEndNsaFrame(manager->m_nsaParticleSystemRenderer);
 }
+#endif
 
 // Defined in the emitter-type .cpp files: the recovered per-type constructors. Each takes the
 // pre-allocated block (type-specific size) and the template-name std::string (std::string*),
@@ -370,7 +374,15 @@ IParticleSystemInstance* psmCreateType2Instance(IParticleSystemTemplate* descrip
 IParticleSystemInstance* psmCreateType3Instance(IParticleSystemTemplate* descriptor);
 IParticleSystemInstance* psmCreateType4Instance(IParticleSystemTemplate* descriptor);
 const char* psmRegisteredTemplateName(IParticleSystemTemplate* descriptor);
-void psmRuntimeError(unsigned int line, const char* message);
+// Moved here from ParticleManagerRuntime.inl (rend-rewrite M5.13): the template registry, which the
+// Vulkan flavour keeps, reports through it too.
+// Shared source-level spelling for the type-6 diagnostics in PE 0x100D3FB0/0x100D4500/0x100D4820.
+void psmRuntimeError(unsigned int line, const char* message)
+{
+    ::renddx9abi::Debug(DebugTypeError,
+        "C:\\dice\\Projects\\BF2Branches\\Patch_1_50\\Code\\BF2\\Geom\\ParticleSystem\\ParticleSystemManager.cpp",
+        static_cast<int>(line), "") << message;
+}
 // PE 0x100D3DA0
 IParticleSystemInstance* RD9_THUNK psm_createInstance(void* self RD9_THUNK_EDX, IParticleSystemTemplate* systemTemplate)
 {
@@ -384,8 +396,7 @@ IParticleSystemInstance* RD9_THUNK psm_createInstance(void* self RD9_THUNK_EDX, 
 #if defined(BF2_REND_VK)
     // rend-rewrite M5.10: an adapter instance over the native particles (Adapter/Particles.h).
     return particleAdapterCreate(systemTemplate);
-#endif
-
+#else
     const int type=systemTemplate->getSystemType();
     // Unsigned type validation rejects negative values as well as values above four.
     if (static_cast<unsigned int>(type) <= 4u)
@@ -406,8 +417,10 @@ IParticleSystemInstance* RD9_THUNK psm_createInstance(void* self RD9_THUNK_EDX, 
     // Suppressed error diagnostics return null, as shipped.
     psmRuntimeError(470, "Invalid template type");
     return 0;
+#endif
 }
 
+#if !defined(BF2_REND_VK)   // rend-rewrite M5.13: retail's instances and renderers are not built
 // The draw and trail renderers skip an instance whose owner's root object is disabled: IObject m_flags
 // bit 0, which the shipped code reads as the byte at +4. IObject's prefix is
 // retail-aligned in both flavours, so the flag is read through ObjectLayoutAccess (same bit, dword read).
@@ -436,6 +449,7 @@ inline bool psmOwnerRootDisabled(void* owner)
 #include "ParticleInstanceType3.inl"
 #include "ParticleInstanceType3Update.inl"
 #include "ParticleInstanceType3Emission.inl"
+#endif
 
 // +0x18, 0x100D4F40. Instances with live particles stop emitting and detach from their owner.
 // Otherwise detach the controller before queuing inactive removal and destruction.
@@ -446,9 +460,7 @@ void RD9_THUNK psm_removeInstance(void* self RD9_THUNK_EDX, IParticleSystemInsta
         return;
 #if defined(BF2_REND_VK)
     particleAdapterRemove(instance);   // rend-rewrite M5.10
-    return;
-#endif
-
+#else
     if (static_cast<unsigned int>(instance->reserved39()) > 0)
     {
         if (instance->getEffectController())
@@ -462,6 +474,7 @@ void RD9_THUNK psm_removeInstance(void* self RD9_THUNK_EDX, IParticleSystemInsta
         if (psmInstance<unsigned char>(instance, 4)) psmQueueInactive(manager, instance);
         psmPush(manager->m_pendingDestroy, instance);
     }
+#endif
 }
 
 // +0x24, stop/release every instance, advance each by 0.1, drain twice, then assert
@@ -471,9 +484,9 @@ void RD9_THUNK psm_reserved24(void* self RD9_THUNK_EDX)
 {
     ParticleSystemManager* const manager = static_cast<ParticleSystemManager*>(self);
 #if defined(BF2_REND_VK)
+    (void)manager;
     particleAdapterReleaseAll();   // rend-rewrite M5.10
-    return;
-#endif
+#else
     psmRemoveActive(manager, false);
     psmDrainDestroy(manager);
     const unsigned int count = static_cast<unsigned int>(manager->m_instances.size());
@@ -483,6 +496,7 @@ void RD9_THUNK psm_reserved24(void* self RD9_THUNK_EDX)
     psmDrainDestroy(manager);
     if (manager->m_instances.size())
         psmRuntimeError(835, "All particle systems have not been released!"); // PE 0x100D48E3
+#endif
 }
 
 void RD9_THUNK psm_onPathDraw(void* self RD9_THUNK_EDX, bool firstPerson, bool secondPass);
@@ -495,12 +509,11 @@ void RD9_THUNK psm_togglePause(void* self RD9_THUNK_EDX)
     manager->m_paused = manager->m_paused ? 0 : 1;
 #if defined(BF2_REND_VK)
     particleAdapterPause(manager->m_paused != 0);   // rend-rewrite M5.10
-    return;
-#endif
-
+#else
     const unsigned int count = static_cast<unsigned int>(manager->m_instances.size());
     for (unsigned int i = 0; i < count; ++i)
         manager->m_instances[i]->setPaused(manager->m_paused != 0);
+#endif
 }
 
 // +0x40, 0x100D74A0: `vector@this+0x7CB0.resize(0, 0)` - the MeshParticles renderer's retained
@@ -508,7 +521,11 @@ void RD9_THUNK psm_togglePause(void* self RD9_THUNK_EDX)
 // exact observable effect is to retain storage and empty the list.
 void RD9_THUNK psm_reserved40(void* self RD9_THUNK_EDX)
 {
+#if defined(BF2_REND_VK)
+    (void)self;   // rend-rewrite M5.13: the mesh renderer and its list are not built
+#else
     meshParticlesRendererMeshes(static_cast<ParticleSystemManager*>(self)->m_meshParticlesRenderer).clear();
+#endif
 }
 
 // The two template registries. The retail object embeds a std::map<std::string,ParticleSystem*>
@@ -699,6 +716,7 @@ void RD9_THUNK psm_applySettings(void* rawSelf RD9_THUNK_EDX, const ParticleSyst
 }
 
 
+#if !defined(BF2_REND_VK)   // rend-rewrite M5.13: retail's instances and renderers are not built
 // These are the five non-polymorphic particle record constructors, not the runtime-instance
 // constructors behind createInstance. Only the words written by their instructions are touched;
 // in particular, the free-chain word is assigned by the manager after all items are constructed.
@@ -935,6 +953,7 @@ void psmInitializeTrailRenderer(unsigned char* renderer, int count)
     psmTrailField<float>(renderer, 0x86C) =
         psmTrailField<float>(renderer, 0x868) * psmTrailField<float>(renderer, 0x868);
 }
+#endif
 
 // PE 0x100D5200
 bool psmGenerateTexture(ParticleSystemManager* self, const std::string& atlasName)
@@ -1013,6 +1032,7 @@ void psmPreLoadLevel(ParticleSystemManager* self)
         reinterpret_cast<IParticleSystemManager*>(self)->applySettings(&defaults);
     }
     psmRecomputeDerivedSettings(self);
+#if !defined(BF2_REND_VK)   // rend-rewrite M5.13: retail's instances and renderers are not built
     psmAllocatePool(self->m_type0PoolBacking, self->m_type0FreeList, self->m_type0PoolCount, 148, 0);
     psmInitializeParticleRenderer(self->m_particleSystemRenderer, self->m_type0PoolCount, false);
     psmAllocatePool(self->m_type4PoolBacking, self->m_type4FreeList, self->m_type4PoolCount, 200, 4);
@@ -1023,6 +1043,7 @@ void psmPreLoadLevel(ParticleSystemManager* self)
     psmInitializeTrailRenderer(self->m_trailRenderer, self->m_type2PoolCount);
     self->m_type3PoolCount = 400;
     psmAllocatePool(self->m_type3PoolBacking, self->m_type3FreeList, self->m_type3PoolCount, 176, 3);
+#endif
 
     if (dx9rend::readBoolSetting("GSUseEffectTextureAtlas", false))
     {
@@ -1127,8 +1148,7 @@ void RD9_THUNK psm_update(void* rawSelf RD9_THUNK_EDX, float dt)
 #if defined(BF2_REND_VK)
     self->m_deltaTime = dt;
     particleAdapterUpdate(dt, self->m_qualityLevel);   // rend-rewrite M5.10
-    return;
-#endif
+#else
     psmRemoveActive(self, false);
     psmDrainDestroy(self);
     psmReclassify(self);
@@ -1138,8 +1158,10 @@ void RD9_THUNK psm_update(void* rawSelf RD9_THUNK_EDX, float dt)
     const unsigned int order[10] = {7, 9, 8, 0, 1, 3, 5, 2, 4, 6};
     for (unsigned int i = 0; i < 10; ++i) psmUpdateBucket(self->m_renderBuckets[order[i]], dt);
     psmRemoveActive(self, false);
+#endif
 }
 
+#if !defined(BF2_REND_VK)   // rend-rewrite M5.13: retail's instances and renderers are not built
 #include "ParticleRendererDraw.inl"
 
 // Unlike the older BF2Render wrapper, this path has no chosen null guard.
@@ -1220,10 +1242,25 @@ void psmDrawPath(ParticleSystemManager* self, dx9rend::IRenderView* view, bool f
         psmDrawMeshParticleExtras(self->m_meshParticlesRenderer, true);
 }
 
+#endif
+
 // +0x2C, PE 100D4920. Both bool arguments follow the three BF2Render call sites. Only the
 // uninitialized-pools return is shipped; initialized empty state takes the complete CPU path.
 void RD9_THUNK psm_onPathDraw(void* rawSelf RD9_THUNK_EDX, bool firstPerson, bool secondPass)
 {
+#if defined(BF2_REND_VK)
+    // rend-rewrite M5.13: the Vulkan world half does not call it; the native particles are drawn in
+    // the scene's blended sort (Adapter/Particles.h). Logged once if anything does.
+    (void)rawSelf;
+    (void)firstPerson;
+    (void)secondPass;
+    static bool logged = false;
+    if (!logged)
+    {
+        logged = true;
+        ::renddx9abi::logf("ParticleSystemManager::onPathDraw: not drawn by the Vulkan flavour (logged once)");
+    }
+#else
     ParticleSystemManager* const self = static_cast<ParticleSystemManager*>(rawSelf);
     if (!self->m_poolsInitialized)
         return;
@@ -1289,6 +1326,7 @@ void RD9_THUNK psm_onPathDraw(void* rawSelf RD9_THUNK_EDX, bool firstPerson, boo
         psmPreparePath(self, view, firstPerson, true, secondPass, underwater);
         psmDrawPath(self, view, firstPerson);
     }
+#endif
 }
 
 #if !defined(_MSC_VER)
@@ -1389,6 +1427,7 @@ unsigned char particleSystemManagerForceSortedParticles(IBase* manager)
 
 // Releases level resources allocated by psmPreLoadLevel.
 // Both level unload and the manager destructor must run this sweep.
+#if !defined(BF2_REND_VK)   // rend-rewrite M5.13: retail's instances and renderers are not built
 namespace {
 
 // sub_1016FA80 (92 B), on the ParticleSystemRenderer at manager+0x108. The inverse of
@@ -1574,6 +1613,7 @@ void psmDestroyParticleRenderer(unsigned char* renderer)
 }
 
 } // anonymous namespace
+#endif
 
 // Releases level particle instances, descriptors, registries, pools and atlas contents.
 // Does nothing before pool initialization. Descriptors are destroyed before remaining instances;
@@ -1593,7 +1633,9 @@ void particleSystemManagerUnloadLevel(IParticleSystemManager* manager)
     manager->reserved_releaseAllInstances();                               // vtbl +0x24, 0x100D4820
     self->m_poolsInitialized = 0;                                          // +0x8C92
     self->m_tearingDown      = 1;                                          // +0x8C90
+#if !defined(BF2_REND_VK)   // rend-rewrite M5.13: nothing queues a retail instance's destruction
     psmDrainDestroy(self);
+#endif
 
     for (ParticleSystemNameMap::iterator it = g_templatesByName.begin();
          it != g_templatesByName.end(); ++it)
@@ -1626,10 +1668,12 @@ void particleSystemManagerUnloadLevel(IParticleSystemManager* manager)
     ParticleSystemInstanceList().swap(self->m_instances);
     self->m_nextTemplateId       = 0;                                      // +0x8BAA
 
+#if !defined(BF2_REND_VK)   // rend-rewrite M5.13: the renderers are not built
     psmReleaseParticleRenderer(self->m_particleSystemRenderer);
     psmReleaseMeshRenderer(self->m_meshParticlesRenderer);
     psmReleaseTrailRenderer(self->m_trailRenderer);
     psmReleaseNsaParticleRenderer(self->m_nsaParticleSystemRenderer);
+#endif
 
     ::renddx9abi::engineFree(self->m_type0PoolBacking);                    // +0x104  sub_1005F370
     ::renddx9abi::engineFree(self->m_type1PoolBacking);                    // +0x5F2C
@@ -1656,6 +1700,25 @@ dx9rend::TextureAtlasEntry* particleSystemFindTextureRegion(const std::string& n
     return dx9rend::textureAtlasFind(atlas, path);
 }
 
+#if defined(BF2_REND_VK)
+// rend-rewrite M5.13: the templates still store these as their renderers' collect callbacks; only
+// retail's instances, which the Vulkan flavour does not build, call them.
+void RD9_THUNK particleRendererCollectSorted(void* RD9_THUNK_EDX, dx9rend::IRenderView*,
+    IParticleSystemInstance*, IParticleSystemTemplate*)
+{
+    std::fprintf(stderr, "[rend-vk] particleRendererCollectSorted reached: retail's particle renderers are not built\n");
+    std::fflush(stderr);
+    std::abort();
+}
+
+void RD9_THUNK particleRendererCollectAdditive(void* RD9_THUNK_EDX, dx9rend::IRenderView*,
+    IParticleSystemInstance*, IParticleSystemTemplate*)
+{
+    std::fprintf(stderr, "[rend-vk] particleRendererCollectAdditive reached: retail's particle renderers are not built\n");
+    std::fflush(stderr);
+    std::abort();
+}
+#else
 void RD9_THUNK particleRendererCollectSorted(void* self RD9_THUNK_EDX, dx9rend::IRenderView* view,
     IParticleSystemInstance* instance, IParticleSystemTemplate* descriptor)
 {
@@ -1669,6 +1732,7 @@ void RD9_THUNK particleRendererCollectAdditive(void* self RD9_THUNK_EDX, dx9rend
     psmCollectAdditiveParticles(static_cast<unsigned char*>(self), view,
         reinterpret_cast<unsigned char*>(instance), reinterpret_cast<unsigned char*>(descriptor));
 }
+#endif
 
 int ParticleSystemManager::release()
 {
@@ -1688,10 +1752,12 @@ void psmDestroyManager(ParticleSystemManager* self)
     self->m_vptr = const_cast<const void**>(kVtable);
     particleSystemManagerUnloadLevel(reinterpret_cast<IParticleSystemManager*>(self));
     reinterpret_cast<IBase*>(self->m_textureAtlasHelper)->release();
+#if !defined(BF2_REND_VK)   // rend-rewrite M5.13: the renderers are not built
     psmDestroyNsaParticleRenderer(self->m_nsaParticleSystemRenderer);
     psmDestroyTrailRenderer(self->m_trailRenderer);
     psmDestroyMeshParticleRenderer(self->m_meshParticlesRenderer);
     psmDestroyParticleRenderer(self->m_particleSystemRenderer);
+#endif
     g_templatesById.clear();
     typedef std::set<IParticleSystemInstance*> ReclassificationSet;
     self->m_pendingReclassification.~ReclassificationSet();
@@ -1732,23 +1798,31 @@ void constructParticleSystemManager(ParticleSystemManager* self)
     // Construction includes shader/declaration requests and Trail's
     // device listener; allocating the pools later is a separate operation.
     self->m_type0PoolBacking = 0;
+#if !defined(BF2_REND_VK)   // rend-rewrite M5.13: the renderers are not built
     psmConstructParticleRenderer(self->m_particleSystemRenderer);
+#endif
     self->m_type0FreeList = 0;
     self->m_type0PoolCount = 0;
     self->m_type0LiveCount = 0;                                            // +0x5F28
     self->m_type1PoolBacking = 0;
+#if !defined(BF2_REND_VK)   // rend-rewrite M5.13: the renderers are not built
     psmConstructMeshParticleRenderer(self->m_meshParticlesRenderer);
+#endif
     self->m_type1FreeList = 0;
     self->m_type1PoolCount = 0;
     self->m_type2PoolBacking = 0;
+#if !defined(BF2_REND_VK)   // rend-rewrite M5.13: the renderers are not built
     psmConstructTrailRenderer(self->m_trailRenderer);
+#endif
     self->m_type2FreeList = 0;
     self->m_type2PoolCount = 0;
     self->m_type3PoolBacking = 0;
     self->m_type3FreeList = 0;
     self->m_type3PoolCount = 0;
     self->m_type4PoolBacking = 0;
+#if !defined(BF2_REND_VK)   // rend-rewrite M5.13: the renderers are not built
     psmConstructNsaParticleRenderer(self->m_nsaParticleSystemRenderer);
+#endif
     self->m_type4FreeList = 0;
     self->m_type4PoolCount = 0;
     self->m_type4LiveCount = 0;                                            // +0x8BA0
@@ -1825,7 +1899,14 @@ IBase* __fastcall createParticleSystemManager(unsigned int iid, IBase* outer)
 // Shared renderer RNG used by particle emission and decal rotation/size.
 unsigned int rendererRandomRaw()
 {
+#if defined(BF2_REND_VK)
+    // rend-rewrite M5.13: the emission units are not built; the decals keep the renderer's stream,
+    // with its seed (ParticleInstanceType0Emission.inl), which no particle draws from any more.
+    static unsigned int seed = 0x759DC150u;
+    return lcgrandStep(&seed);
+#else
     return psmEmissionRaw();
+#endif
 }
 
 // PE 0x100D2F70. Shipped defect: setting drawStats does not write the state byte.
@@ -1839,7 +1920,9 @@ bool ParticleSystemManager::getDrawStats() const { return m_state8C91 != 0; }
 void ParticleSystemManager::setDrawBoundingBoxEnable(bool value)
 {
     psmSpriteField<unsigned char>(m_particleSystemRenderer, 0x1D9D) = value;
+#if !defined(BF2_REND_VK)   // rend-rewrite M5.13: the mesh renderer is not built
     psmMeshSetDrawBoundingBox(m_meshParticlesRenderer,value);
+#endif
 }
 // PE 0x100D2FC0, 0x1016F7C0
 // The renderer leaf 0x1016F7C0 (byte load at +0x1D9D) is inlined below: only the sprite renderer is read.

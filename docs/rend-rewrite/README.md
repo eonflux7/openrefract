@@ -1293,8 +1293,11 @@ lifetime on the decals' clock. Up to 2,048 live; adding one more removes the old
   fast), come from the GPU scene's visibility bits (`gpuscene::wasVisible`, the 2026-11-28 decision,
   first built here): the culling pass sets a bit per drawn row after its statistics, read back with
   them, so the answer is up to three frames old. The world half's frame call sits where retail drew
-  its decals and switches them with the pass's switch (`sw(1696)`). `DecalRenderer.cpp` stays built
-  and is not called (M5.13 takes it out).
+  its decals and switches them with the pass's switch (`sw(1696)`). Since M5.13 `DecalRenderer.cpp`
+  is out of the flavour: `DecalManager` still holds its renderer by value, so `Adapter/Decals.cpp`
+  defines the renderer's constructor and destructor without its effect and buffers, and
+  `DecalManager`'s two calls into the draw (`renderDecals`, `collectDecals`) have Vulkan arms that do
+  nothing (nothing reaches them).
 
 The timing file's counts add `decals live`, its `cpu:decals` item times the CPU side, and the passes
 are timed as `decal cull` and `froxel bin`. `tools/rendvk/decals.txt` fires bursts into the ground and
@@ -1387,7 +1390,11 @@ the Vulkan build its instance calls (create, remove, release all, update, pause,
 the quality setting, the level's unload) forward to the adapter (`BF2_REND_VK` arms in
 `Geom/ParticleSystem/ParticleSystemManager.cpp`), so retail's instances, pools and CPU simulation
 never run, and template textures load by name, not into retail's particle atlas
-(`ParticleTemplateResources.h`).
+(`ParticleTemplateResources.h`). Since M5.13 those instances, pools and renderers are not compiled
+in the Vulkan build (the instance `.inl` files, the renderers' construction, draw and release, the
+frame begin and end): the manager's `onPathDraw` logs once if anything calls it, the templates' two
+collect callbacks stop with a log line (only retail's instances call them), and the decals' random
+stream (`rendererRandomRaw`) keeps retail's seed without the particles drawing from it.
 
 - **The conversion**, once per template at its first instance: spawning (rate, bursts, the emit
   speed graph over the emission time as the speed curve, prewarm), the emitter shape (retail's
@@ -1749,12 +1756,13 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   scope's time to a `cpu:` item of the timing file. `Spheres.{h,cpp}` are the
   material spheres (`BF2_REND_VK_SPHERES`, Lighting above). `Scene/BF2RenderWorld.inc` is the
   world half of `renderFrame` in the Vulkan build: it keeps the D3D9 half's order and CPU work
-  (light frame, particle frame, the `ObjectDrawer`'s queue fill, the fog update the nametags read),
+  (light frame, the `ObjectDrawer`'s queue fill, the fog update the nametags read; retail's particle
+  frame left with its renderers in M5.13),
   opens the scene with the camera and the light manager's light (`SceneLight.cpp`, M2.8), draws the
   GPU scene's buckets (M3.6), calls the ported passes in their places and logs each unported one once
   (`scene::skip`, naming the task that ports it); the Ra queues the frame filled are emptied
   without drawing (`renderQueuesDiscard`, `RenderQueues.cpp`), and so is the compiled-road queue
-  (`roadCompiledRendererDiscard`, `RoadCompiledRenderer.cpp`, M2.11): a skipped pass whose renderer
+  (`roadCompiledRendererDiscard`, M2.11; since M5.13 in `Adapter/RoadRenderers.cpp`): a skipped pass whose renderer
   is filled during the frame must still empty it, or it grows every frame and keeps the level's
   pointers past an unload. After the tonemap it clears the
   back buffer's depth and stencil, and everything drawn after the world half (nametags, HUD,

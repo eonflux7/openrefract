@@ -3,8 +3,8 @@
 // RendDX9/BF2RenderWorld.inc, so it sees that function's locals (time, timeF). Not a translation
 // unit of its own.
 //
-// It keeps the D3D9 half's order and its CPU work - the light frame, the particle frame, the
-// ObjectDrawer's queue fill - and draws the world into the scene (Scene/Scene.h): the scene pass
+// It keeps the D3D9 half's order and its CPU work - the light frame, the ObjectDrawer's queue fill
+// (retail's particle frame went with its renderers, M5.13) - and draws the world into the scene (Scene/Scene.h): the scene pass
 // opens with the camera of the render view and the frame's light read from the light manager
 // (M2.8), the ported passes draw into it in their retail places, and the tonemap writes it into
 // the swapchain. A pass that is not ported is logged once (scene::skip) and not called; the Ra
@@ -34,14 +34,11 @@
             geom::prepareLightFrame(time);
             postProductionModeSelectorFrameStart(g_renderTargetSystem);
 
-            ::rendvk::scene::skip("LightManager::renderShadowMaps", "M4");
+            ::rendvk::scene::skip("LightManager::renderShadowMaps", "M6");
 
-            if (sw(1695) && geom::g_ParticleSystemManager)
-            {
-                geom::particleSystemManagerBeginFrame(
-                    geom::asParticleSystemManager(geom::g_ParticleSystemManager));
-            }
-            // The native particles' clock (M5.9); their simulation runs when the scene begins.
+            // Retail's particle renderers are not built (M5.13), so their frame begin is not called;
+            // the native particles' clock (M5.9) advances here, and their simulation runs when the
+            // scene begins.
             ::rendvk::particle::advance(static_cast<float>(m_frameTime));
             // The water's waves (M5.11) run on the same clock.
             ::rendvk::water::advance(static_cast<float>(m_frameTime));
@@ -141,7 +138,7 @@
                     static_cast<geom::SkyDome*>(geom::g_SkyDome)->drawFlare(0);
             }
 
-            ::rendvk::scene::skip("queue RSMTFogPass", "M3");
+            ::rendvk::scene::skip("queue RSMTFogPass", "M6");
             // The decals (M5.8) were applied by the surfaces they lie on, from the frame's list: here,
             // in retail's place, the decal objects take whether their owner was drawn (retail's
             // renderer cleared the flag after its draw) and the decals' clock advances; the pass's
@@ -161,14 +158,14 @@
             if (sceneCommands && ::rendvk::scene::readDepth())
                 ::rendvk::gpuscene::draw(*sceneCommands, ::rendvk::gpuscene::Bucket::transparent);
             ::rendvk::scene::skip("queue additive (the bundled glows)", "M6");
-            ::rendvk::scene::skip("queue RSMTFogTransparentPass", "M3");
+            ::rendvk::scene::skip("queue RSMTFogTransparentPass", "M6");
             if ((m_weatherManager || m_rainManager) && sw(1695))
-                ::rendvk::scene::skip("WeatherManager and RainManager::render", "M3");
+                ::rendvk::scene::skip("WeatherManager and RainManager::render", "not planned");
             if (sw(1714) && sw(1715) && geom::g_SkyDome)
-                ::rendvk::scene::skip("SkyDome pass 1 (sun flare)", "M4");
+                ::rendvk::scene::skip("SkyDome pass 1 (sun flare)", "M6");
             if (sw(1717) && g_PostProductionFrameWorkOwner
                 && (!m_postProductionNeedsActive || postProductionActive()))
-                ::rendvk::scene::skip("postProductionPass", "M4");
+                ::rendvk::scene::skip("postProductionPass", "M6");
 
             // The first-person queues (M3.11): the GPU scene's overlay bucket, over a cleared depth, as
             // retail clears it (m_clearDepthBeforeFirstPerson, 1 unless the console row turns it off).

@@ -417,7 +417,13 @@ std::string DecalManager::getRenderPathListenerName() const
 // reference in the image; its body is the listener's second half.
 void DecalManager::renderDecals(dx9rend::IRenderView* view)
 {
+#if defined(BF2_REND_VK)
+    // rend-rewrite M5.13: DecalRenderer's draw is out of the Vulkan build; the surfaces the decals lie
+    // on apply them (M5.8, RendVk/Adapter/Decals.h). Nothing calls this body.
+    (void)view;
+#else
     m_renderer.render(view);
+#endif
 }
 
 // (nullsub_9, `retn 4`) - the console's `drawStats` setter (0x100BC19F). empty: the
@@ -494,7 +500,11 @@ void DecalManager::collectDecals(dx9rend::IRenderView& view)
         unsigned char bytes[dx9rend::kRenderViewObjectBytes];             // [ebp-430h], 1072 in retail
     } storage;
     dx9rend::IRenderView* const copy = Rend::renderViewCopyConstruct(storage.bytes, view);
+#if defined(BF2_REND_VK)
+    (void)copy;   // rend-rewrite M5.13: as renderDecals
+#else
     m_renderer.collect(*copy, m_activeInstances);
+#endif
 }
 
 

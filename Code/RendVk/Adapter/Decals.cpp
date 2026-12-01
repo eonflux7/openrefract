@@ -342,6 +342,54 @@ void decalAdapterFrame(float seconds, bool enabled)
     ::rendvk::decal::advance(seconds);
 }
 
+// rend-rewrite M5.13: DecalRenderer.cpp is out of the Vulkan build (RendVk.cmake). DecalManager still
+// holds its renderer by value, so the class keeps its constructor and destructor here, without the
+// effect, the vertex buffer and the parameters retail's acquire: the decals are applied by the
+// surfaces they lie on (M5.8). Its draw and batching bodies are not built; DecalManager's two
+// callers of them are unreachable and have Vulkan arms.
+DecalRenderer::DecalRenderer()
+    : m_batches()
+    , m_dword10(0)
+    , m_byte14(0)
+    , m_boundTexture(0)
+    , m_boundShadowMap(0)
+    , m_viewColumn()
+    , m_worldViewProjection()
+    , m_fadeDistanceAndInterval()
+    , m_enabled(true)
+    , m_vertexBuffer(0)
+    , m_effect(0)
+    , m_vertexCursor(0)
+    , m_paramFadeDistanceAndInterval(0)
+    , m_paramInstanceTransformations(0)
+    , m_paramShadowTransformations(0)
+    , m_paramShadowTrapezoidMats(0)
+    , m_paramShadowViewPortMaps(0)
+    , m_paramAmbientColor(0)
+    , m_paramSunColor(0)
+    , m_paramSunDirection(0)
+    , m_paramWorldViewProjection(0)
+    , m_paramTexLayer0(0)
+    , m_paramShadowMapTex(0)
+    , m_paramFogRange(0)
+    , m_paramFogColor(0)
+    , m_paramWaterFogColor(0)
+    , m_paramWaterFogRange(0)
+    , m_paramCameraToWater(0)
+    , m_paramWorldSpaceCamPos(0)
+{
+    for (int i = 0; i < 10; ++i)
+    {
+        m_instanceTransforms[i] = 0;
+        m_shadowTransforms[i] = 0;
+        m_shadowTrapezoidMats[i] = 0;
+    }
+}
+
+DecalRenderer::~DecalRenderer()
+{
+}
+
 } // namespace geom
 } // namespace hfe
 } // namespace dice

@@ -25,7 +25,10 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         # M5.6: the undergrowth (Adapter/Undergrowth.cpp); its console rows stay.
         Geom/UndergrowthSystem.cpp Geom/UndergrowthSystemLoad.cpp Geom/UndergrowthSystemRender.cpp
         # M5.7: the compiled road's mesh (Adapter/Roads.cpp); its tables are RoadCompiledShared.inc.
-        Geom/RoadCompiled.cpp)
+        Geom/RoadCompiled.cpp
+        # M5.13: the decals' D3D9 draw (Adapter/Decals.cpp keeps the renderer's constructor), and the
+        # road renderers (Adapter/RoadRenderers.cpp; their shared bodies are the *RendererShared.inc).
+        Geom/DecalSystem/DecalRenderer.cpp Geom/RoadCompiledRenderer.cpp Geom/RoadEditableRenderer.cpp)
 
     set(BF2_REND_VK_SOURCES
         "${BF2_REND_VK_DIR}/RendVk.cpp"
@@ -47,6 +50,7 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Adapter/Overgrowth.cpp"
         "${BF2_REND_VK_DIR}/Adapter/Undergrowth.cpp"
         "${BF2_REND_VK_DIR}/Adapter/Roads.cpp"
+        "${BF2_REND_VK_DIR}/Adapter/RoadRenderers.cpp"
         "${BF2_REND_VK_DIR}/Adapter/Decals.cpp"
         "${BF2_REND_VK_DIR}/Adapter/Particles.cpp"
         "${BF2_REND_VK_DIR}/Import/StaticMesh.cpp"

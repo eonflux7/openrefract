@@ -2583,7 +2583,7 @@ bool Renderer::renderFrame(double time, float deltaTime)
             if (sw(1714) && sw(1715) && geom::g_SkyDome)
             {
 #if defined(BF2_REND_VK)   // rend-rewrite M2.6: the flare mesh has no D3D9 buffers; the flare is M4
-                ::rendvk::scene::skip("SkyDome pass 2 (sun flare)", "M4");
+                ::rendvk::scene::skip("SkyDome pass 2 (sun flare)", "M6");
 #else
                 typedef void (__thiscall* SkyFn)(void*, int);
                 reinterpret_cast<SkyFn>((*reinterpret_cast<void***>(geom::g_SkyDome))[42])(
@@ -2728,11 +2728,13 @@ bool Renderer::renderFrame(double time, float deltaTime)
             if (savedDepthStencil)
                 savedDepthStencil->Release();
 
+#if !defined(BF2_REND_VK)   // rend-rewrite M5.13: retail's particle renderers are not built
             if (sw(1695) && geom::g_ParticleSystemManager)
             {
                 geom::particleSystemManagerEndFrame(
                     geom::asParticleSystemManager(geom::g_ParticleSystemManager));
             }
+#endif
 
             if (g_renderEntryPool)
                 *static_cast<unsigned int*>(g_renderEntryPool) = 0;
@@ -5119,11 +5121,13 @@ bool Renderer::renderScene(double time, const RenderFlags* flags, void* drawObje
     beginScene(flags->useRenderView ? static_cast<const unsigned int*>(flags->renderView) : 0,
                1);                                                                // +0xC8
 
+#if !defined(BF2_REND_VK)   // rend-rewrite M5.13: retail's particle renderers are not built
     if (particles && flags->particles)
     {
         geom::particleSystemManagerBeginFrame(                                    // sub_100D2E80
             geom::asParticleSystemManager(geom::g_ParticleSystemManager));
     }
+#endif
     m_byte6DC = flags->particles;                                                 // +0x6DC
 
     geom::g_LightManager->renderShadowMaps();                                     // +0x19C, untested
@@ -5303,11 +5307,13 @@ bool Renderer::slot_0x30()
         drawStatisticsOverlay();
     if (sw(1706))                                                                 // +0x6AA
         drawStateStatisticsOverlay();
+#if !defined(BF2_REND_VK)   // rend-rewrite M5.13: retail's particle renderers are not built
     if (m_byte6DC)                                                                // +0x6DC
     {
         geom::particleSystemManagerEndFrame(                                      // sub_100D2EA0
             geom::asParticleSystemManager(geom::g_ParticleSystemManager));
     }
+#endif
     endScene();                                                                   // +0xCC
     if (MovieRenderer* const movie = static_cast<RendDX9Base*>(g_rendererBase)->movieRenderer)
         movie->captureFrame();                                                    // sub_10003510

@@ -31,14 +31,6 @@ void psmQueueReclassification(ParticleSystemManager* self,IParticleSystemInstanc
 void psmPush(ParticleSystemInstanceVector& list, IParticleSystemInstance* instance)
 { list.push_back(instance); }
 
-// Shared source-level spelling for the type-6 diagnostics in PE 0x100D3FB0/0x100D4500/0x100D4820.
-void psmRuntimeError(unsigned int line, const char* message)
-{
-    ::renddx9abi::Debug(DebugTypeError,
-        "C:\\dice\\Projects\\BF2Branches\\Patch_1_50\\Code\\BF2\\Geom\\ParticleSystem\\ParticleSystemManager.cpp",
-        static_cast<int>(line), "") << message;
-}
-
 // Add first, then classify. A trail forcibly clears both first-person flags.
 void psmAddActive(ParticleSystemManager* self, IParticleSystemInstance* instance, bool firstPerson)
 {
