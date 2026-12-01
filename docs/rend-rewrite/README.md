@@ -1535,9 +1535,10 @@ materials, Retail import above), as do the material spheres (M3.4).
   light transmitted rather than reflected, so reflected plus transmitted never exceeds the base
   colour. It is two-sided by default, the back face shading with its normal reversed, unless the
   geometry's normals are volume normals (`volumeNormals`, M5.5: a tree crown's, pointing out from
-  its centre): then both faces keep the vertex normal, leant halfway towards the card's face as
-  seen, so the view-dependent terms of a crown seen edge-on are a leaf's and its sky reflection
-  does not frost the needles. Its occlusion
+  its centre): then both faces take the vertex normal for the diffuse terms and the transmission
+  (`SurfaceInputs.volumeNormal`), so a crown shades as one volume, and the card's face as seen,
+  bent by the normal map, for the reflection, so highlights break up leaf by leaf rather than
+  spreading over the crown as over one smooth ball. Its occlusion
   is the ORM texture's times the vertex's (the geometry's `foliage` attribute, GPU scene above)
   by strengths of their own. The block keeps a forward-scattering lobe's strength and exponent for
   M6, unread. A cut-out instance with a base colour texture queues it for coverage-preserving
@@ -1573,7 +1574,10 @@ material spheres show it, and static meshes draw through it since M3.5.
   a dielectric reflectance of 0.04 and roughness clamped to 0.045; the sun times the shadow input;
   the environment's diffuse light from nine SH coefficients and its specular light from a
   prefiltered cube with Karis's split sum, with the multiple-scattering energy a single lobe loses
-  added back (Fdez-Aguera), times the occlusion input and the specular occlusion derived from it;
+  added back (Fdez-Aguera), times the occlusion input and the specular occlusion derived from it,
+  the specular also faded where the normal map bends the reflection below the geometric surface
+  (`SurfaceInputs.geometricNormal`, Russell's horizon occlusion); a surface with a volume normal
+  takes its diffuse terms and transmission about it and its specular about its own normal;
   and, since M3.5, diffuse irradiance computed ahead of time (`LightInputs.irradiance`, lux), added
   as a Lambert term (a mesh's baked light). Since M5.4 a thin surface transmits
   (`SurfaceInputs.transmission`, 0 for every other model): the sun times the shadow input and the

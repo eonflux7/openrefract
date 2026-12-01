@@ -319,3 +319,24 @@ Decision 8 amended after a review of M5.11 against the native approach:
 
 The water's memory target becomes about 1 MB (the cascades), replacing the census's 48 MB for the
 copies; with the overlay's 64 MB (decision 15), M5's targets come to about 160 MB.
+
+### 2026-12-01 — plastic look: horizon occlusion and foliage reflection
+
+Owner report: leaves, terrain and meshes look like plastic where the sky reflects on them. Two
+shading fixes, measured on `trees.txt` against the build before them:
+
+- Horizon occlusion (Russell): the environment's specular fades where the normal map bends the
+  reflection below the geometric surface. Correct for every normal-mapped model, but it barely
+  changes the terrain (mean pixel change under 1/255): the terrain's sheen is the reflection
+  above its horizon.
+- Foliage with volume normals takes its diffuse terms and transmission about the volume normal and
+  its reflection about the card's face with its normal map, replacing the halfway lean: the crown
+  no longer reflects the sky and sun as one smooth ball (close-up mean change 15/255, the leaves
+  less grey).
+
+Measured for what is left: with the terrain's F0 at 0 (an experiment, not kept) the ground's
+blue-grey sheen goes and the grass turns green (mean change about 6/255 in every view). The
+dielectric reflection of 0.04 is about a tenth of the dark ground's light, white, from the bright
+sky. Decision 11's tables set only roughness, so nothing lowers it; a change of decision 11 for
+specular strength is to decide.
+

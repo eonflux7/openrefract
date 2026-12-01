@@ -8,10 +8,13 @@
 // - diffuse irradiance computed ahead of time (baked light), when the caller gives it;
 // - the environment: diffuse from its nine SH coefficients, specular from its prefiltered cube
 //   with the split-sum approximation, both with the occlusion input (specular occlusion derived
-//   from it), and the multiple-scattering energy that a single GGX lobe loses added back
+//   from it, and the specular also faded where the normal map bends the reflection below the
+//   geometric surface: horizon occlusion), and the multiple-scattering energy that a single GGX lobe loses added back
 //   (Fdez-Aguera 2019), so a white furnace reflects all its light at any roughness;
 // - and, for thin surfaces, diffuse transmission: the sun and the environment on the back face, a
 //   Lambert term about the reversed normal times the surface's transmission (M5.4).
+// A surface with a volume normal (foliage) takes its diffuse terms and transmission about that
+// normal and its specular about its own.
 // Everything is linear; the result is pre-exposed (Light/Blocks.h).
 module lighting;
 
@@ -94,6 +97,17 @@ public float3 fresnelSchlick(float3 f0, float voH)
     return f0 + (1.0 - f0) * f;
 }
 
+// How much of the environment's reflection along `r` the surface's geometry leaves visible, for the
+// geometric normal `geometric` (Russell 2015): a normal map can bend the reflection below the
+// surface, where the surface itself hides the environment. 1 at and above the horizon, fading to 0
+// as `r` goes under it.
+static const float kHorizonFade = 1.3;
+public float horizonOcclusion(float3 r, float3 geometric)
+{
+    const float h = saturate(1.0 + kHorizonFade * dot(r, geometric));
+    return h * h;
+}
+
 // Specular occlusion from ambient occlusion (Lagarde and de Rousiers 2014), for linear roughness
 // `a`.
 public float specularOcclusion(float noV, float occlusion, float a)
@@ -115,6 +129,9 @@ public struct LightInputs
 public float3 shade(LightFrame L, SurfaceInputs s, float3 position, float3 cameraPosition, LightInputs li)
 {
     const float3 n = s.normal;
+    // The diffuse terms' normal: the volume normal where the surface has one.
+    const bool volume = any(s.volumeNormal != 0.0);
+    const float3 nd = volume ? s.volumeNormal : n;
     const float3 v = normalize(cameraPosition - position);
     const float noV = clamp(dot(n, v), 1e-4, 1.0);
     const float roughness = clamp(s.roughness, kMinRoughness, 1.0);
@@ -140,16 +157,16 @@ public float3 shade(LightFrame L, SurfaceInputs s, float3 position, float3 camer
     {
         const float3 l = -L.sunDirection.xyz;
         const float noL = saturate(dot(n, l));
+        float3 sun = diffuseColour / kPi * saturate(dot(nd, l));
         if (noL > 0.0)
         {
             const float3 h = normalize(v + l);
             const float noH = saturate(dot(n, h));
             const float voH = saturate(dot(v, h));
-            const float3 specular = distributionGgx(noH, a) * visibilitySmithGgx(noV, noL, a) *
-                                    fresnelSchlick(f0, voH) * (1.0 + f0 * (1.0 / max(ess, 1e-4) - 1.0));
-            const float3 diffuse = diffuseColour / kPi;
-            colour += (diffuse + specular) * L.sunIlluminance.rgb * (noL * li.shadow);
+            sun += distributionGgx(noH, a) * visibilitySmithGgx(noV, noL, a) * fresnelSchlick(f0, voH) *
+                   (1.0 + f0 * (1.0 / max(ess, 1e-4) - 1.0)) * noL;
         }
+        colour += sun * L.sunIlluminance.rgb * li.shadow;
     }
 
     // The environment.
@@ -159,8 +176,9 @@ public float3 shade(LightFrame L, SurfaceInputs s, float3 position, float3 camer
         const float3 r = normalize(lerp(reflect(-v, n), n, a * a));
         const float3 irradiance = environmentIrradiance(L, n);
         const float3 specular = fssEss * environmentSpecular(L, r, roughness) + fmsEms * irradiance;
-        const float3 diffuse = diffuseColour * (1.0 - fssEss - fmsEms) * irradiance;
-        const float so = specularOcclusion(noV, s.occlusion, a);
+        const float3 diffuseIrradiance = volume ? environmentIrradiance(L, nd) : irradiance;
+        const float3 diffuse = diffuseColour * (1.0 - fssEss - fmsEms) * diffuseIrradiance;
+        const float so = specularOcclusion(noV, s.occlusion, a) * horizonOcclusion(r, s.geometricNormal);
         colour += (diffuse * s.occlusion + specular * so) * L.exposure.z;
     }
 
@@ -168,7 +186,7 @@ public float3 shade(LightFrame L, SurfaceInputs s, float3 position, float3 camer
     // reversed normal, leaves the front times the transmission. Baked light is not transmitted.
     if (any(s.transmission > 0.0))
     {
-        const float3 back = -n;
+        const float3 back = -nd;
         if (L.sunDirection.w > 0.0 && li.shadow > 0.0)
             colour += s.transmission / kPi * L.sunIlluminance.rgb * (saturate(dot(back, -L.sunDirection.xyz)) * li.shadow);
         if (L.params.y == kEnvironmentReady)

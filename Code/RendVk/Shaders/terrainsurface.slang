@@ -269,6 +269,8 @@ public SurfaceInputs evaluateTerrain(uint buffer, uint address, TerrainPoint p, 
     o.baseColour = colour;
     o.alpha = 1.0;
     o.normal = normal;
+    o.geometricNormal = n;
+    o.volumeNormal = float3(0.0, 0.0, 0.0);
     o.roughness = roughness;
     o.metalness = 0.0;
     o.occlusion = occlusionChannel < 4 ? channel(baked, occlusionChannel) : 1.0;

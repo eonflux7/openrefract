@@ -84,6 +84,8 @@ public SurfaceInputs evaluateStandard(StandardSurface m, SurfacePoint p)
     if (m.params.x != 0)
         n = reorient(n, decodeNormal(sampleOr(m.params.x, sampler, detailUv, ddetailx, ddetaily, one), m.scales.y));
     s.normal = toWorld(frame, n);
+    s.geometricNormal = p.normal;
+    s.volumeNormal = float3(0.0, 0.0, 0.0);
 
     const bool roughnessFromAlpha = (m.params.z & kStandardRoughnessFromBaseAlpha) != 0;
     s.roughness = lerp(m.surface.x, m.surface.y, roughnessFromAlpha ? base.a : orm.g);

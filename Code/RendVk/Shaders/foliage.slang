@@ -42,20 +42,20 @@ public bool foliageClipped(FoliageSurface m, float2 pointUv)
 public SurfaceInputs evaluateFoliage(FoliageSurface m, SurfacePoint point, float vertexOcclusion)
 {
     // Volume normals (kFoliageVolumeNormals) point out of the plant, not off the card: a back face
-    // keeps the vertex normal the scene entry reversed, and the normal leans halfway towards the
-    // card's own face, turned to the viewer. A volume normal alone is often at a grazing angle to
-    // the view where the crown is seen edge-on, and the sky's Fresnel reflection there outshines dark
-    // needles; the card's face keeps the view-dependent terms those of a leaf. With framebuffer y
-    // pointing down the screen, cross(ddx, ddy) of the position faces the viewer.
+    // keeps the vertex normal the scene entry reversed, and the diffuse terms and the transmission
+    // light the crown with it as one volume (SurfaceInputs.volumeNormal). The reflection is the
+    // card's: the normal map bends the card's own face, turned to the viewer, so the highlights
+    // break up leaf by leaf instead of spreading over the crown as over one smooth ball. With
+    // framebuffer y pointing down the screen, cross(ddx, ddy) of the position faces the viewer.
     SurfacePoint p = point;
+    float3 volumeNormal = float3(0.0, 0.0, 0.0);
     const float3 face = cross(ddx(point.position), ddy(point.position));
     if ((m.params.z & kFoliageVolumeNormals) != 0)
     {
-        if (p.backFace)
-            p.normal = -p.normal;
+        volumeNormal = p.backFace ? -p.normal : p.normal;
         const float faceLength2 = dot(face, face);
         if (faceLength2 > 0.0)
-            p.normal = normalize(p.normal + face * rsqrt(faceLength2));
+            p.normal = face * rsqrt(faceLength2);
     }
     const uint sampler = m.params.x;
     const float2 uv = p.uv * m.uvTransform.xy + m.uvTransform.zw;
@@ -76,6 +76,8 @@ public SurfaceInputs evaluateFoliage(FoliageSurface m, SurfacePoint point, float
     if (m.textures.y != 0)
         n = decodeNormal(sampleOr(m.textures.y, sampler, uv, duvx, duvy, one), m.shape.x);
     s.normal = toWorld(frame, n);
+    s.geometricNormal = p.normal;
+    s.volumeNormal = volumeNormal;
     s.roughness = lerp(m.surface.x, m.surface.y, orm.g);
     s.metalness = 0.0;
     s.occlusion = lerp(1.0, orm.r, m.surface.z) * lerp(1.0, vertexOcclusion, m.surface.w);

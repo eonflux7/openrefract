@@ -54,8 +54,9 @@ struct Desc
     float normalScale = 1.0f;
     float alphaCutoff = 0.5f;  // AlphaMode::cutout
     // The geometry's normals point out of the plant's volume (a crown's, from its centre) rather
-    // than off each card, so both faces of a card shade with the vertex normal as it is, leant
-    // halfway towards the card's face as seen (Shaders/foliage.slang).
+    // than off each card: both faces of a card take the vertex normal as it is for the diffuse
+    // terms and the transmission, and the card's face as seen, bent by the normal map, for the
+    // reflection (Shaders/foliage.slang).
     bool volumeNormals = false;
 
     // Texture coordinates: the set the geometry provides (0 to 7) and its transform, uv * xy + zw.

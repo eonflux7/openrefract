@@ -47,6 +47,8 @@ float4 psMain(float4 position : SV_Position) : SV_Target0
     s.baseColour = c.base.rgb;
     s.alpha = 1.0;
     s.normal = n;
+    s.geometricNormal = n;
+    s.volumeNormal = float3(0.0, 0.0, 0.0);
     s.roughness = c.surface.x;
     s.metalness = c.base.a;
     s.occlusion = c.surface.y;

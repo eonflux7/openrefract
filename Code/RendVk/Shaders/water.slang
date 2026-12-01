@@ -141,6 +141,8 @@ public WaterShade shadeWater(FrameConstants f, WaterSurface m, float3 world, flo
     s.baseColour = float3(0.0, 0.0, 0.0);
     s.alpha = 1.0;
     s.normal = waves.normal;
+    s.geometricNormal = waves.normal;  // no horizon occlusion: the waves are the geometry
+    s.volumeNormal = float3(0.0, 0.0, 0.0);
     s.roughness = waves.roughness;
     s.metalness = 0.0;
     s.occlusion = 1.0;
@@ -192,6 +194,7 @@ public WaterShade shadeWater(FrameConstants f, WaterSurface m, float3 world, flo
         fs.roughness = m.foam.w;
         fs.reflectance = kDielectricF0;
         fs.normal = normalize(lerp(waves.normal, float3(0.0, 1.0, 0.0), 0.5));
+        fs.geometricNormal = fs.normal;
         const float3 foamLight = shade(L, fs, world, camera, li);
         o.radiance = lerp(o.radiance, foamLight, foam);
         o.transmittance *= 1.0 - foam;

@@ -32,6 +32,14 @@ public struct SurfaceInputs
     public float3 baseColour;  // linear
     public float alpha;        // 1 unless blended
     public float3 normal;      // world space, unit length
+    // The surface's normal before its normal map: the geometry's, world space, unit length, facing
+    // the viewer. The environment's reflection fades where `normal` bends it below this surface
+    // (horizon occlusion, lighting.slang).
+    public float3 geometricNormal;
+    // A normal for the diffuse terms and the transmission in place of `normal`, or zero for none:
+    // the foliage's volume normals (M5.5), which light a crown as one volume while its cards
+    // reflect off their own faces.
+    public float3 volumeNormal;
     public float roughness;    // perceptual, 0..1
     public float metalness;
     public float occlusion;    // ambient occlusion, 1 for none

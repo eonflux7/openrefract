@@ -69,6 +69,8 @@ public SurfaceInputs evaluateStaticLayers(StaticLayers m, SurfacePoint p, Static
     s.reflectance = kDielectricF0;
     s.baseColour = colour.rgb;
     s.normal = toWorld(frame, n);
+    s.geometricNormal = p.normal;
+    s.volumeNormal = float3(0.0, 0.0, 0.0);
     s.roughness = m.surface.x;
     s.metalness = m.surface.y;
     s.occlusion = 1.0;
