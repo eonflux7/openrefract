@@ -13,17 +13,10 @@
 #
 # tools/rendvk/run.py reads these:
 #@ map FuShe_Pass
+#@ suite timing
 #@ env BF2_REND_VK_WIND_TIME=100
-#@ expect-count 1 device destroyed after
 timeout 420
-phase loading
-wait-log ingameMap.tga
-phase loaded
-wait-ms 6000
-# JOIN GAME.
-click 1581 1049
-wait-ms 5000
-phase spawn-screen
+include join
 exec renderer.drawHud 0
 camera-fov 60
 camera 14 380 -300 0 -25
@@ -119,15 +112,4 @@ fly 150 92 150 0 0 480
 wait-frames 30
 capture ground-turned
 
-phase menu
-key escape
-wait-ms 3000
-capture menu-over-scene
-phase quit
-camera-off
-click 1558 26
-wait-ms 2000
-log fushe-flyover: confirming the quit
-click 1032 550
-wait-ms 30000
-end
+include quit

@@ -1,0 +1,16 @@
+# Shared by the rend-rewrite scripts (`include spawn`; run.py expands it): from the spawn screen to
+# a spawned USMC Special Forces soldier at Construction Site. The HUD is 1066.7x600 logical units at
+# 16:9 (docs/widescreen-hud.md): screen = hud-click x 1.8. The spawn ends at BF2_PLAY_TRACE's first
+# line of a living player; a spawn that never comes fails the run (the reject below) and the script
+# goes on to the quit.
+#@ env BF2_PLAY_TRACE=1
+#@ reject jumping to label spawn-failed
+# Kit 0 (Special Forces), Construction Site, DONE.
+hud-click 183 107
+wait-ms 500
+hud-click 567 280
+wait-ms 500
+hud-click 855 547
+wait-log-else 30 spawn-failed [PLAY] alive=1
+label spawn-failed
+wait-ms 500

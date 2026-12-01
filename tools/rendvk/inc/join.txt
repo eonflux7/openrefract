@@ -1,0 +1,16 @@
+# Shared by the rend-rewrite scripts (`include join`; run.py expands it): from the map load to the
+# world behind the spawn screen. The frame cap goes off first (run.py's `unlock-fps`; kept under
+# --soak for `#@ realtime` scripts), so wait-frames and fly steps run as fast as the GPU draws.
+# The loaded-map screen prints nothing when JOIN GAME takes clicks, so a short fixed wait stays;
+# the world's first frames log the environment capture, which ends the join.
+unlock-fps
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 1500
+capture loaded
+# JOIN GAME (Escape sometimes goes to the main menu instead).
+click 1581 1049
+wait-log light: environment captured
+wait-ms 1000
+phase spawn-screen

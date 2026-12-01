@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run rend-rewrite input scripts against the Linux client and report one verdict per run.
 
-    tools/rendvk/run.py reload fushe-flyover karkand-flyover
+    tools/rendvk/run.py --suite quick
+    tools/rendvk/run.py reload fushe karkand
     tools/rendvk/run.py --show 'terrain maps|stitched' --env BF2_REND_VK_HEIGHTFIELD_CHECK=1 reload
     tools/rendvk/run.py --list
 
@@ -21,6 +22,15 @@ Script header lines (comments to the client, read only here):
     #@ reject REGEX          the log must not match REGEX
     #@ show REGEX            print the matching lines in the report
     #@ intros                play the intro movies (no --skip-intros)
+    #@ suite NAME...         the suites the script belongs to (--suite NAME runs them)
+    #@ realtime              under --soak, keep the 100 fps cap (time-based content, such as a fight)
+
+Script lines run.py resolves before the client reads the script (the expanded copy is
+<session>/<script>.script.txt):
+    include NAME             tools/rendvk/inc/NAME.txt (join, spawn, quit), its #@ lines included
+    unlock-fps               exec game.lockFps 0 (kept capped under --soak for #@ realtime scripts)
+    soak-ms N                wait-ms N with --soak or --timing; dropped otherwise
+--timing also drops the capture lines.
 
 Default checks for every run: the script loaded; no script TIMEOUT or parse error; no [FRONTIER]
 line, abort trace or segmentation fault; exit code 0 within the time limit; every validation count
@@ -61,6 +71,10 @@ VALIDATION = re.compile(r"validation: (\d+) errors?")
 SCRIPT_BROKEN = re.compile(r"\[INPUT-SCRIPT\].*(cannot read .*script off|unknown command|unknown key|needs X Y Z)")
 SCRIPT_TIMEOUT = re.compile(r"\[INPUT-SCRIPT\].*TIMEOUT after .*script stopped")
 CRASH = re.compile(r"\[FRONTIER\]|\[abort-trace\]|Segmentation fault|SIGSEGV")
+# The script commands whose step the client reports ("line N: ..."): the last of them marks the
+# script's end (a wait-ms or click after it prints nothing).
+REPORTED = {"log", "phase", "capture", "exec", "camera", "camera-fov", "camera-off", "wait-log",
+            "wait-log-else", "quit"}
 CAPTURE_NAME = re.compile(r"^present-\d+-(.*)\.png$")
 
 
@@ -69,9 +83,9 @@ def log(message):
 
 
 class Script:
-    """One input script and its #@ header."""
+    """One input script, expanded (includes, run.py's own commands), and its #@ header."""
 
-    def __init__(self, spec):
+    def __init__(self, spec, args):
         path = Path(spec)
         if not path.is_file():
             path = SCRIPTS / (spec if spec.endswith(".txt") else spec + ".txt")
@@ -79,11 +93,11 @@ class Script:
             raise SystemExit(f"run.py: no script {spec} (tools/rendvk/run.py --list)")
         self.path = path.resolve()
         self.name = self.path.stem
-        self.map, self.seconds, self.intros, self.timeout = None, 600.0, False, 300.0
-        self.env, self.expect, self.counts, self.reject, self.show = {}, [], [], [], []
-        self.last_line, self.description = 0, ""
-        for number, raw in enumerate(self.path.read_text().splitlines(), 1):
-            line = raw.strip()
+        self.map, self.seconds, self.intros, self.timeout, self.realtime = None, 600.0, False, 300.0, False
+        self.env, self.expect, self.counts, self.reject, self.show, self.suites = {}, [], [], [], [], []
+        self.description = ""
+        raw = self.expand(self.path, [])
+        for number, (line, _) in enumerate(raw, 1):
             if line.startswith("#@"):
                 key, _, value = line[2:].strip().partition(" ")
                 value = value.strip()
@@ -91,20 +105,64 @@ class Script:
                 elif key == "env": name, _, val = value.partition("="); self.env[name] = val
                 elif key == "seconds": self.seconds = float(value)
                 elif key == "expect": self.expect.append(value)
-                elif key == "expect-count": n, _, rx = value.partition(" "); self.counts.append((int(n), rx.strip()))
+                elif key == "expect-count":
+                    n, _, rx = value.partition(" ")
+                    if (int(n), rx.strip()) not in self.counts: self.counts.append((int(n), rx.strip()))
                 elif key == "reject": self.reject.append(value)
                 elif key == "show": self.show.append(value)
                 elif key == "intros": self.intros = True
-                else: raise SystemExit(f"run.py: {self.path}:{number}: unknown header '#@ {key}'")
+                elif key == "realtime": self.realtime = True
+                elif key == "suite": self.suites += value.split()
+                else: raise SystemExit(f"run.py: {self.path}: unknown header '#@ {key}'")
             elif line.startswith("#"):
                 if not self.description and number == 1:
                     self.description = line.lstrip("# ")
-            elif line:
-                cmd = line.split()[0]
-                if cmd == "timeout":
-                    self.timeout = float(line.split()[1])
-                if cmd != "end":
-                    self.last_line = number
+        self.raw = raw
+        self.args = args
+
+    @staticmethod
+    def expand(path, stack):
+        """The script's lines with `include NAME` replaced by tools/rendvk/inc/NAME.txt (first) or a
+        file beside the script, recursively; each line is (stripped text, source)."""
+        if path in stack:
+            raise SystemExit(f"run.py: include loop: {' -> '.join(map(str, stack + [path]))}")
+        out = []
+        for number, raw in enumerate(path.read_text().splitlines(), 1):
+            line = raw.strip()
+            if line.startswith("include "):
+                name = line.split(None, 1)[1].strip()
+                name = name if name.endswith(".txt") else name + ".txt"
+                found = [c for c in (SCRIPTS / "inc" / name, path.parent / name) if c.is_file() and c != path]
+                if not found:
+                    raise SystemExit(f"run.py: {path}:{number}: no include {name}")
+                out += Script.expand(found[0], stack + [path])
+            else:
+                out.append((line, f"{path.name}:{number}"))
+        return out
+
+    def write(self, target):
+        """Writes the script the client runs: run.py's commands resolved for this run's mode
+        (unlock-fps, soak-ms; --timing drops the captures). Sets last_line and timeout."""
+        args = self.args
+        lines, self.last_line, timeouts = [], 0, []
+        for line, source in self.raw:
+            cmd = line.split()[0] if line and not line.startswith("#") else ""
+            if cmd == "unlock-fps":
+                keep_lock = self.realtime and args.soak and not args.timing
+                line = "# unlock-fps: the frame cap stays (#@ realtime, --soak)" if keep_lock else "exec game.lockFps 0"
+            elif cmd == "soak-ms":
+                line = f"wait-ms {line.split()[1]}" if (args.soak or args.timing) else f"# {line} (--soak only)"
+            elif cmd == "capture" and args.timing:
+                line = f"# {line} (--timing: no captures)"
+            elif cmd == "timeout":
+                timeouts.append(float(line.split()[1]))
+            lines.append(line)
+            cmd = line.split()[0] if line and not line.startswith("#") else ""
+            if cmd in REPORTED:
+                self.last_line = len(lines)
+        self.timeout = max(timeouts or [300.0])
+        target.write_text("\n".join(lines) + "\n")
+        return target
 
 
 class Run:
@@ -123,7 +181,7 @@ class Run:
             extra[name] = value
         for name, value in extra.items():
             env[name] = value.replace("{session}", str(self.session))
-        env["BF2_INPUT_SCRIPT"] = str(self.script.path)
+        env["BF2_INPUT_SCRIPT"] = str(self.script.write(self.session / f"{self.name}.script.txt"))
         if self.args.timing:
             env["BF2_REND_VK_TIMING"] = str(self.session / f"{self.name}-timing.txt")
         return env
@@ -367,18 +425,25 @@ def prune(runs):
         shutil.rmtree(old, ignore_errors=True)
 
 
-def list_scripts():
-    for path in sorted(SCRIPTS.glob("*.txt")):
-        s = Script(str(path))
-        extra = " ".join(filter(None, [s.map and f"map {s.map}", s.env and "env " + ",".join(s.env),
-                                       (s.expect or s.counts) and f"{len(s.expect) + len(s.counts)} expects"]))
-        print(f"{s.name:18} {extra:52} {s.description[:70]}")
+def all_scripts(args):
+    return [Script(str(path), args) for path in sorted(SCRIPTS.glob("*.txt"))]
+
+
+def list_scripts(args):
+    for s in all_scripts(args):
+        extra = " ".join(filter(None, [s.suites and "[" + ",".join(s.suites) + "]", s.map and f"map {s.map}",
+                                       s.env and "env " + ",".join(s.env)]))
+        print(f"{s.name:18} {extra:58} {s.description[:64]}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("scripts", nargs="*", help="script names in tools/rendvk (reload, flyover, ...) or paths")
     parser.add_argument("--list", action="store_true", help="list the scripts and their headers")
+    parser.add_argument("--suite", action="append", default=[], metavar="NAME",
+                        help="run every script whose '#@ suite' names NAME (quick, maps, features)")
+    parser.add_argument("--soak", action="store_true",
+                        help="full-length runs: keep soak-ms waits and the frame cap of '#@ realtime' scripts")
     parser.add_argument("--build-dir", type=Path, default=ROOT / "out/build/rend-vk")
     parser.add_argument("--no-build", action="store_true")
     parser.add_argument("--env", action="append", default=[], metavar="NAME=VALUE", help="extra environment, every run")
@@ -390,7 +455,8 @@ def main():
     parser.add_argument("--seconds", type=float, help="override the time limit of each run")
     parser.add_argument("--stall", type=float, default=90, help="stop a run whose log is silent this long (s)")
     parser.add_argument("--cold", action="store_true", help="use a fresh cache (measures shader/effect compiles)")
-    parser.add_argument("--timing", action="store_true", help="BF2_REND_VK_TIMING per run, summarised by frametimes.py")
+    parser.add_argument("--timing", action="store_true",
+                        help="BF2_REND_VK_TIMING per run, summarised by frametimes.py; no captures, soak-ms kept")
     parser.add_argument("--baseline", action="store_true", help="save each run's captures as its script's baseline")
     parser.add_argument("--compare", type=Path, help="baseline directory to compare with (default: the script's)")
     parser.add_argument("--threshold", type=float, default=6.0, help="compare score that counts as different")
@@ -398,11 +464,16 @@ def main():
     parser.add_argument("--label", default="", help="a word for the session directory's name")
     args = parser.parse_args()
     if args.list:
-        list_scripts()
+        list_scripts(args)
         return 0
-    if not args.scripts:
-        parser.error("name at least one script (--list shows them)")
-    scripts = [Script(s) for s in args.scripts]
+    scripts = [Script(s, args) for s in args.scripts]
+    for suite in args.suite:
+        members = [s for s in all_scripts(args) if suite in s.suites]
+        if not members:
+            parser.error(f"no script is in suite {suite} (--list shows them)")
+        scripts += members
+    if not scripts:
+        parser.error("name at least one script or --suite (--list shows them)")
 
     AGENT.mkdir(parents=True, exist_ok=True)
     lock = (AGENT / "run.lock").open("w")
@@ -426,7 +497,7 @@ def main():
     runs_root.mkdir(exist_ok=True)
     prune(runs_root)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    session = runs_root / "-".join(filter(None, [stamp, args.label or "+".join(s.name for s in scripts)[:60]]))
+    session = runs_root / "-".join(filter(None, [stamp, args.label or "+".join(args.suite + args.scripts)[:60]]))
     session.mkdir()
     if args.cold:
         cache = session / "cache"

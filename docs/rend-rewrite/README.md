@@ -184,19 +184,57 @@ renderer shuts down.
 cache, and watches the log itself. It stops a run at once when the script cannot be read, has a
 parse error or times out. It also stops a run whose log goes silent for 90 s, or whose client is
 still running 30 s after the script's last step. Each script's `#@` header names its map, its
-extra environment and the log lines it expects. Every run must also have no `[FRONTIER]` line,
-abort trace or segmentation fault, exit code 0, and 0 validation errors. The report gives each
-run's load times, phases, presents and validation count, plus a contact sheet of its captures. It
-also scores each capture against the script's baseline (`--baseline` saves one) and makes a
-side-by-side sheet of the captures that differ. The client runs at 1920x1080 (since M6.2; before it
-1280x800), the size the scripts' menu and HUD positions are written for; `--width` and `--height`
-change it for runs without clicks:
+extra environment, its suites and the log lines it expects. Every run must also have no
+`[FRONTIER]` line, abort trace or segmentation fault, exit code 0, and 0 validation errors. The
+report gives each run's load times, phases, presents and validation count, plus a contact sheet of
+its captures. It also scores each capture against the script's baseline (`--baseline` saves one)
+and makes a side-by-side sheet of the captures that differ. The client runs at 1920x1080 (since
+M6.2; before it 1280x800), the size the scripts' menu and HUD positions are written for; `--width`
+and `--height` change it for runs without clicks.
+
+**Suites.** `--suite NAME` runs every script whose `#@ suite` line names it:
+
+| Suite | Scripts | What it is for |
+|---|---|---|
+| `quick` | `reload`, `dalian`, `session` | The regression check after a renderer change: load, unload and reload (with a short camera path), the menu, Dalian Plant's held views, the spawn, the HUD's screens, fire and a fight. About two minutes. |
+| `maps` | `fushe`, `karkand`, `dragon` | The other three maps' held views, when a change can differ per map. |
+| `features` | one script per feature (grass, trees, water, decals, ...) | Run the one script of the feature being changed, not the whole suite. |
+| `timing` | the four fly-overs and `firefight` | Frame-time runs, with `--timing`. Not a regression check. |
+
+The regression scripts hold views: each capture is a camera jump held 60 frames, so a capture
+compares with its baseline from the same pose every time and the run is short. `dalian`, `fushe`,
+`karkand` and `dragon` hold every capture pose of their map's fly-over (and the M5.11 water views);
+the fly-overs keep their camera paths for frame times.
+
+A task runs the scripts its done condition names, plus `--suite quick` when it changed shared
+renderer code. It does not run every suite.
+
+**Fast by default.** run.py expands the script before the client reads it (the expanded copy is
+`<session>/<script>.script.txt`):
+
+- `include NAME` inserts `tools/rendvk/inc/NAME.txt`. `join` goes from the map load to the world
+  behind the spawn screen, `spawn` spawns a Special Forces soldier at Construction Site, and `quit`
+  quits through the in-game menu so the device logs its validation count. They wait on log lines
+  where the game prints one (the level's environment capture, BF2_PLAY_TRACE's first living-player
+  line), and keep short fixed waits only for menu screens that print nothing. An include may carry
+  `#@` lines (`spawn` sets `BF2_PLAY_TRACE=1` and fails the run when the spawn never comes).
+- `unlock-fps` (in `join`) turns the 100 fps cap off with `exec game.lockFps 0`. The `fly` steps
+  and `wait-frames` count frames, so the camera paths draw the same views in the same frames, only
+  sooner. A `#@ realtime` script (`session`, whose bots fight for a set time) keeps the cap under
+  `--soak`.
+- `soak-ms N` is a long wait that only `--soak` and `--timing` keep: the decals' and effects' fights,
+  and the firefight's last two minutes. Without them the run checks the same views and skips the
+  waiting.
+- `--timing` sets `BF2_REND_VK_TIMING`, drops the `capture` lines (each costs about 90 ms in its
+  frame) and summarises the run with `frametimes.py`.
 
 ```sh
 tools/rendvk/run.py --list
-tools/rendvk/run.py reload fushe-flyover karkand-flyover
+tools/rendvk/run.py --suite quick
+tools/rendvk/run.py grass                      # one feature
 tools/rendvk/run.py --env BF2_REND_VK_HEIGHTFIELD_CHECK=1 --show 'terrain maps|heightfield: check' reload
-tools/rendvk/run.py --timing flyover        # BF2_REND_VK_TIMING, summarised by frametimes.py
+tools/rendvk/run.py --timing --suite timing    # BF2_REND_VK_TIMING, summarised by frametimes.py
+tools/rendvk/run.py --soak decals              # the full three-minute fight
 ```
 
 Runs, the warm cache, the profile state (copied once) and the baselines live under
@@ -213,8 +251,8 @@ technique in use, the target or resource it concerns and the bytes created or lo
 goes to the log every 25 frames. `tools/rendvk/census.py <file> --log <client.log> --group`
 prints one row per caller; `--methods` filters by method, `--skip` passes over more files to name
 a load's owner, and `--effects <cache>/effects` names effects by their source file.
-`tools/rendvk/menu-walk.txt` walks the menu up to a loaded map, and `tools/rendvk/map-census.txt`
-walks Dalian Plant in game (with `--singleplayer-map Dalian_plant` in place of the menu walk):
+`tools/rendvk/menu-walk.txt` walks the menu up to a loaded map, and `tools/rendvk/session.txt` goes
+through what a player reaches on foot (Content census below):
 
 ```sh
 BF2_REND_VK_CENSUS=$PWD/census.txt BF2_INPUT_SCRIPT=$PWD/tools/rendvk/menu-walk.txt \
@@ -284,17 +322,15 @@ so CPU and GPU times are the measures to read. The game also holds itself to 100
 script runs `exec game.lockFps 0`.
 
 ```sh
-BF2_INPUT_SCRIPT=$PWD/tools/rendvk/flyover.txt BF2_REND_VK_TIMING=$PWD/timing.txt \
-    python3 tools/linux/client.py out/build/rend-vk/bin_linux/bf2_client --skip-intros \
-    --singleplayer-map Dalian_plant --content ~/games/openbf2/bf2 \
-    --state <copy of the profile state> --output-root <runs> --purpose flyover --seconds 300
-tools/rendvk/frametimes.py timing.txt --skip loading,loaded
+tools/rendvk/run.py --timing flyover
+tools/rendvk/frametimes.py <session>/flyover-timing.txt --skip loading,loaded
 ```
 
-The client runs in the content directory, so the script's path must be absolute. Captures cost
-about 90 ms in their frame; a frame-time run leaves them out and turns the frame cap off:
-`sed -e 's/^exec renderer.drawHud 0$/&\nexec game.lockFps 0/' -e '/^capture /d'
-tools/rendvk/flyover.txt` (M2.11). `tools/rendvk/spawn.txt` spawns a Special Forces soldier on Dalian Plant through the spawn screen (kit, a press on the map, DONE), with captures of the first-person rifle and pistol with the HUD off, and quits through the menu; the spawn point inside the group is random. `tools/rendvk/soldiers.txt` (M3.12) spawns the same way, then turns twice through eight captures, right after the spawn and 15 s later, to catch teammate bots in third person. `tools/rendvk/foliage.txt` (M5.4) holds the material spheres' scene (`BF2_REND_VK_SPHERES=1`) with its test plants over Dalian Plant from four headings, twice half a second apart for the wind, and at 120 degrees of field of view, and expects the material, light and coverage checks' lines. `tools/rendvk/trees.txt` (M5.5) views Dalian Plant's birch and pine stands from inside, from above and from 300 m and 600 m away, captures the sway half a second apart, culls the far stand with `Overgrowth.viewDistance 150` and hides every tree with `renderer.drawOvergrowth 0`, with the tree check on (Trees below). The fly-overs hold the wind's time (`BF2_REND_VK_WIND_TIME=100`) so their swaying trees repeat between runs. `tools/rendvk/reload.txt` checks a map unload and reload: it
+The scripts use run.py's `include`, `unlock-fps` and `soak-ms`, which the client does not read, so
+they run through run.py; its expanded copy in the session directory can be handed to
+`tools/linux/client.py` as `BF2_INPUT_SCRIPT` (an absolute path: the client runs in the content
+directory). Captures cost about 90 ms in their frame, so `--timing` leaves them out; every run
+already has the frame cap off. `tools/rendvk/spawn.txt` spawns a Special Forces soldier on Dalian Plant through the spawn screen (kit, a press on the map, DONE), with captures of the first-person rifle and pistol with the HUD off, and quits through the menu; the spawn point inside the group is random. `tools/rendvk/soldiers.txt` (M3.12) spawns the same way, then turns twice through eight captures, right after the spawn and 15 s later, to catch teammate bots in third person. `tools/rendvk/foliage.txt` (M5.4) holds the material spheres' scene (`BF2_REND_VK_SPHERES=1`) with its test plants over Dalian Plant from four headings, twice half a second apart for the wind, and at 120 degrees of field of view, and expects the material, light and coverage checks' lines. `tools/rendvk/trees.txt` (M5.5) views Dalian Plant's birch and pine stands from inside, from above and from 300 m and 600 m away, captures the sway half a second apart, culls the far stand with `Overgrowth.viewDistance 150` and hides every tree with `renderer.drawOvergrowth 0`, with the tree check on (Trees below). The fly-overs hold the wind's time (`BF2_REND_VK_WIND_TIME=100`) so their swaying trees repeat between runs. `tools/rendvk/reload.txt` checks a map unload and reload: it
 holds a view, opens the in-game menu over the scene, disconnects, starts the selected single-player
 map again, holds the same view and quits through the menu, so the device is destroyed and logs its
 validation count.
@@ -1517,8 +1553,8 @@ Since M5.11 water is native (`Water/Water.h`, `Shaders/water.slang`, `waterscene
 
 The timing file names the passes `water rows`, `water columns`, `water mips` and the span `water
 surface` (inside `scene blended`) and the pass `scene water depth`, with the counts `water drawn`,
-`water sea` and `water bodies` and the CPU item `cpu:water`. `tools/rendvk/water.txt` (Dalian
-Plant's sea, shallows and shore), `water-fushe.txt` (the river steps and the pool), `water-karkand.txt`
+`water sea` and `water bodies` and the CPU item `cpu:water`. The held views of `tools/rendvk/dalian.txt`
+(Dalian Plant's sea, shallows and shore), `fushe.txt` (the river steps and the pool), `karkand.txt`
 (the canal and the bay) and `water-particles.txt` (the particles' test row on the shallows) view it,
 with the time held; `water-motion.txt` captures the sea a frame apart with it running.
 `BF2_REND_VK_WATER_DEBUG=1` leaves the ground's sun map out (until M5.14). Known: the ground's map is

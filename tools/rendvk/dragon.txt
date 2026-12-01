@@ -1,0 +1,47 @@
+# rend-rewrite held views of Dragon Valley, the regression check for the map (the fly-over is the
+# timing run): every capture pose of dragon-flyover.txt, each reached by a camera jump and held 60
+# frames, HUD off, the wind's time held so the trees repeat. A pose seen twice is captured once.
+# Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dragon_Valley
+#@ suite maps
+#@ env BF2_REND_VK_WIND_TIME=100
+timeout 300
+include join
+exec renderer.drawHud 0
+camera-fov 60
+phase views
+camera -64 330 -500 0 -22
+wait-frames 60
+capture overview
+wait-frames 2
+camera -100 120 380 -51 -15
+wait-frames 60
+capture village
+wait-frames 2
+camera 300 75 780 39 -10
+wait-frames 60
+capture lamps
+wait-frames 2
+camera -300 112 0 69 5
+wait-frames 60
+capture into-sun
+wait-frames 2
+camera 0 116 -500 0 -3
+wait-frames 60
+capture long-shallow
+wait-frames 2
+camera 56 104.1 -736 90 -5
+wait-frames 60
+capture trees-start
+wait-frames 2
+camera 136 103.2 -736 90 -5
+wait-frames 60
+capture trees-end
+wait-frames 2
+camera -224 75.2 736 0 0
+wait-frames 60
+capture statics
+wait-frames 2
+include quit

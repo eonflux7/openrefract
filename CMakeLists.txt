@@ -2111,6 +2111,9 @@ if(BF2_BUILD_MACOS OR BF2_LINUX_CLIENT)
     target_sources(bf2_renddx9_static PRIVATE "${BF2_ROOT}/Platform/Gfx/Metal/Frontiers.cpp")
     if(BF2_LINUX_CLIENT)
         target_sources(bf2_renddx9_static PRIVATE "${BF2_ROOT}/Platform/Linux/FrameCapture.cpp")
+        # FrameCapture.cpp writes its PNGs with libpng directly (one fast pass).
+        find_package(PNG REQUIRED)
+        target_link_libraries(bf2_renddx9_static PRIVATE PNG::PNG)
     endif()
     target_compile_options(bf2_renddx9_static PRIVATE
         "$<$<COMPILE_LANGUAGE:CXX>:-include${BF2_ROOT}/Platform/Gfx/MacSupport.h>")

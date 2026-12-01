@@ -5,18 +5,11 @@
 #
 # tools/rendvk/run.py reads these:
 #@ map Dalian_plant
-#@ expect-count 1 device destroyed after
+#@ suite features
 #@ reject water: time held
 #@ show \[rend-vk\] water
 timeout 300
-phase loading
-wait-log ingameMap.tga
-phase loaded
-wait-ms 6000
-# JOIN GAME.
-click 1581 1049
-wait-ms 5000
-phase spawn-screen
+include join
 exec renderer.drawHud 0
 camera-fov 60
 phase sea
@@ -35,14 +28,4 @@ wait-ms 500
 capture down1
 wait-frames 2
 
-phase menu
-key escape
-wait-ms 3000
-phase quit
-camera-off
-click 1558 26
-wait-ms 2000
-log water: confirming the quit
-click 1032 550
-wait-ms 30000
-end
+include quit

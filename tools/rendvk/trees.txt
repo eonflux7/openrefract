@@ -13,6 +13,7 @@
 #
 # tools/rendvk/run.py reads these:
 #@ map Dalian_plant
+#@ suite features
 #@ env BF2_REND_VK_TREE_CHECK=1
 #@ expect overgrowth: adopted 752 trees of \d+ templates
 #@ expect overgrowth: 752 tree instances, 0 not made
@@ -20,16 +21,8 @@
 #@ reject overgrowth check: .* [1-9]\d* transforms differ
 #@ reject overgrowth check: .* [1-9]\d* objects gone
 #@ show overgrowth
-#@ expect-count 1 device destroyed after
 timeout 300
-phase loading
-wait-log ingameMap.tga
-phase loaded
-wait-ms 6000
-# JOIN GAME (Escape sometimes goes to the main menu instead).
-click 1581 1049
-wait-ms 5000
-phase spawn-screen
+include join
 exec renderer.drawHud 0
 camera-fov 60
 
@@ -95,14 +88,5 @@ wait-frames 60
 capture far-300-back
 wait-frames 2
 
-phase menu
 camera-off
-key escape
-wait-ms 3000
-phase quit
-click 1558 26
-wait-ms 2000
-log trees: confirming the quit
-click 1032 550
-wait-ms 30000
-end
+include quit

@@ -20,17 +20,10 @@
 #
 # tools/rendvk/run.py reads these:
 #@ map Dalian_plant
+#@ suite timing
 #@ env BF2_REND_VK_WIND_TIME=100
-#@ expect-count 1 device destroyed after
 timeout 420
-phase loading
-wait-log ingameMap.tga
-phase loaded
-wait-ms 6000
-# JOIN GAME (Escape sometimes goes to the main menu instead).
-click 1581 1049
-wait-ms 5000
-phase spawn-screen
+include join
 exec renderer.drawHud 0
 camera-fov 60
 camera -300 230 -150 90 -15
@@ -134,17 +127,4 @@ fly -223.0 155.0 108.0 -20 -5 48
 wait-frames 30
 capture road-end
 
-# Added by M3.13: QUIT and YES from the in-game menu, so the renderer shuts down and logs its
-# validation count (M2.11 ended with the close button's quit).
-phase menu
-key escape
-wait-ms 3000
-capture menu-over-scene
-phase quit
-camera-off
-click 1558 26
-wait-ms 2000
-log flyover: confirming the quit
-click 1032 550
-wait-ms 30000
-end
+include quit

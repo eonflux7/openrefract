@@ -1,6 +1,6 @@
 # rend-rewrite fly-over of Strike at Karkand (M3.13): single player from the loaded-map screen, a
-# scripted camera with the HUD off: a view down into the town, a pass over it, the four views of
-# karkand-views.txt, a long shallow view across the town out past its statics' cull distance (the
+# scripted camera with the HUD off: a view down into the town, a pass over it, four views of
+# the town from 30 m above its ground, a long shallow view across the town out past its statics' cull distance (the
 # transparent bucket), a full turn at street level, then QUIT and YES from the in-game menu so the
 # renderer shuts down and logs its validation count. 1920x1080 window. Run with --skip-intros and
 # --singleplayer-map Strike_at_Karkand. Format: docs/macos-c-input-script.md; conventions as
@@ -14,17 +14,10 @@
 #
 # tools/rendvk/run.py reads these:
 #@ map Strike_at_Karkand
+#@ suite timing
 #@ env BF2_REND_VK_WIND_TIME=100
-#@ expect-count 1 device destroyed after
 timeout 420
-phase loading
-wait-log ingameMap.tga
-phase loaded
-wait-ms 6000
-# JOIN GAME.
-click 1581 1049
-wait-ms 5000
-phase spawn-screen
+include join
 exec renderer.drawHud 0
 camera-fov 60
 camera -181 220 0 0 -35
@@ -111,15 +104,4 @@ fly -181 159 126 0 0 480
 wait-frames 30
 capture ground-turned
 
-phase menu
-key escape
-wait-ms 3000
-capture menu-over-scene
-phase quit
-camera-off
-click 1558 26
-wait-ms 2000
-log karkand-flyover: confirming the quit
-click 1032 550
-wait-ms 30000
-end
+include quit

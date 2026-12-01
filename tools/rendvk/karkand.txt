@@ -1,0 +1,74 @@
+# rend-rewrite held views of Strike at Karkand, the regression check for the map (the fly-over is
+# the timing run): every capture pose of karkand-flyover.txt and of the M5.11 water views (formerly
+# water-karkand.txt), each reached by a camera jump and held 60 frames, HUD off, the wind's time
+# held so the trees repeat. A pose seen twice is captured once. Format: docs/macos-c-input-
+# script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Strike_at_Karkand
+#@ suite maps
+#@ env BF2_REND_VK_WIND_TIME=100
+#@ expect water: sea at 146.00 m
+timeout 300
+include join
+exec renderer.drawHud 0
+camera-fov 60
+phase views
+camera -181 220 0 0 -35
+wait-frames 60
+capture overview
+wait-frames 2
+camera -181 230 300 0 -20
+wait-frames 60
+capture past-town
+wait-frames 2
+camera -181 186 126 0 -10
+wait-frames 60
+capture north
+wait-frames 2
+camera -181 186 126 90 -10
+wait-frames 60
+capture east
+wait-frames 2
+camera -181 186 126 180 -10
+wait-frames 60
+capture south
+wait-frames 2
+camera -181 186 126 270 -10
+wait-frames 60
+capture west
+wait-frames 2
+camera -300 187 -130 35 -1
+wait-frames 60
+capture long-shallow
+wait-frames 2
+camera -400 238.5 -130 90 -10
+wait-frames 60
+capture slope-start
+wait-frames 2
+camera -280 171.1 -130 270 5
+wait-frames 60
+capture slope-back
+wait-frames 2
+camera -205 157.6 -18 -35 -5
+wait-frames 60
+capture road-start
+wait-frames 2
+camera -232 157.6 128 59 -5
+wait-frames 60
+capture road-end
+wait-frames 2
+camera -181 159 126 0 0
+wait-frames 60
+capture ground
+wait-frames 2
+phase water
+camera -40 160 180 0 -20
+wait-frames 60
+capture canal
+wait-frames 2
+camera 100 165 80 130 -12
+wait-frames 60
+capture bay
+wait-frames 2
+include quit

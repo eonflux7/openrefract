@@ -8,24 +8,11 @@
 #
 # tools/rendvk/run.py reads these:
 #@ map Dalian_plant
+#@ suite timing
 #@ seconds 700
-#@ expect-count 1 device destroyed after
 timeout 420
-phase loading
-wait-log ingameMap.tga
-phase loaded
-wait-ms 6000
-# JOIN GAME.
-click 1581 1049
-wait-ms 5000
-phase spawn-screen
-# Kit 0 (Special Forces), Construction Site, DONE.
-hud-click 183 107
-wait-ms 1500
-hud-click 567 280
-wait-ms 1500
-hud-click 855 547
-wait-ms 10000
+include join
+include spawn
 phase spawned
 exec renderer.drawHud 0
 camera-fov 60
@@ -47,17 +34,7 @@ fly -160 223 40 180 -30 1500
 fly -260 223 -60 90 -30 1500
 fly -160 223 -160 0 -30 1500
 capture south-2
-wait-ms 120000
+soak-ms 120000
 capture end
 
-phase menu
-key escape
-wait-ms 3000
-phase quit
-camera-off
-click 1558 26
-wait-ms 2000
-log firefight: confirming the quit
-click 1032 550
-wait-ms 30000
-end
+include quit

@@ -10,21 +10,14 @@
 #
 # tools/rendvk/run.py reads these:
 #@ map Dalian_plant
+#@ suite features
 #@ env BF2_REND_VK_SPHERES=1
 #@ expect material: check: 4 standard-surface and 4 foliage-surface cases
 #@ expect coverage: check: BC3 and RGBA8 mips keep
 #@ expect light: check: the white furnace
 #@ expect scene: test plants on
-#@ expect-count 1 device destroyed after
 timeout 300
-phase loading
-wait-log ingameMap.tga
-phase loaded
-wait-ms 6000
-# JOIN GAME (Escape sometimes goes to the main menu instead).
-click 1581 1049
-wait-ms 5000
-phase spawn-screen
+include join
 exec renderer.drawHud 0
 camera-fov 60
 
@@ -61,14 +54,4 @@ capture fov-120
 wait-frames 2
 camera-fov 60
 
-phase menu
-key escape
-wait-ms 3000
-phase quit
-camera-off
-click 1558 26
-wait-ms 2000
-log foliage: confirming the quit
-click 1032 550
-wait-ms 30000
-end
+include quit

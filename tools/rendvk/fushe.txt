@@ -1,0 +1,78 @@
+# rend-rewrite held views of FuShe Pass, the regression check for the map (the fly-over is the
+# timing run): every capture pose of fushe-flyover.txt and of the M5.11 water views (formerly water-
+# fushe.txt), each reached by a camera jump and held 60 frames, HUD off, the wind's time held so the
+# trees repeat. A pose seen twice is captured once. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map FuShe_Pass
+#@ suite maps
+#@ env BF2_REND_VK_WIND_TIME=100
+#@ expect StaticMesh import: water poolwater_big
+#@ expect water: sea at 61.60 m
+timeout 300
+include join
+exec renderer.drawHud 0
+camera-fov 60
+phase views
+camera 14 380 -300 0 -25
+wait-frames 60
+capture overview
+wait-frames 2
+camera 14 180 0 0 -15
+wait-frames 60
+capture valley
+wait-frames 2
+camera 14 300 118 45 35
+wait-frames 60
+capture clouds
+wait-frames 2
+camera 200 220 118 270 -5
+wait-frames 60
+capture hills-west
+wait-frames 2
+camera -250 97 -150 53 -2
+wait-frames 60
+capture long-shallow
+wait-frames 2
+camera -400 173.8 -84 90 -10
+wait-frames 60
+capture slope-start
+wait-frames 2
+camera -280 94.6 -84 270 5
+wait-frames 60
+capture slope-back
+wait-frames 2
+camera -55 75.6 20 -130 -5
+wait-frames 60
+capture road-start
+wait-frames 2
+camera -12 80.1 -84 137 -5
+wait-frames 60
+capture road-end
+wait-frames 2
+camera 150 92 150 0 0
+wait-frames 60
+capture ground
+wait-frames 2
+phase water
+camera -52 85 0 0 -22
+wait-frames 60
+capture river-low
+wait-frames 2
+camera -30 70 40 330 -12
+wait-frames 60
+capture river-low-near
+wait-frames 2
+camera -650 115 -105 270 -18
+wait-frames 60
+capture river-high
+wait-frames 2
+camera 25 122 335 270 -28
+wait-frames 60
+capture pool
+wait-frames 2
+camera 12 118 335 270 -40
+wait-frames 60
+capture pool-near
+wait-frames 2
+include quit

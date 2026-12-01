@@ -4,10 +4,52 @@
 #include "../Gfx/D3DX9Subset.h"
 #include "../InputScript.h"
 #include "../macOS/HitchTrace.h"
+#include <png.h>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <vector>
+
+namespace {
+
+// Writes a locked X8R8G8B8 surface as an 8-bit RGB PNG in one pass, with fast compression
+// (zlib level 1, the Sub filter). D3DXSaveSurfaceToFileA's PNG path encodes twice at the default
+// level, about a second for a 1920x1080 frame, all of it inside the captured frame.
+bool writePng(const char* path, const D3DLOCKED_RECT& locked, unsigned width, unsigned height)
+{
+    FILE* file = std::fopen(path, "wb");
+    if (!file) return false;
+    png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
+    png_infop info = png ? png_create_info_struct(png) : nullptr;
+    std::vector<png_byte> row(static_cast<std::size_t>(width) * 3);
+    bool ok = png && info;
+    if (ok && setjmp(png_jmpbuf(png)) == 0) {
+        png_init_io(png, file);
+        png_set_IHDR(png, info, width, height, 8, PNG_COLOR_TYPE_RGB, PNG_INTERLACE_NONE,
+                     PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
+        png_set_compression_level(png, 1);
+        png_set_filter(png, PNG_FILTER_TYPE_BASE, PNG_FILTER_SUB);
+        png_write_info(png, info);
+        const unsigned char* bits = static_cast<const unsigned char*>(locked.pBits);
+        for (unsigned y = 0; y < height; ++y) {
+            const unsigned char* bgrx = bits + static_cast<std::size_t>(y) * locked.Pitch;
+            for (unsigned x = 0; x < width; ++x) {
+                row[x * 3 + 0] = bgrx[x * 4 + 2];
+                row[x * 3 + 1] = bgrx[x * 4 + 1];
+                row[x * 3 + 2] = bgrx[x * 4 + 0];
+            }
+            png_write_row(png, row.data());
+        }
+        png_write_end(png, nullptr);
+    } else {
+        ok = false;
+    }
+    png_destroy_write_struct(png ? &png : nullptr, info ? &info : nullptr);
+    return std::fclose(file) == 0 && ok;
+}
+
+} // namespace
 
 void bf2LinuxCaptureBeforePresent(IDirect3DSwapChain9* chain)
 {
@@ -45,8 +87,15 @@ void bf2LinuxCaptureBeforePresent(IDirect3DSwapChain9* chain)
     if (SUCCEEDED(result))
         result = D3DXLoadSurfaceFromSurface(opaque, nullptr, nullptr, surface, nullptr, nullptr,
                                           D3DX_FILTER_NONE, 0);
-    if (SUCCEEDED(result))
-        result = D3DXSaveSurfaceToFileA(path.c_str(), D3DXIFF_PNG, opaque, nullptr, nullptr);
+    if (SUCCEEDED(result)) {
+        D3DLOCKED_RECT locked = {};
+        result = opaque->LockRect(&locked, nullptr, D3DLOCK_READONLY);
+        if (SUCCEEDED(result)) {
+            if (!writePng(path.c_str(), locked, description.Width, description.Height))
+                result = E_FAIL;
+            opaque->UnlockRect();
+        }
+    }
     if (opaque) opaque->Release();
     if (device) device->Release();
     if (surface) surface->Release();

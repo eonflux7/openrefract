@@ -9,26 +9,13 @@
 #
 # tools/rendvk/run.py reads these:
 #@ map Dalian_plant
+#@ suite features
 #@ seconds 600
-#@ expect-count 1 device destroyed after
 #@ expect decals: first world decal
 #@ show decals: first
 timeout 300
-phase loading
-wait-log ingameMap.tga
-phase loaded
-wait-ms 6000
-# JOIN GAME.
-click 1581 1049
-wait-ms 5000
-phase spawn-screen
-# Kit 0 (Special Forces), Construction Site, DONE.
-hud-click 183 107
-wait-ms 1500
-hud-click 567 280
-wait-ms 1500
-hud-click 855 547
-wait-ms 10000
+include join
+include spawn
 phase spawned
 exec renderer.drawHud 0
 wait-ms 500
@@ -177,15 +164,7 @@ wait-ms 250
 wait-ms 500
 capture level-3
 phase fight
-wait-ms 180000
+soak-ms 180000
 capture after-fight
-phase quit
 exec renderer.drawHud 1
-key escape
-wait-ms 3000
-click 1558 26
-wait-ms 2000
-log decals: confirming the quit
-click 1032 550
-wait-ms 30000
-end
+include quit
