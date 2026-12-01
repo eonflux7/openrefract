@@ -7,18 +7,41 @@ only in the table below: `todo`, `active`, `done` or `dropped`. Tasks are listed
 are worked; "After" names the tasks whose results each one builds on, as its scope states, so a
 task can move as long as those come first.
 
-The tasks after the census are set from its results, once the design is settled with the owner.
-
 ## Tasks
 
-| ID    | Task                                    | Status | After |
-| ----- | --------------------------------------- | ------ | ----- |
-| M6.1  | [Finish census](m6/01-finish-census.md) | done   |       |
+| ID    | Task                                                       | Status | After            |
+| ----- | ---------------------------------------------------------- | ------ | ---------------- |
+| M6.1  | [Finish census](m6/01-finish-census.md)                    | done   |                  |
+| M6.2  | [Harness at 1080p](m6/02-harness-1080p.md)                 | todo   | M6.1             |
+| M6.3  | [HUD and name tags](m6/03-hud.md)                          | todo   | M6.2             |
+| M6.4  | [Motion vectors and anti-aliasing](m6/04-anti-aliasing.md) | todo   | M6.2             |
+| M6.5  | [Shadow views](m6/05-shadow-views.md)                      | todo   | M6.1             |
+| M6.6  | [Sun shadows](m6/06-sun-shadows.md)                        | todo   | M6.5             |
+| M6.7  | [Point lights](m6/07-point-lights.md)                      | todo   | M6.1             |
+| M6.8  | [Fog and the draw range](m6/08-fog.md)                     | todo   | M6.1             |
+| M6.9  | [The flare and the glows](m6/09-flare-glows.md)            | todo   | M6.8             |
+| M6.10 | [Post-production](m6/10-post-production.md)                | todo   | M6.4             |
+| M6.11 | [Video options](m6/11-video-options.md)                    | todo   | M6.4, M6.6, M6.7 |
+| M6.12 | [Frame budget](m6/12-frame-budget.md)                      | todo   | M6.3 to M6.11    |
+| M6.13 | [The session](m6/13-session.md)                            | todo   | M6.3             |
+| M6.14 | [D3D9 out](m6/14-d3d9-out.md)                              | todo   | M6.3, M6.10      |
+| M6.15 | [Close](m6/15-close.md)                                    | todo   | all              |
 
 ## Decisions
 
-None yet; they are settled after M6.1. The full entries, dated, go in the
+Owner decisions of 2026-12-01, after M6.1's census. The full entries, dated, are in the
 [README's decisions](../README.md#decisions); tasks cite them by number.
+
+1. **Anti-aliasing**: off, SMAA and temporal anti-aliasing; no MSAA.
+2. **Sun shadows**: cascades over every caster out to about 150 to 200 m, the lightmaps' baked sun
+   (its cosine divided out) beyond; the terrain's double cosine fixed with them.
+3. **Point lights**: each light says whether it lights lightmapped surfaces; the glow bundles' lamps
+   do not, the effect lights do.
+4. **Fog**: per-level exponential height fog fitted to retail's 50 % and 90 % depths; the sky fogged
+   towards the horizon.
+5. **Post-production**: the TV view and the shell-shock blur ported; the expansion's modes dropped.
+6. **Frame budget**: the harness at 1920x1080, 100 fps (a 10 ms Release frame at p95) on the RTX 2060, on
+   Dalian Plant, FuShe Pass, Strike at Karkand and Kubra Dam (the heavy map).
 
 ## Notes
 

@@ -2283,3 +2283,29 @@ Newest last. A decision that replaces an earlier one says so.
   levels ship no placed lights; maps re-author them later. Time of day, weather and volumetrics are
   out of scope, with room left for them. Settles the 2026-11-27 decision's open choice (owner
   decision, M5 close).
+- 2026-12-01: Sun shadows (M6). Cascades cover every caster (statics, trees, the terrain, moving
+  objects) out to about 150 to 200 m, the reach and the cascades per shadow quality set by the
+  shadow task; beyond them the lightmaps' baked sun is the far shadow mask. Retail's green channel is
+  the sun's visibility times its cosine (M6.1), so the cosine is divided out for the mask, and the
+  terrain's import, which applies it twice today, is fixed with it (owner decision, M6.1).
+- 2026-12-01: Point lights (M6). Every light carries whether it lights lightmapped surfaces. The
+  lamps the glow bundles carry are already baked into the lightmaps' red channel, so they light only
+  what has no lightmap (vehicles, soldiers, particles), as retail's `affectLightmappedObjects`
+  decides; the effect lights (muzzle flashes, explosions) light everything (owner decision, M6.1).
+- 2026-12-01: Fog (M6). Each level's fog is an exponential height fog fitted so that it reaches 50 %
+  and 90 % at retail's depths (M6.1's table); the sky takes the fog towards the horizon (owner
+  decision, M6.1).
+- 2026-12-01: Post-production (M6). The TV view and the shell-shock blur, the only modes vanilla
+  reaches, are ported; the expansion's night vision, flashbang and gas mask are dropped, logged and
+  refused (owner decision, M6.1).
+- 2026-12-01: Frame budget (M6). The test harness runs at 1920x1080, and M6 targets 100 fps there on
+  the test machine (RTX 2060): a Release frame of at most 10 ms at the 95th percentile. Its maps are Dalian Plant, FuShe
+  Pass and Strike at Karkand, as before, and Kubra Dam as the heavy one: the longest view (600 m), the
+  lowest sun (13°, the longest shadows), 1,569 trees and 23 placed lamps (M6.1). Dragon Valley, the
+  densest level (3,251 objects), is the alternative (owner decision, M6.1).
+- 2026-12-01: Anti-aliasing (M6). Three settings: off, SMAA (a post filter on the tonemapped image)
+  and temporal anti-aliasing (projection jitter, motion vectors from every opaque pass, a history
+  resolved with a neighbourhood clamp, a mask for what has no motion vectors). No MSAA: every pass
+  that reads depth or the scene would need a multisample path, and it leaves the shading's aliasing
+  (highlights, foliage) as it is. Retail's sample counts map onto the three in the video options
+  (owner decision, M6.1).
