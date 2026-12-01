@@ -1,6 +1,6 @@
 # Shared by the rend-rewrite scripts (`include quit`; run.py expands it): QUIT and YES from the
 # in-game menu, so the renderer shuts down and the device logs its validation count. The menu is
-# captured over the scene on the way. The level's unload is the first line a taken YES prints; when
+# and the quit dialog are captured on the way. The level's unload is the first line a taken YES prints; when
 # it does not come, QUIT and YES are pressed once more (presses during the shutdown are harmless).
 #@ expect-count 1 device destroyed after
 phase menu
@@ -11,6 +11,7 @@ phase quit
 camera-off
 click 1558 26
 wait-ms 1500
+capture quit-dialog
 log confirming the quit
 click 1032 550
 wait-log-else 5 quit-retry gpuscene: level unload

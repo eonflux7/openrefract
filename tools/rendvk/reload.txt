@@ -16,9 +16,7 @@
 #
 # tools/rendvk/run.py reads these:
 #@ map Dalian_plant
-#@ expect-count 1 device destroyed after
-#@ suite quick
-#@ expect phase reloaded
+#@ suite features
 timeout 300
 include join
 exec renderer.drawHud 0
@@ -26,54 +24,5 @@ camera-fov 60
 camera -300 230 -150 90 -15
 wait-frames 60
 capture first-load
-phase menu
-key escape
-wait-ms 2000
-capture menu-over-scene
-# DISCONNECT (single player asks no confirmation).
-phase disconnect
-camera-off
-click 1554 1053
-wait-log gpuscene: empty
-wait-ms 3000
-capture after-disconnect
-# SINGLEPLAYER, START.
-phase reload
-click 841 26
-wait-ms 2000
-capture sp-page
-click 1558 1052
-wait-log ingameMap.tga
-phase reloaded
-wait-ms 1500
-click 1581 1049
-wait-log light: environment captured
-wait-ms 1000
-phase spawn-screen-2
-exec renderer.drawHud 0
-camera-fov 60
-camera -300 230 -150 90 -15
-wait-frames 60
-capture second-load
-fly 150 230 -150 90 -15 300
-wait-frames 30
-capture second-load-flown
-phase menu-2
-key escape
-wait-ms 2000
-capture menu-over-scene-2
-phase quit
-camera-off
-click 1558 26
-wait-ms 1500
-capture quit-dialog
-log reload: confirming the quit
-click 1032 550
-wait-log-else 5 quit-retry gpuscene: level unload
-label quit-retry
-click 1558 26
-wait-ms 1500
-click 1032 550
-log reload: quit pressed
-wait-ms 30000
-end
+include feature/reload
+include quit

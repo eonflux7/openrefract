@@ -1,0 +1,57 @@
+# The body of soldiers.txt, shared with dalian.txt: two full turns of eight captures, the second after
+# 15 s (--soak only) for the teammate bots. Yaw only; leaves the HUD on.
+phase spawned
+exec renderer.drawHud 0
+wait-ms 500
+phase turn1
+capture turn1-0
+move-rel 400 0
+wait-ms 700
+capture turn1-1
+move-rel 400 0
+wait-ms 700
+capture turn1-2
+move-rel 400 0
+wait-ms 700
+capture turn1-3
+move-rel 400 0
+wait-ms 700
+capture turn1-4
+move-rel 400 0
+wait-ms 700
+capture turn1-5
+move-rel 400 0
+wait-ms 700
+capture turn1-6
+move-rel 400 0
+wait-ms 700
+capture turn1-7
+move-rel 400 0
+wait-ms 700
+soak-ms 15000
+phase turn2
+capture turn2-0
+move-rel 400 0
+wait-ms 700
+capture turn2-1
+move-rel 400 0
+wait-ms 700
+capture turn2-2
+move-rel 400 0
+wait-ms 700
+capture turn2-3
+move-rel 400 0
+wait-ms 700
+capture turn2-4
+move-rel 400 0
+wait-ms 700
+capture turn2-5
+move-rel 400 0
+wait-ms 700
+capture turn2-6
+move-rel 400 0
+wait-ms 700
+capture turn2-7
+move-rel 400 0
+wait-ms 700
+exec renderer.drawHud 1

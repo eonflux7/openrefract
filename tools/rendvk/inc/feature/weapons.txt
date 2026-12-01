@@ -1,0 +1,20 @@
+# The body of spawn.txt, shared with dalian.txt: a spawned soldier's first-person rifle and pistol
+# with the HUD off, a turn and a walk. Yaw and position only; leaves the HUD on.
+phase spawned
+exec renderer.drawHud 0
+wait-ms 500
+capture rifle
+move-rel 300 0
+wait-ms 1500
+capture rifle-turned
+# The pistol (slot 2), then back to the rifle (slot 3).
+key 2
+wait-ms 1500
+capture pistol
+key 3
+wait-ms 1500
+phase walk
+key w 3000
+wait-ms 1000
+capture walked
+exec renderer.drawHud 1

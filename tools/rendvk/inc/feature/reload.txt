@@ -1,0 +1,37 @@
+# The body of reload.txt, shared with dalian.txt: from a held view in the world, the in-game menu,
+# DISCONNECT, the SINGLEPLAYER page's START (the selected map, Dalian Plant with the agent profile),
+# the second load's view and a 300-frame fly. Ends in the world with the camera on and the HUD off.
+#@ expect phase reloaded
+phase menu
+key escape
+wait-ms 2000
+capture menu-over-scene
+# DISCONNECT (single player asks no confirmation).
+phase disconnect
+camera-off
+click 1554 1053
+wait-log gpuscene: empty
+wait-ms 3000
+capture after-disconnect
+# SINGLEPLAYER, START.
+phase reload
+click 841 26
+wait-ms 2000
+capture sp-page
+click 1558 1052
+wait-log ingameMap.tga
+phase reloaded
+wait-ms 1500
+click 1581 1049
+wait-log light: environment captured
+wait-ms 1000
+phase spawn-screen-2
+exec renderer.drawHud 0
+camera-fov 60
+camera -300 230 -150 90 -15
+wait-frames 60
+capture second-load
+fly 150 230 -150 90 -15 300
+wait-frames 30
+capture second-load-flown
+wait-frames 2

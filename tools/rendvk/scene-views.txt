@@ -20,34 +20,5 @@
 timeout 300
 include join
 include spawn
-phase spawned
-exec renderer.drawHud 0
-
-phase wide
-camera-fov 60
-camera 420 160 -150 270 -2
-wait-frames 60
-capture wide
-wait-frames 2
-phase zoomed
-camera-fov 6
-wait-frames 60
-capture zoomed
-wait-frames 2
-
-phase watch
-camera-fov 60
-camera -160 223 -160 0 -30
-wait-frames 120
-capture watch
-wait-frames 2
-phase away
-camera 420 300 -150 90 60
-wait-ms 5000
-phase back
-camera -160 223 -160 0 -30
-capture back
-wait-frames 120
-capture back-settled
-
+include feature/scene-views
 include quit

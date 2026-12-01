@@ -1,0 +1,74 @@
+# The body of impostors.txt (held views from the spawn screen, HUD off), shared with dalian.txt.
+# Leaves every console setting it changes as it found it.
+#@ expect impostor: nc_\w+ baked: 64 views
+#@ reject impostor: .* not baked
+#@ reject its bake drew no part
+#@ show impostor at error|impostor: .* baked|leaf cards
+exec renderer.drawHud 0
+camera-fov 60
+
+phase near
+camera -424 193 -210 245 -3
+wait-frames 60
+capture d060
+wait-frames 2
+camera -369 196 -187 245 -3
+wait-frames 60
+capture d120
+wait-frames 2
+
+phase steps
+camera -341 198 -176 245 -3
+wait-frames 30
+capture d150
+camera -318 199 -167 245 -3
+wait-frames 30
+capture d175
+camera -294 200 -158 245 -3
+wait-frames 30
+capture d200
+camera -271 201 -148 245 -3
+wait-frames 30
+capture d225
+camera -248 202 -139 245 -3
+wait-frames 30
+capture d250
+camera -225 204 -130 245 -3
+wait-frames 30
+capture d275
+camera -201 205 -121 245 -3
+wait-frames 30
+capture d300
+camera -178 206 -111 245 -3
+wait-frames 30
+capture d325
+camera -155 208 -102 245 -3
+wait-frames 30
+capture d350
+camera -109 210 -83 245 -3
+wait-frames 30
+capture d400
+camera -62 212 -65 245 -3
+wait-frames 30
+capture d450
+wait-frames 2
+
+phase zoom
+camera-fov 15
+camera -201 205 -121 245 -3
+wait-frames 60
+capture d300-zoom
+wait-frames 2
+camera-fov 60
+
+phase angles
+camera -330 400 -172 245 -50
+wait-frames 60
+capture above-oblique
+wait-frames 2
+camera -470 460 -228 245 -85
+wait-frames 60
+capture above
+wait-frames 2
+
+camera-off

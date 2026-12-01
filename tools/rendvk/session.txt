@@ -10,73 +10,14 @@
 #
 # tools/rendvk/run.py reads these:
 #@ map Dalian_plant
-#@ suite quick
+#@ suite census
 #@ realtime
 #@ seconds 800
 timeout 420
 include join
 capture spawn-screen
 include spawn
-
-phase hud
-capture hud
-move-rel 300 0
-wait-ms 1500
-capture hud-turned
-key w 3000
-wait-ms 500
-capture hud-walked
-
-phase map
-key m
-wait-ms 1500
-capture map-1
-key m
-wait-ms 1500
-capture map-2
-key m
-wait-ms 1500
-capture map-3
-
-phase scoreboard
-key-down tab
-wait-ms 1500
-capture scoreboard
-key-up tab
-wait-ms 500
-
-phase leader
-key capital
-wait-ms 2000
-capture leader
-key capital
-wait-ms 1000
-
-phase commo
-key-down q
-wait-ms 1500
-capture commo
-key-up q
-wait-ms 1000
-
-phase zoom
-key 3
-wait-ms 1500
-button-down 1
-wait-ms 1500
-capture zoom
-button-up 1
-wait-ms 1000
-
-phase fire
-move-rel 0 -200
-button-down 0
-wait-ms 300
-capture fire
-wait-ms 1500
-button-up 0
-wait-ms 1000
-capture fired
+include feature/hud
 
 phase underwater
 camera-fov 60

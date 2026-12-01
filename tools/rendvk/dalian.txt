@@ -1,7 +1,18 @@
-# rend-rewrite held views of Dalian Plant, the regression check for the map (the fly-over is the
-# timing run): every capture pose of flyover.txt and of the M5.11 water views (formerly water.txt),
-# each reached by a camera jump and held 60 frames, HUD off, the wind's time held so the trees
-# repeat. A pose seen twice is captured once. Format: docs/macos-c-input-script.md.
+# rend-rewrite Dalian Plant regression run, the quick suite's one script: one launch through what
+# the feature scripts check on Dalian Plant, each body shared with its feature script through
+# tools/rendvk/inc/feature (run that script alone while working on one feature). In order:
+# - held views from the spawn screen, HUD off: every capture pose of flyover.txt and of the M5.11
+#   water views, then the bodies of grass, roads, impostors, trees and antialiasing (each leaves
+#   its console settings as it found them);
+# - reload.txt's body: the in-game menu, DISCONNECT, START, the second load and a 300-frame fly;
+# - a spawn on the reloaded map, then the bodies of decals (from the fresh spawn's pitch; ends
+#   level), spawn (weapons), session's HUD part, soldiers, scene-views and effects (level shots and
+#   two throws, last because a throw can hurt);
+# - QUIT and YES from the in-game menu.
+# The wind's time is held so trees and water repeat between runs (the wind captures of grass and
+# trees show no sway here; their own scripts run with the time running). Bots move at random from
+# the spawn on, so the spawned captures differ more from their baseline than the held views.
+# Format: docs/macos-c-input-script.md.
 #
 # tools/rendvk/run.py reads these:
 #@ map Dalian_plant
@@ -10,7 +21,8 @@
 #@ expect water: sea at 141.40 m
 #@ expect water: spectrum: wind
 #@ expect water import: colour
-timeout 300
+#@ seconds 600
+timeout 420
 include join
 exec renderer.drawHud 0
 camera-fov 60
@@ -100,4 +112,23 @@ camera 500 130 -150 90 8
 wait-frames 60
 capture under
 wait-frames 2
+include feature/grass
+include feature/roads
+include feature/impostors
+include feature/trees
+include feature/antialiasing
+
+include feature/reload
+camera-off
+exec renderer.drawHud 1
+
+capture spawn-screen
+include spawn
+include feature/decals
+include feature/weapons
+include feature/hud
+include feature/soldiers
+include feature/scene-views
+include feature/effects
+
 include quit

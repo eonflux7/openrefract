@@ -1,0 +1,156 @@
+# The body of decals.txt, shared with dalian.txt: single shots into the ground at the feet, ahead and
+# level, each captured, then the bots' fight (--soak only). Starts at the pitch a fresh spawn
+# looks at (down) and ends looking level; leaves the HUD on.
+#@ expect decals: first world decal
+#@ show decals: first
+phase spawned
+exec renderer.drawHud 0
+wait-ms 500
+capture before
+# The soldier spawns looking down: single shots (the rifle's default fire mode) into the ground at
+# the feet. Positive mouse y looks up.
+phase fire-ground
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+wait-ms 500
+capture ground-near
+# Up a little: the ground a few metres on.
+move-rel 0 120
+wait-ms 500
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+wait-ms 500
+capture ground-ahead
+# Level, turning: whatever stands around.
+move-rel 0 120
+wait-ms 500
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+wait-ms 500
+capture level-1
+move-rel 600 0
+wait-ms 500
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+wait-ms 500
+capture level-2
+move-rel 600 0
+wait-ms 500
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+button-down 0
+wait-ms 80
+button-up 0
+wait-ms 250
+wait-ms 500
+capture level-3
+phase fight
+soak-ms 180000
+capture after-fight
+exec renderer.drawHud 1

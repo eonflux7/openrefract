@@ -1,0 +1,1006 @@
+# The body of antialiasing.txt (held views from the spawn screen, HUD off), shared with dalian.txt.
+# Leaves every console setting it changes as it found it.
+#@ expect anti-aliasing: smaa
+#@ expect anti-aliasing: temporal
+#@ expect detail mip bias -0.50
+#@ show anti-aliasing|detail mip bias
+exec renderer.drawHud 0
+camera-fov 60
+
+
+phase edges
+camera -300 230 -150 90 -15
+exec renderer.antiAliasing off
+wait-frames 60
+capture edges-off
+wait-frames 2
+exec renderer.antiAliasing smaa
+wait-frames 60
+capture edges-smaa
+wait-frames 2
+exec renderer.antiAliasing temporal
+wait-frames 60
+capture edges-temporal
+wait-frames 2
+
+phase crane
+camera -205 158 -20 190 10
+exec renderer.antiAliasing off
+wait-frames 60
+capture crane-off
+wait-frames 2
+exec renderer.antiAliasing smaa
+wait-frames 60
+capture crane-smaa
+wait-frames 2
+exec renderer.antiAliasing temporal
+wait-frames 60
+capture crane-temporal
+wait-frames 2
+
+phase foliage
+camera -430 186 -215 250 5
+exec renderer.antiAliasing off
+wait-frames 60
+capture foliage-off
+wait-frames 2
+exec renderer.antiAliasing smaa
+wait-frames 60
+capture foliage-smaa
+wait-frames 2
+exec renderer.antiAliasing temporal
+wait-frames 60
+capture foliage-temporal
+wait-frames 2
+
+phase fades
+camera -700 190 -300 90 -1
+exec renderer.antiAliasing off
+wait-frames 60
+capture fades-off
+wait-frames 2
+exec renderer.antiAliasing smaa
+wait-frames 60
+capture fades-smaa
+wait-frames 2
+exec renderer.antiAliasing temporal
+wait-frames 60
+capture fades-temporal
+wait-frames 2
+
+# Motion: one camera step a pump, 0.05 m sideways (3 m/s at 60 pumps a second), captured while moving.
+phase motion-off
+exec renderer.antiAliasing off
+camera -260.00 158 -120 0 2
+wait-frames 60
+camera -259.95 158 -120 0 2
+wait-frames 1
+camera -259.90 158 -120 0 2
+wait-frames 1
+camera -259.85 158 -120 0 2
+wait-frames 1
+camera -259.80 158 -120 0 2
+wait-frames 1
+camera -259.75 158 -120 0 2
+wait-frames 1
+camera -259.70 158 -120 0 2
+wait-frames 1
+camera -259.65 158 -120 0 2
+wait-frames 1
+camera -259.60 158 -120 0 2
+wait-frames 1
+camera -259.55 158 -120 0 2
+wait-frames 1
+camera -259.50 158 -120 0 2
+wait-frames 1
+camera -259.45 158 -120 0 2
+wait-frames 1
+camera -259.40 158 -120 0 2
+wait-frames 1
+camera -259.35 158 -120 0 2
+wait-frames 1
+camera -259.30 158 -120 0 2
+wait-frames 1
+camera -259.25 158 -120 0 2
+wait-frames 1
+camera -259.20 158 -120 0 2
+wait-frames 1
+camera -259.15 158 -120 0 2
+wait-frames 1
+camera -259.10 158 -120 0 2
+wait-frames 1
+camera -259.05 158 -120 0 2
+wait-frames 1
+camera -259.00 158 -120 0 2
+wait-frames 1
+camera -258.95 158 -120 0 2
+wait-frames 1
+camera -258.90 158 -120 0 2
+wait-frames 1
+camera -258.85 158 -120 0 2
+wait-frames 1
+camera -258.80 158 -120 0 2
+wait-frames 1
+camera -258.75 158 -120 0 2
+wait-frames 1
+camera -258.70 158 -120 0 2
+wait-frames 1
+camera -258.65 158 -120 0 2
+wait-frames 1
+camera -258.60 158 -120 0 2
+wait-frames 1
+camera -258.55 158 -120 0 2
+wait-frames 1
+camera -258.50 158 -120 0 2
+wait-frames 1
+camera -258.45 158 -120 0 2
+wait-frames 1
+camera -258.40 158 -120 0 2
+wait-frames 1
+camera -258.35 158 -120 0 2
+wait-frames 1
+camera -258.30 158 -120 0 2
+wait-frames 1
+camera -258.25 158 -120 0 2
+wait-frames 1
+camera -258.20 158 -120 0 2
+wait-frames 1
+camera -258.15 158 -120 0 2
+wait-frames 1
+camera -258.10 158 -120 0 2
+wait-frames 1
+camera -258.05 158 -120 0 2
+wait-frames 1
+camera -258.00 158 -120 0 2
+wait-frames 1
+camera -257.95 158 -120 0 2
+wait-frames 1
+camera -257.90 158 -120 0 2
+wait-frames 1
+camera -257.85 158 -120 0 2
+wait-frames 1
+camera -257.80 158 -120 0 2
+wait-frames 1
+camera -257.75 158 -120 0 2
+wait-frames 1
+camera -257.70 158 -120 0 2
+wait-frames 1
+camera -257.65 158 -120 0 2
+wait-frames 1
+camera -257.60 158 -120 0 2
+wait-frames 1
+camera -257.55 158 -120 0 2
+wait-frames 1
+camera -257.50 158 -120 0 2
+wait-frames 1
+camera -257.45 158 -120 0 2
+wait-frames 1
+camera -257.40 158 -120 0 2
+wait-frames 1
+camera -257.35 158 -120 0 2
+wait-frames 1
+camera -257.30 158 -120 0 2
+wait-frames 1
+camera -257.25 158 -120 0 2
+wait-frames 1
+camera -257.20 158 -120 0 2
+wait-frames 1
+camera -257.15 158 -120 0 2
+wait-frames 1
+camera -257.10 158 -120 0 2
+wait-frames 1
+camera -257.05 158 -120 0 2
+wait-frames 1
+camera -257.00 158 -120 0 2
+wait-frames 1
+capture walk-off
+camera -256.95 158 -120 0 2
+wait-frames 1
+camera -256.90 158 -120 0 2
+wait-frames 1
+camera -256.85 158 -120 0 2
+wait-frames 1
+camera -256.80 158 -120 0 2
+wait-frames 1
+camera -256.75 158 -120 0 2
+wait-frames 1
+camera -256.70 158 -120 0 2
+wait-frames 1
+camera -256.65 158 -120 0 2
+wait-frames 1
+camera -256.60 158 -120 0 2
+wait-frames 1
+camera -256.55 158 -120 0 2
+wait-frames 1
+camera -256.50 158 -120 0 2
+wait-frames 1
+camera -256.45 158 -120 0 2
+wait-frames 1
+camera -256.40 158 -120 0 2
+wait-frames 1
+camera -256.35 158 -120 0 2
+wait-frames 1
+camera -256.30 158 -120 0 2
+wait-frames 1
+camera -256.25 158 -120 0 2
+wait-frames 1
+camera -256.20 158 -120 0 2
+wait-frames 1
+camera -256.15 158 -120 0 2
+wait-frames 1
+camera -256.10 158 -120 0 2
+wait-frames 1
+camera -256.05 158 -120 0 2
+wait-frames 1
+camera -256.00 158 -120 0 2
+wait-frames 1
+camera -255.95 158 -120 0 2
+wait-frames 1
+camera -255.90 158 -120 0 2
+wait-frames 1
+camera -255.85 158 -120 0 2
+wait-frames 1
+camera -255.80 158 -120 0 2
+wait-frames 1
+camera -255.75 158 -120 0 2
+wait-frames 1
+camera -255.70 158 -120 0 2
+wait-frames 1
+camera -255.65 158 -120 0 2
+wait-frames 1
+camera -255.60 158 -120 0 2
+wait-frames 1
+camera -255.55 158 -120 0 2
+wait-frames 1
+camera -255.50 158 -120 0 2
+wait-frames 1
+camera -255.50 158 -120 1.5 2
+wait-frames 1
+camera -255.50 158 -120 3.0 2
+wait-frames 1
+camera -255.50 158 -120 4.5 2
+wait-frames 1
+camera -255.50 158 -120 6.0 2
+wait-frames 1
+camera -255.50 158 -120 7.5 2
+wait-frames 1
+camera -255.50 158 -120 9.0 2
+wait-frames 1
+camera -255.50 158 -120 10.5 2
+wait-frames 1
+camera -255.50 158 -120 12.0 2
+wait-frames 1
+camera -255.50 158 -120 13.5 2
+wait-frames 1
+camera -255.50 158 -120 15.0 2
+wait-frames 1
+camera -255.50 158 -120 16.5 2
+wait-frames 1
+camera -255.50 158 -120 18.0 2
+wait-frames 1
+camera -255.50 158 -120 19.5 2
+wait-frames 1
+camera -255.50 158 -120 21.0 2
+wait-frames 1
+camera -255.50 158 -120 22.5 2
+wait-frames 1
+camera -255.50 158 -120 24.0 2
+wait-frames 1
+camera -255.50 158 -120 25.5 2
+wait-frames 1
+camera -255.50 158 -120 27.0 2
+wait-frames 1
+camera -255.50 158 -120 28.5 2
+wait-frames 1
+camera -255.50 158 -120 30.0 2
+wait-frames 1
+camera -255.50 158 -120 31.5 2
+wait-frames 1
+camera -255.50 158 -120 33.0 2
+wait-frames 1
+camera -255.50 158 -120 34.5 2
+wait-frames 1
+camera -255.50 158 -120 36.0 2
+wait-frames 1
+camera -255.50 158 -120 37.5 2
+wait-frames 1
+camera -255.50 158 -120 39.0 2
+wait-frames 1
+camera -255.50 158 -120 40.5 2
+wait-frames 1
+camera -255.50 158 -120 42.0 2
+wait-frames 1
+camera -255.50 158 -120 43.5 2
+wait-frames 1
+camera -255.50 158 -120 45.0 2
+wait-frames 1
+camera -255.50 158 -120 46.5 2
+wait-frames 1
+camera -255.50 158 -120 48.0 2
+wait-frames 1
+camera -255.50 158 -120 49.5 2
+wait-frames 1
+camera -255.50 158 -120 51.0 2
+wait-frames 1
+camera -255.50 158 -120 52.5 2
+wait-frames 1
+camera -255.50 158 -120 54.0 2
+wait-frames 1
+camera -255.50 158 -120 55.5 2
+wait-frames 1
+camera -255.50 158 -120 57.0 2
+wait-frames 1
+camera -255.50 158 -120 58.5 2
+wait-frames 1
+camera -255.50 158 -120 60.0 2
+wait-frames 1
+capture turn-off
+camera -255.50 158 -120 61.5 2
+wait-frames 1
+camera -255.50 158 -120 63.0 2
+wait-frames 1
+camera -255.50 158 -120 64.5 2
+wait-frames 1
+camera -255.50 158 -120 66.0 2
+wait-frames 1
+camera -255.50 158 -120 67.5 2
+wait-frames 1
+camera -255.50 158 -120 69.0 2
+wait-frames 1
+camera -255.50 158 -120 70.5 2
+wait-frames 1
+camera -255.50 158 -120 72.0 2
+wait-frames 1
+camera -255.50 158 -120 73.5 2
+wait-frames 1
+camera -255.50 158 -120 75.0 2
+wait-frames 1
+camera -255.50 158 -120 76.5 2
+wait-frames 1
+camera -255.50 158 -120 78.0 2
+wait-frames 1
+camera -255.50 158 -120 79.5 2
+wait-frames 1
+camera -255.50 158 -120 81.0 2
+wait-frames 1
+camera -255.50 158 -120 82.5 2
+wait-frames 1
+camera -255.50 158 -120 84.0 2
+wait-frames 1
+camera -255.50 158 -120 85.5 2
+wait-frames 1
+camera -255.50 158 -120 87.0 2
+wait-frames 1
+camera -255.50 158 -120 88.5 2
+wait-frames 1
+camera -255.50 158 -120 90.0 2
+wait-frames 1
+wait-frames 2
+phase motion-smaa
+exec renderer.antiAliasing smaa
+camera -260.00 158 -120 0 2
+wait-frames 60
+camera -259.95 158 -120 0 2
+wait-frames 1
+camera -259.90 158 -120 0 2
+wait-frames 1
+camera -259.85 158 -120 0 2
+wait-frames 1
+camera -259.80 158 -120 0 2
+wait-frames 1
+camera -259.75 158 -120 0 2
+wait-frames 1
+camera -259.70 158 -120 0 2
+wait-frames 1
+camera -259.65 158 -120 0 2
+wait-frames 1
+camera -259.60 158 -120 0 2
+wait-frames 1
+camera -259.55 158 -120 0 2
+wait-frames 1
+camera -259.50 158 -120 0 2
+wait-frames 1
+camera -259.45 158 -120 0 2
+wait-frames 1
+camera -259.40 158 -120 0 2
+wait-frames 1
+camera -259.35 158 -120 0 2
+wait-frames 1
+camera -259.30 158 -120 0 2
+wait-frames 1
+camera -259.25 158 -120 0 2
+wait-frames 1
+camera -259.20 158 -120 0 2
+wait-frames 1
+camera -259.15 158 -120 0 2
+wait-frames 1
+camera -259.10 158 -120 0 2
+wait-frames 1
+camera -259.05 158 -120 0 2
+wait-frames 1
+camera -259.00 158 -120 0 2
+wait-frames 1
+camera -258.95 158 -120 0 2
+wait-frames 1
+camera -258.90 158 -120 0 2
+wait-frames 1
+camera -258.85 158 -120 0 2
+wait-frames 1
+camera -258.80 158 -120 0 2
+wait-frames 1
+camera -258.75 158 -120 0 2
+wait-frames 1
+camera -258.70 158 -120 0 2
+wait-frames 1
+camera -258.65 158 -120 0 2
+wait-frames 1
+camera -258.60 158 -120 0 2
+wait-frames 1
+camera -258.55 158 -120 0 2
+wait-frames 1
+camera -258.50 158 -120 0 2
+wait-frames 1
+camera -258.45 158 -120 0 2
+wait-frames 1
+camera -258.40 158 -120 0 2
+wait-frames 1
+camera -258.35 158 -120 0 2
+wait-frames 1
+camera -258.30 158 -120 0 2
+wait-frames 1
+camera -258.25 158 -120 0 2
+wait-frames 1
+camera -258.20 158 -120 0 2
+wait-frames 1
+camera -258.15 158 -120 0 2
+wait-frames 1
+camera -258.10 158 -120 0 2
+wait-frames 1
+camera -258.05 158 -120 0 2
+wait-frames 1
+camera -258.00 158 -120 0 2
+wait-frames 1
+camera -257.95 158 -120 0 2
+wait-frames 1
+camera -257.90 158 -120 0 2
+wait-frames 1
+camera -257.85 158 -120 0 2
+wait-frames 1
+camera -257.80 158 -120 0 2
+wait-frames 1
+camera -257.75 158 -120 0 2
+wait-frames 1
+camera -257.70 158 -120 0 2
+wait-frames 1
+camera -257.65 158 -120 0 2
+wait-frames 1
+camera -257.60 158 -120 0 2
+wait-frames 1
+camera -257.55 158 -120 0 2
+wait-frames 1
+camera -257.50 158 -120 0 2
+wait-frames 1
+camera -257.45 158 -120 0 2
+wait-frames 1
+camera -257.40 158 -120 0 2
+wait-frames 1
+camera -257.35 158 -120 0 2
+wait-frames 1
+camera -257.30 158 -120 0 2
+wait-frames 1
+camera -257.25 158 -120 0 2
+wait-frames 1
+camera -257.20 158 -120 0 2
+wait-frames 1
+camera -257.15 158 -120 0 2
+wait-frames 1
+camera -257.10 158 -120 0 2
+wait-frames 1
+camera -257.05 158 -120 0 2
+wait-frames 1
+camera -257.00 158 -120 0 2
+wait-frames 1
+capture walk-smaa
+camera -256.95 158 -120 0 2
+wait-frames 1
+camera -256.90 158 -120 0 2
+wait-frames 1
+camera -256.85 158 -120 0 2
+wait-frames 1
+camera -256.80 158 -120 0 2
+wait-frames 1
+camera -256.75 158 -120 0 2
+wait-frames 1
+camera -256.70 158 -120 0 2
+wait-frames 1
+camera -256.65 158 -120 0 2
+wait-frames 1
+camera -256.60 158 -120 0 2
+wait-frames 1
+camera -256.55 158 -120 0 2
+wait-frames 1
+camera -256.50 158 -120 0 2
+wait-frames 1
+camera -256.45 158 -120 0 2
+wait-frames 1
+camera -256.40 158 -120 0 2
+wait-frames 1
+camera -256.35 158 -120 0 2
+wait-frames 1
+camera -256.30 158 -120 0 2
+wait-frames 1
+camera -256.25 158 -120 0 2
+wait-frames 1
+camera -256.20 158 -120 0 2
+wait-frames 1
+camera -256.15 158 -120 0 2
+wait-frames 1
+camera -256.10 158 -120 0 2
+wait-frames 1
+camera -256.05 158 -120 0 2
+wait-frames 1
+camera -256.00 158 -120 0 2
+wait-frames 1
+camera -255.95 158 -120 0 2
+wait-frames 1
+camera -255.90 158 -120 0 2
+wait-frames 1
+camera -255.85 158 -120 0 2
+wait-frames 1
+camera -255.80 158 -120 0 2
+wait-frames 1
+camera -255.75 158 -120 0 2
+wait-frames 1
+camera -255.70 158 -120 0 2
+wait-frames 1
+camera -255.65 158 -120 0 2
+wait-frames 1
+camera -255.60 158 -120 0 2
+wait-frames 1
+camera -255.55 158 -120 0 2
+wait-frames 1
+camera -255.50 158 -120 0 2
+wait-frames 1
+camera -255.50 158 -120 1.5 2
+wait-frames 1
+camera -255.50 158 -120 3.0 2
+wait-frames 1
+camera -255.50 158 -120 4.5 2
+wait-frames 1
+camera -255.50 158 -120 6.0 2
+wait-frames 1
+camera -255.50 158 -120 7.5 2
+wait-frames 1
+camera -255.50 158 -120 9.0 2
+wait-frames 1
+camera -255.50 158 -120 10.5 2
+wait-frames 1
+camera -255.50 158 -120 12.0 2
+wait-frames 1
+camera -255.50 158 -120 13.5 2
+wait-frames 1
+camera -255.50 158 -120 15.0 2
+wait-frames 1
+camera -255.50 158 -120 16.5 2
+wait-frames 1
+camera -255.50 158 -120 18.0 2
+wait-frames 1
+camera -255.50 158 -120 19.5 2
+wait-frames 1
+camera -255.50 158 -120 21.0 2
+wait-frames 1
+camera -255.50 158 -120 22.5 2
+wait-frames 1
+camera -255.50 158 -120 24.0 2
+wait-frames 1
+camera -255.50 158 -120 25.5 2
+wait-frames 1
+camera -255.50 158 -120 27.0 2
+wait-frames 1
+camera -255.50 158 -120 28.5 2
+wait-frames 1
+camera -255.50 158 -120 30.0 2
+wait-frames 1
+camera -255.50 158 -120 31.5 2
+wait-frames 1
+camera -255.50 158 -120 33.0 2
+wait-frames 1
+camera -255.50 158 -120 34.5 2
+wait-frames 1
+camera -255.50 158 -120 36.0 2
+wait-frames 1
+camera -255.50 158 -120 37.5 2
+wait-frames 1
+camera -255.50 158 -120 39.0 2
+wait-frames 1
+camera -255.50 158 -120 40.5 2
+wait-frames 1
+camera -255.50 158 -120 42.0 2
+wait-frames 1
+camera -255.50 158 -120 43.5 2
+wait-frames 1
+camera -255.50 158 -120 45.0 2
+wait-frames 1
+camera -255.50 158 -120 46.5 2
+wait-frames 1
+camera -255.50 158 -120 48.0 2
+wait-frames 1
+camera -255.50 158 -120 49.5 2
+wait-frames 1
+camera -255.50 158 -120 51.0 2
+wait-frames 1
+camera -255.50 158 -120 52.5 2
+wait-frames 1
+camera -255.50 158 -120 54.0 2
+wait-frames 1
+camera -255.50 158 -120 55.5 2
+wait-frames 1
+camera -255.50 158 -120 57.0 2
+wait-frames 1
+camera -255.50 158 -120 58.5 2
+wait-frames 1
+camera -255.50 158 -120 60.0 2
+wait-frames 1
+capture turn-smaa
+camera -255.50 158 -120 61.5 2
+wait-frames 1
+camera -255.50 158 -120 63.0 2
+wait-frames 1
+camera -255.50 158 -120 64.5 2
+wait-frames 1
+camera -255.50 158 -120 66.0 2
+wait-frames 1
+camera -255.50 158 -120 67.5 2
+wait-frames 1
+camera -255.50 158 -120 69.0 2
+wait-frames 1
+camera -255.50 158 -120 70.5 2
+wait-frames 1
+camera -255.50 158 -120 72.0 2
+wait-frames 1
+camera -255.50 158 -120 73.5 2
+wait-frames 1
+camera -255.50 158 -120 75.0 2
+wait-frames 1
+camera -255.50 158 -120 76.5 2
+wait-frames 1
+camera -255.50 158 -120 78.0 2
+wait-frames 1
+camera -255.50 158 -120 79.5 2
+wait-frames 1
+camera -255.50 158 -120 81.0 2
+wait-frames 1
+camera -255.50 158 -120 82.5 2
+wait-frames 1
+camera -255.50 158 -120 84.0 2
+wait-frames 1
+camera -255.50 158 -120 85.5 2
+wait-frames 1
+camera -255.50 158 -120 87.0 2
+wait-frames 1
+camera -255.50 158 -120 88.5 2
+wait-frames 1
+camera -255.50 158 -120 90.0 2
+wait-frames 1
+wait-frames 2
+phase motion-temporal
+exec renderer.antiAliasing temporal
+camera -260.00 158 -120 0 2
+wait-frames 60
+camera -259.95 158 -120 0 2
+wait-frames 1
+camera -259.90 158 -120 0 2
+wait-frames 1
+camera -259.85 158 -120 0 2
+wait-frames 1
+camera -259.80 158 -120 0 2
+wait-frames 1
+camera -259.75 158 -120 0 2
+wait-frames 1
+camera -259.70 158 -120 0 2
+wait-frames 1
+camera -259.65 158 -120 0 2
+wait-frames 1
+camera -259.60 158 -120 0 2
+wait-frames 1
+camera -259.55 158 -120 0 2
+wait-frames 1
+camera -259.50 158 -120 0 2
+wait-frames 1
+camera -259.45 158 -120 0 2
+wait-frames 1
+camera -259.40 158 -120 0 2
+wait-frames 1
+camera -259.35 158 -120 0 2
+wait-frames 1
+camera -259.30 158 -120 0 2
+wait-frames 1
+camera -259.25 158 -120 0 2
+wait-frames 1
+camera -259.20 158 -120 0 2
+wait-frames 1
+camera -259.15 158 -120 0 2
+wait-frames 1
+camera -259.10 158 -120 0 2
+wait-frames 1
+camera -259.05 158 -120 0 2
+wait-frames 1
+camera -259.00 158 -120 0 2
+wait-frames 1
+camera -258.95 158 -120 0 2
+wait-frames 1
+camera -258.90 158 -120 0 2
+wait-frames 1
+camera -258.85 158 -120 0 2
+wait-frames 1
+camera -258.80 158 -120 0 2
+wait-frames 1
+camera -258.75 158 -120 0 2
+wait-frames 1
+camera -258.70 158 -120 0 2
+wait-frames 1
+camera -258.65 158 -120 0 2
+wait-frames 1
+camera -258.60 158 -120 0 2
+wait-frames 1
+camera -258.55 158 -120 0 2
+wait-frames 1
+camera -258.50 158 -120 0 2
+wait-frames 1
+camera -258.45 158 -120 0 2
+wait-frames 1
+camera -258.40 158 -120 0 2
+wait-frames 1
+camera -258.35 158 -120 0 2
+wait-frames 1
+camera -258.30 158 -120 0 2
+wait-frames 1
+camera -258.25 158 -120 0 2
+wait-frames 1
+camera -258.20 158 -120 0 2
+wait-frames 1
+camera -258.15 158 -120 0 2
+wait-frames 1
+camera -258.10 158 -120 0 2
+wait-frames 1
+camera -258.05 158 -120 0 2
+wait-frames 1
+camera -258.00 158 -120 0 2
+wait-frames 1
+camera -257.95 158 -120 0 2
+wait-frames 1
+camera -257.90 158 -120 0 2
+wait-frames 1
+camera -257.85 158 -120 0 2
+wait-frames 1
+camera -257.80 158 -120 0 2
+wait-frames 1
+camera -257.75 158 -120 0 2
+wait-frames 1
+camera -257.70 158 -120 0 2
+wait-frames 1
+camera -257.65 158 -120 0 2
+wait-frames 1
+camera -257.60 158 -120 0 2
+wait-frames 1
+camera -257.55 158 -120 0 2
+wait-frames 1
+camera -257.50 158 -120 0 2
+wait-frames 1
+camera -257.45 158 -120 0 2
+wait-frames 1
+camera -257.40 158 -120 0 2
+wait-frames 1
+camera -257.35 158 -120 0 2
+wait-frames 1
+camera -257.30 158 -120 0 2
+wait-frames 1
+camera -257.25 158 -120 0 2
+wait-frames 1
+camera -257.20 158 -120 0 2
+wait-frames 1
+camera -257.15 158 -120 0 2
+wait-frames 1
+camera -257.10 158 -120 0 2
+wait-frames 1
+camera -257.05 158 -120 0 2
+wait-frames 1
+camera -257.00 158 -120 0 2
+wait-frames 1
+capture walk-temporal
+camera -256.95 158 -120 0 2
+wait-frames 1
+camera -256.90 158 -120 0 2
+wait-frames 1
+camera -256.85 158 -120 0 2
+wait-frames 1
+camera -256.80 158 -120 0 2
+wait-frames 1
+camera -256.75 158 -120 0 2
+wait-frames 1
+camera -256.70 158 -120 0 2
+wait-frames 1
+camera -256.65 158 -120 0 2
+wait-frames 1
+camera -256.60 158 -120 0 2
+wait-frames 1
+camera -256.55 158 -120 0 2
+wait-frames 1
+camera -256.50 158 -120 0 2
+wait-frames 1
+camera -256.45 158 -120 0 2
+wait-frames 1
+camera -256.40 158 -120 0 2
+wait-frames 1
+camera -256.35 158 -120 0 2
+wait-frames 1
+camera -256.30 158 -120 0 2
+wait-frames 1
+camera -256.25 158 -120 0 2
+wait-frames 1
+camera -256.20 158 -120 0 2
+wait-frames 1
+camera -256.15 158 -120 0 2
+wait-frames 1
+camera -256.10 158 -120 0 2
+wait-frames 1
+camera -256.05 158 -120 0 2
+wait-frames 1
+camera -256.00 158 -120 0 2
+wait-frames 1
+camera -255.95 158 -120 0 2
+wait-frames 1
+camera -255.90 158 -120 0 2
+wait-frames 1
+camera -255.85 158 -120 0 2
+wait-frames 1
+camera -255.80 158 -120 0 2
+wait-frames 1
+camera -255.75 158 -120 0 2
+wait-frames 1
+camera -255.70 158 -120 0 2
+wait-frames 1
+camera -255.65 158 -120 0 2
+wait-frames 1
+camera -255.60 158 -120 0 2
+wait-frames 1
+camera -255.55 158 -120 0 2
+wait-frames 1
+camera -255.50 158 -120 0 2
+wait-frames 1
+camera -255.50 158 -120 1.5 2
+wait-frames 1
+camera -255.50 158 -120 3.0 2
+wait-frames 1
+camera -255.50 158 -120 4.5 2
+wait-frames 1
+camera -255.50 158 -120 6.0 2
+wait-frames 1
+camera -255.50 158 -120 7.5 2
+wait-frames 1
+camera -255.50 158 -120 9.0 2
+wait-frames 1
+camera -255.50 158 -120 10.5 2
+wait-frames 1
+camera -255.50 158 -120 12.0 2
+wait-frames 1
+camera -255.50 158 -120 13.5 2
+wait-frames 1
+camera -255.50 158 -120 15.0 2
+wait-frames 1
+camera -255.50 158 -120 16.5 2
+wait-frames 1
+camera -255.50 158 -120 18.0 2
+wait-frames 1
+camera -255.50 158 -120 19.5 2
+wait-frames 1
+camera -255.50 158 -120 21.0 2
+wait-frames 1
+camera -255.50 158 -120 22.5 2
+wait-frames 1
+camera -255.50 158 -120 24.0 2
+wait-frames 1
+camera -255.50 158 -120 25.5 2
+wait-frames 1
+camera -255.50 158 -120 27.0 2
+wait-frames 1
+camera -255.50 158 -120 28.5 2
+wait-frames 1
+camera -255.50 158 -120 30.0 2
+wait-frames 1
+camera -255.50 158 -120 31.5 2
+wait-frames 1
+camera -255.50 158 -120 33.0 2
+wait-frames 1
+camera -255.50 158 -120 34.5 2
+wait-frames 1
+camera -255.50 158 -120 36.0 2
+wait-frames 1
+camera -255.50 158 -120 37.5 2
+wait-frames 1
+camera -255.50 158 -120 39.0 2
+wait-frames 1
+camera -255.50 158 -120 40.5 2
+wait-frames 1
+camera -255.50 158 -120 42.0 2
+wait-frames 1
+camera -255.50 158 -120 43.5 2
+wait-frames 1
+camera -255.50 158 -120 45.0 2
+wait-frames 1
+camera -255.50 158 -120 46.5 2
+wait-frames 1
+camera -255.50 158 -120 48.0 2
+wait-frames 1
+camera -255.50 158 -120 49.5 2
+wait-frames 1
+camera -255.50 158 -120 51.0 2
+wait-frames 1
+camera -255.50 158 -120 52.5 2
+wait-frames 1
+camera -255.50 158 -120 54.0 2
+wait-frames 1
+camera -255.50 158 -120 55.5 2
+wait-frames 1
+camera -255.50 158 -120 57.0 2
+wait-frames 1
+camera -255.50 158 -120 58.5 2
+wait-frames 1
+camera -255.50 158 -120 60.0 2
+wait-frames 1
+capture turn-temporal
+camera -255.50 158 -120 61.5 2
+wait-frames 1
+camera -255.50 158 -120 63.0 2
+wait-frames 1
+camera -255.50 158 -120 64.5 2
+wait-frames 1
+camera -255.50 158 -120 66.0 2
+wait-frames 1
+camera -255.50 158 -120 67.5 2
+wait-frames 1
+camera -255.50 158 -120 69.0 2
+wait-frames 1
+camera -255.50 158 -120 70.5 2
+wait-frames 1
+camera -255.50 158 -120 72.0 2
+wait-frames 1
+camera -255.50 158 -120 73.5 2
+wait-frames 1
+camera -255.50 158 -120 75.0 2
+wait-frames 1
+camera -255.50 158 -120 76.5 2
+wait-frames 1
+camera -255.50 158 -120 78.0 2
+wait-frames 1
+camera -255.50 158 -120 79.5 2
+wait-frames 1
+camera -255.50 158 -120 81.0 2
+wait-frames 1
+camera -255.50 158 -120 82.5 2
+wait-frames 1
+camera -255.50 158 -120 84.0 2
+wait-frames 1
+camera -255.50 158 -120 85.5 2
+wait-frames 1
+camera -255.50 158 -120 87.0 2
+wait-frames 1
+camera -255.50 158 -120 88.5 2
+wait-frames 1
+camera -255.50 158 -120 90.0 2
+wait-frames 1
+wait-frames 2
+
+# A cut: 600 m in one frame, captured on the first frame after it.
+phase cut
+exec renderer.antiAliasing temporal
+camera -300 230 -150 90 -15
+wait-frames 60
+camera 300 450 200 230 -40
+capture cut-first
+wait-frames 30
+capture cut-settled
+wait-frames 2
+exec renderer.antiAliasing off
+
+camera-off

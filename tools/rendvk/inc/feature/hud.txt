@@ -1,0 +1,69 @@
+# The HUD part of session.txt, shared with dalian.txt: the HUD while turning and walking, the big map,
+# the scoreboard, the squad screen, the commo rose, the zoom and a burst of fire. Ends unzoomed and looks
+# back up by the fire's 200 counts, so the pitch is as it found it; leaves the HUD on.
+phase hud
+capture hud
+move-rel 300 0
+wait-ms 1500
+capture hud-turned
+key w 3000
+wait-ms 500
+capture hud-walked
+
+phase map
+key m
+wait-ms 1500
+capture map-1
+key m
+wait-ms 1500
+capture map-2
+key m
+wait-ms 1500
+capture map-3
+
+phase scoreboard
+key-down tab
+wait-ms 1500
+capture scoreboard
+key-up tab
+wait-ms 500
+
+phase leader
+key capital
+wait-ms 2000
+capture leader
+key capital
+wait-ms 1000
+
+phase commo
+key-down q
+wait-ms 1500
+capture commo
+key-up q
+wait-ms 1000
+
+phase zoom
+key 3
+wait-ms 1500
+button-down 1
+wait-ms 1500
+capture zoom
+button-up 1
+wait-ms 1000
+
+phase fire
+move-rel 0 -200
+button-down 0
+wait-ms 300
+capture fire
+wait-ms 1500
+button-up 0
+wait-ms 1000
+capture fired
+# The right button toggles the zoom: a second press takes it off.
+button-down 1
+wait-ms 100
+button-up 1
+wait-ms 1000
+move-rel 0 200
+wait-ms 300

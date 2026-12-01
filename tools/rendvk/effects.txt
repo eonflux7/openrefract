@@ -10,7 +10,6 @@
 #@ map Dalian_plant
 #@ suite features
 #@ seconds 600
-#@ show particles:
 timeout 420
 include join
 include spawn
@@ -20,82 +19,5 @@ wait-ms 500
 # The soldier spawns looking down; positive mouse y looks up: level.
 move-rel 0 240
 wait-ms 1000
-capture before
-phase shots
-button-down 0
-capture shot-1
-wait-ms 80
-button-up 0
-wait-ms 300
-capture after-shot-1
-wait-ms 600
-button-down 0
-capture shot-2
-wait-ms 80
-button-up 0
-wait-ms 300
-capture after-shot-2
-wait-ms 600
-button-down 0
-capture shot-3
-wait-ms 80
-button-up 0
-wait-ms 300
-capture after-shot-3
-wait-ms 600
-phase throw-4
-key 4 100
-wait-ms 1500
-button-down 0
-wait-ms 300
-button-up 0
-wait-ms 800
-capture throw-4-a
-wait-ms 700
-capture throw-4-b
-wait-ms 500
-capture throw-4-c
-wait-ms 300
-capture throw-4-d
-wait-ms 300
-capture throw-4-e
-wait-ms 400
-capture throw-4-f
-wait-ms 600
-capture throw-4-g
-wait-ms 1000
-capture throw-4-h
-wait-ms 2000
-capture throw-4-i
-wait-ms 2000
-phase throw-5
-key 5 100
-wait-ms 1500
-button-down 0
-wait-ms 300
-button-up 0
-wait-ms 800
-capture throw-5-a
-wait-ms 700
-capture throw-5-b
-wait-ms 500
-capture throw-5-c
-wait-ms 300
-capture throw-5-d
-wait-ms 300
-capture throw-5-e
-wait-ms 400
-capture throw-5-f
-wait-ms 600
-capture throw-5-g
-wait-ms 1000
-capture throw-5-h
-wait-ms 2000
-capture throw-5-i
-wait-ms 2000
-phase fight
-key 3 100
-soak-ms 30000
-capture after-fight
-exec renderer.drawHud 1
+include feature/effects
 include quit

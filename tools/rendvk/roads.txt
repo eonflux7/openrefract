@@ -12,71 +12,7 @@
 # tools/rendvk/run.py reads these:
 #@ map Dalian_plant
 #@ suite features
-#@ expect overlay: \d+ levels of 1024 texels
-#@ expect roads: \d+ roads placed in the ground overlay
-#@ reject overlay: .* not added
-#@ reject overlay: .*not a standard surface
-#@ reject \[FRONTIER\] dice::hfe::geom::RoadCompiled
-#@ show overlay:|roads:|road .* tall
 timeout 300
 include join
-exec renderer.drawHud 0
-camera-fov 60
-
-phase standing
-camera -157 155.0 -170 14 -5
-wait-frames 60
-capture standing-along
-wait-frames 2
-camera -157 155.0 -170 14 -60
-wait-frames 60
-capture standing-down
-wait-frames 2
-camera -150 155.0 -140 194 -8
-wait-frames 60
-capture standing-back
-wait-frames 2
-
-phase above
-camera -157 185 -190 14 -45
-wait-frames 60
-capture above-30
-wait-frames 2
-camera -157 275 -260 14 -45
-wait-frames 60
-capture above-120
-wait-frames 2
-camera -157 605 -500 14 -45
-wait-frames 60
-capture above-450
-wait-frames 2
-
-phase jump
-camera -393 350 -300 0 -25
-wait-frames 2
-capture jump-early
-wait-frames 60
-capture jump-late
-wait-frames 2
-
-phase zoom
-camera -157 155.0 -170 14 -3
-camera-fov 15
-wait-frames 60
-capture zoom-15
-wait-frames 2
-camera-fov 60
-
-phase settings
-camera -157 185 -190 14 -45
-exec renderer.drawRoads 0
-wait-frames 60
-capture above-no-roads
-wait-frames 2
-exec renderer.drawRoads 1
-wait-frames 60
-capture above-back
-wait-frames 2
-
-camera-off
+include feature/roads
 include quit

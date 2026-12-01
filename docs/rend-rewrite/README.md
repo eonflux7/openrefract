@@ -196,18 +196,26 @@ and `--height` change it for runs without clicks.
 
 | Suite | Scripts | What it is for |
 |---|---|---|
-| `quick` | `reload`, `dalian`, `session` | The regression check after a renderer change: load, unload and reload (with a short camera path), the menu, Dalian Plant's held views, the spawn, the HUD's screens, fire and a fight. About two minutes. |
+| `quick` | `dalian` | The regression check after a renderer change, in one launch: Dalian Plant's held views, the grass, roads, impostors, trees and anti-aliasing views and settings, a map reload, then a spawn on the reloaded map with the weapons, the HUD's screens, the soldiers, the scene's zoom and out-of-view checks, decals and effects. |
 | `maps` | `fushe`, `karkand`, `dragon` | The other three maps' held views, when a change can differ per map. |
-| `features` | one script per feature (grass, trees, water, decals, ...) | Run the one script of the feature being changed, not the whole suite. |
+| `features` | one script per feature (grass, trees, reload, decals, ...) | Run the one script of the feature being changed while working on it, not the whole suite. |
 | `timing` | the four fly-overs and `firefight` | Frame-time runs, with `--timing`. Not a regression check. |
+| `census` | `session` | The M6.1 census of what a player reaches on foot (with `BF2_REND_VK_CENSUS`), its fight in real time under `--soak`. |
 
 The regression scripts hold views: each capture is a camera jump held 60 frames, so a capture
 compares with its baseline from the same pose every time and the run is short. `dalian`, `fushe`,
 `karkand` and `dragon` hold every capture pose of their map's fly-over (and the M5.11 water views);
 the fly-overs keep their camera paths for frame times.
 
-A task runs the scripts its done condition names, plus `--suite quick` when it changed shared
-renderer code. It does not run every suite.
+A feature's body lives in `tools/rendvk/inc/feature/NAME.txt` with its `#@ expect` lines; its own
+script is the join, the body and the quit, and `dalian` runs the same body in the shared launch.
+A body leaves the console settings it changes as it found them, and states the view it starts
+from and ends with (the spawned bodies steer by relative mouse moves). The scripts with test
+scenes (`foliage`, `particles`, `water-particles`), the time running (`water-motion`) or no map
+(`menu-walk`) keep launches of their own.
+
+A task runs the scripts its done condition names, plus `--suite quick` once at its end when it
+changed shared renderer code. It does not run every suite.
 
 **Fast by default.** run.py expands the script before the client reads it (the expanded copy is
 `<session>/<script>.script.txt`):
