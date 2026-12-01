@@ -74,10 +74,18 @@ same day; decision 13 before M5.4; decision 14 before M5.6; decision 15 before M
    owner may set, and may be held to a plane's height (the water surface). The engine's queries are answered from the emitters' CPU
    state, never by reading the GPU back. The retail import converts the templates; an adapter
    implements `IParticleSystemManager`.
-8. **Water is a surface material.** Scrolling normals, Fresnel against the captured sky cube,
-   refraction and absorption from a copy of the opaque scene's colour (the depth is read in place,
-   bound read-only while water tests against it), shore depth from the heightfield; with an optional infinite plane (a sea level) for M6's draw distance. The retail
-   import converts the water statics and the terrain object's water settings.
+8. **Water is a surface material.** Its waves come from an FFT ocean spectrum in compute (a few
+   small cascades), which gives the normals, the roughness and the foam; each body sets its own wind
+   and fetch, so the sea is choppy and a pool calm. The surface moves only a little: displacement is
+   capped at a few decimetres, fades out towards the shore and with distance, and is cosmetic, since
+   the game (swimming, boats, particles held to the surface) keeps the flat plane. Normal detail
+   lost to filtering becomes roughness, so distant water does not sparkle. Fresnel against the
+   captured sky cube, refraction and depth-based absorption and scattering from a copy of the opaque
+   scene's colour (the depth is read in place, bound read-only while water tests against it), shore
+   depth from the heightfield; with an optional infinite plane (a sea level) for M6's draw distance.
+   The retail import converts the water statics and the terrain object's water settings; `Water.con`
+   has no spectrum, so its scroll becomes the wind and its colours the absorption, and the tuning
+   is new.
 9. **Weather is out of scope.** Storms, lightning and rain are not ported; their pass stays logged
    and skipped. Rain cannot be reached in 1.50 anyway (`Rain/RainManager.h`).
 10. **The scene is GPU-resident.** The CPU hands the scene changes only: instances added, removed,
@@ -239,3 +247,12 @@ so the foliage levels and impostors, which pay for M6's draw distance and shadow
 water, as their scope allowed. The tasks are renumbered in work order: scatter, ground overlay,
 decals, particles, particle import and water become M5.6 to M5.11, foliage levels M5.12; the
 earlier notes and the census use the new numbers.
+
+### 2026-12-01 — FFT water
+
+Decision 8 amended: the water shader is new either way, so its waves come from an FFT spectrum
+instead of retail's scrolling normal maps, which tile visibly on a sea the size of Wake Island's.
+Displacement stays small and cosmetic because swimming, boats and the 34 particle templates held to
+the surface all use the flat plane; full-height waves would put boats through crests and foam in
+the air. Normal filtering into roughness and depth-based colour come with it. The FFT is about
+0.1 ms of compute at two or three 128² cascades by estimate; M5.11 measures it.
