@@ -532,6 +532,11 @@ void prepare()
     entry.pass = scene::kMaterialPass;
     entry.module = "impostorscene";
     material::addEntry(model(), entry);
+    // M6.5: the depth views, the views' coverage and depth without the shading.
+    entry.pass = scene::kDepthViewPass;
+    entry.fragmentEntry = "psDepth";
+    material::addEntry(model(), entry);
+    entry.fragmentEntry = "psMain";
     entry.pass = kBakePass;
     entry.vertexEntry = "vsDepth";  // no motion (M6.4)
     entry.fragmentEntry = "psBake";

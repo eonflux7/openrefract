@@ -62,7 +62,8 @@ constexpr float kRangeToSize = 4.0f;
 // A level's vertices start to morph this far from the next finer level's range to its own.
 constexpr float kMorphStart = 0.66f;
 
-// The views the selection runs for. M4 runs the main view only; M6's shadow cascades add theirs.
+// The main view's slot. The depth views (M6.5, Scene/DepthViews.h) have their own selections, by
+// their index (drawDepth).
 enum class ViewSlot : uint32_t
 {
     main = 0,
@@ -70,8 +71,12 @@ enum class ViewSlot : uint32_t
 };
 
 // Rebuilds the quadtree when the heightfield's regions changed, then runs the selection for the
-// main view `view`, outside a pass. Called by the scene before its pass opens (scene::begin).
-void update(gfx::CommandList& cmd, const scene::View& view);
+// main view `view` and for each of `depthCount` depth views (at most scene::kMaxDepthViews), outside
+// a pass. A depth view's selection takes the nodes inside its own frustum but splits them by their
+// distance from the main view's camera with the main view's ranges, so it draws the ground as the
+// main view does where both see it (M6.5). Called by the scene before its pass opens (scene::begin).
+void update(gfx::CommandList& cmd, const scene::View& view, const scene::View* depthViews = nullptr,
+            uint32_t depthCount = 0);
 
 // Destroys the quadtree and the views' node lists now, when the heightfield's regions were
 // released, instead of at the next update (which may be many frames later, after a level unload).
@@ -94,6 +99,11 @@ void setSurface(uint32_t region, material::Instance surface);
 // magnification `zoom` (1 unmagnified), which the layer fade divides the view distance by. Nothing
 // is drawn until the selection has run this frame.
 void draw(gfx::CommandList& cmd, const scene::FrameRef& frame, float zoom);
+
+// Draws depth view `view`'s ground (update's order) into the depth pass open on `cmd` with the view's
+// frame constants (scene::viewFrame): its depth alone (Scene.h, kDepthViewFormat), back faces culled
+// (M6.5). Nothing is drawn until the selection has run for it this frame.
+void drawDepth(gfx::CommandList& cmd, uint32_t view, const scene::FrameRef& frame);
 
 // Draws the debug view inside the scene pass, when BF2_REND_VK_GROUND_DEBUG is set.
 void drawDebug(gfx::CommandList& cmd, const scene::FrameRef& frame);

@@ -35,6 +35,7 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Draw2D/Draw2D.cpp"
         "${BF2_REND_VK_DIR}/Scene/Scene.cpp"
         "${BF2_REND_VK_DIR}/Scene/AntiAliasing.cpp"
+        "${BF2_REND_VK_DIR}/Scene/DepthViews.cpp"
         "${BF2_REND_VK_DIR}/Scene/SceneLight.cpp"
         "${BF2_REND_VK_DIR}/Texture/Texture.cpp"
         "${BF2_REND_VK_DIR}/Texture/Compose.cpp"
@@ -197,7 +198,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     set(BF2_REND_VK_SHADERS check ui scene standardscene staticlayersscene sky materialcheck
         terrainsurfacecheck environment cull lightcheck spheres heightfieldpasses compose groundpasses grounddraw
         sort blended foliagescene coverage scatter overlaywrite froxelbin decalcull particlesim watersim waterscene
-        impostorscene impostormip temporal smaa sharpen)
+        impostorscene impostormip temporal smaa sharpen depthview)
     set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/rendvk_shaders")
 
     # The blended pipeline's switch over the models' functions (sources stage,

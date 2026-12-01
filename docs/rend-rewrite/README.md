@@ -1836,6 +1836,56 @@ M6.11.
 the long shallow view's fades (with temporal also unsharpened), a walk and a turn captured while
 moving, and a cut for each setting with a history.
 
+### Depth views
+
+Since M6.5 (`Scene/DepthViews.{h,cpp}`, M4 decision 7, M5 decisions 10 and 14) the scene draws into
+views other than the camera's: depth only, for the sun's cascades (M6.6). A depth view is a
+`scene::View` of its own (orthographic or perspective, reverse-Z like the scene) and a D32F target
+its owner made; the owner hands the frame's views over with `depthview::set` before the scene
+begins, at most `scene::kMaxDepthViews` (8).
+
+- **Culling.** `gpuscene::cull` runs the culling pass for the camera and then once per depth view
+  (`gpuscene::DepthView`), each into its own draw buffers over the scene's shared bins. A view culls
+  against its own frustum, but the range, the fade by size on screen and the level of detail are
+  still measured from the camera with its projection and zoom: an instance has the same form in
+  every view, so what casts a shadow is what is seen, and a view adds only what its frustum holds. Its
+  `sizeScale` (smaller instances leave the view sooner) and `levelScale` (coarser levels sooner) are
+  measured against the camera's. A view with `castersOnly` takes only the instances that cast
+  shadows (`InstanceDesc::castsShadow`; the impostor bakes, the material spheres and the particle
+  test scene do not). Blended parts are not drawn into depth views; nor are parts whose model has no
+  entry for the depth view pass (`scene::kDepthViewPass`), logged once per model (`model ... has no
+  depth view entry`), which is the water's case. The camera's blended list, its sort, the quads and
+  the visibility bits are the camera's alone.
+- **The pass.** Each model whose surfaces cast gives an entry for `kDepthViewPass`: a depth target
+  alone. The standard, foliage and static-layers surfaces use their cut-out prepass's stages (the
+  dither, then the alpha test), so cut-out leaves and grass are tested and fading instances keep
+  their dither; the impostor surface writes the depth of the point its views give where their
+  coverage passes (an orthographic view's quad faces along its direction). A bin keeps its depth
+  pipeline beside its scene pipeline (`gpuscene::drawDepth` draws the view's draws bin by bin).
+- **The ground.** `ground::update` selects the quadtree for each depth view as well: the nodes in
+  the view's frustum, split by their distance from the camera with the camera's ranges, so the
+  ground's form in a view is the camera's where both see it; `ground::drawDepth` draws them with the
+  ground's vertex stage alone, back faces culled.
+- **The scatter** generates its plants around the camera in every direction out to its range
+  (decision 14), so a view near the camera finds them, culled and drawn like any instance.
+- **Order.** `scene::begin` hands the views to the GPU scene before its culling pass, selects the
+  ground for them with the camera's, and draws one pass per view (named by the view) after the
+  frame's other compute work, just before the scene pass opens. The views' frame constants
+  (`scene::viewFrame`) carry the frame's light and wind, without jitter or motion, so foliage sways
+  in them as in the camera's view.
+- **Checks.** `BF2_REND_VK_DEPTH_TEST=<metres>[:down]` adds a test view when no owner set any:
+  orthographic along the sun (straight down with `:down`, which also sees what the sun's own
+  shadows hide), a square of that side (200 m under 10) around the camera, 2048² in a target of its
+  own. `BF2_REND_VK_DEPTH_DEBUG=<view>[:<zoom>]` draws a view's depth (its middle 1 / zoom) as an
+  inset at the lower right of the finished image: brighter the nearer it is to the view than the
+  view's centre, shaded by the depth's slope, dark blue where nothing was drawn.
+  `tools/rendvk/depth-views.txt` holds Dalian Plant's statics, vehicles, grass, tree stand and a
+  spawn with both on; `depth-views-levels.txt` holds the same views looking straight down with every
+  chain's coarse levels near the camera (`BF2_REND_VK_LEVEL_PIXELS`), for the impostors, the
+  vehicles and the soldiers. A timing run of `depth-views` gives the view's cost (the pass `depth
+  view test`, `cull depth view`, `ground select depth view`); the timing file's `gpuscene depth *`
+  counts sum the views' culling results.
+
 ### Texture bridge
 
 Every texture the stand-in creates in the default or managed pool gets a GPU copy
@@ -1891,7 +1941,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   rebuilt as reverse-Z from the near and far distances), writes the frame constants
   (`Shaders/frame.slang`, read through the bindless table) and tonemaps the scene into the
   swapchain (`Shaders/scene.slang`: AgX and sRGB encoding since M3.4); `scene::CpuTimer` adds its
-  scope's time to a `cpu:` item of the timing file. `Spheres.{h,cpp}` are the
+  scope's time to a `cpu:` item of the timing file. `DepthViews.{h,cpp}` are the depth views
+  (M6.5, Depth views above). `Spheres.{h,cpp}` are the
   material spheres (`BF2_REND_VK_SPHERES`, Lighting above). `Scene/BF2RenderWorld.inc` is the
   world half of `renderFrame` in the Vulkan build: it keeps the D3D9 half's order and CPU work
   (light frame, the `ObjectDrawer`'s queue fill, the fog update the nametags read; retail's particle

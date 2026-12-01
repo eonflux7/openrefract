@@ -17,8 +17,10 @@
 // view and by its size on screen, fades it, picks its level and writes the opaque draws into bins
 // whose space is kept with the scene's changes, and the blended draws into one list that the GPU
 // sorts back to front; the world half draws each bin with one indirect draw, and the blended list
-// with one, in their places in the scene pass (Scene/Scene.h). Every shading model's scene entry reads the records through
-// Shaders/meshscene.slang, the draw's index arriving as its first instance.
+// with one, in their places in the scene pass (Scene/Scene.h). Since M6.5 the culling pass also runs
+// for depth views (DepthView below), whose draws write depth alone into targets of their own. Every
+// shading model's scene entry reads the records through Shaders/meshscene.slang, the draw's index
+// arriving as its first instance.
 //
 // No D3D or engine type appears here, and nothing here knows retail content (README, Rules): the
 // retail layer registers and changes what it imports. Design: docs/rend-rewrite/ (M3.6, M5.2).
@@ -388,14 +390,46 @@ void setQuadWriter(QuadWriter writer, void* user);
 // drawn, logged once per model. Called when the model registers its scene entry.
 void addBlendedModel(material::ModelId model, const char* module);
 
+// A depth view (since M6.5): a view besides the camera's that the culling pass also runs for, whose
+// draws write depth alone (a shadow map). Its frustum is its own; what is drawn there and in which
+// form is the camera's: the range, the fade by size on screen and the level of detail are measured
+// from the scene's camera with its projection and zoom, so an instance has the same form in every
+// view, and a view only adds what its frustum holds. Blended parts are not drawn into a depth view,
+// nor parts whose model has no entry for the depth view pass (Scene.h, kDepthViewPass); cut-out parts
+// are, alpha-tested, and so are the dithered fades. Overlay instances are not.
+struct DepthView
+{
+    scene::View view;          // its frustum and the projection its draws use
+    // Multiplies every instance's cull size (Cull::size) in this view: above 1 an instance leaves
+    // the view at a smaller distance than it leaves the camera's.
+    float sizeScale = 1.0f;
+    // Multiplies the error, in pixels, up to which a coarser level is drawn: above 1 the view takes
+    // coarser levels nearer the camera than the camera's view does.
+    float levelScale = 1.0f;
+    bool castersOnly = true;  // only the instances that cast shadows (InstanceDesc::castsShadow)
+};
+
+// The most depth views a frame has (Scene.h).
+constexpr uint32_t kMaxDepthViews = scene::kMaxDepthViews;
+
+// Sets the frame's depth views (copied; at most kMaxDepthViews), which the next cull() culls after
+// the camera's. Each frame starts with none (beginFrame).
+void setDepthViews(const DepthView* views, uint32_t count);
+
 // Starts the frame: the changes made from here on are the frame's.
 void beginFrame();
 
 // Prepares the frame's draws, outside a pass on `cmd`, with the camera scene::begin set (it calls
 // this before it opens the scene pass): uploads the changes, builds the overlay bucket, runs the
-// culling pass over every instance and sorts the blended list. Changes after it are drawn the next
-// frame; later calls in the frame do nothing.
+// culling pass over every instance for the camera and then for each depth view, and sorts the
+// camera's blended list. Changes after it are drawn the next frame; later calls in the frame do
+// nothing.
 void cull(gfx::CommandList& cmd);
+
+// Draws depth view `view`'s draws (setDepthViews' order) into the depth pass open on `cmd`, each bin
+// with its model's pipeline for Scene.h's kDepthViewPass and the frame constants `frame` (the view's
+// camera, scene::viewFrame). Draws nothing for a view the frame's cull() did not run.
+void drawDepth(gfx::CommandList& cmd, uint32_t view, const scene::FrameRef& frame);
 
 // Draws the bucket into the scene pass open on `cmd`, with its frame constants (the overlay bucket
 // with `frame`, the others with the scene's). Draws nothing in a frame that cull() has not prepared.
@@ -471,6 +505,12 @@ struct Stats
     uint32_t streams = 0;            // live transient streams
     uint32_t streamRows = 0;         // the rows they reserve
     uint64_t uploadedBytes = 0;      // records uploaded
+    // The depth views (since M6.5), read back like the culling pass's counts: their count this
+    // frame, and over all of them the instances drawn, the draws and their triangles.
+    uint32_t depthViews = 0;
+    uint32_t depthVisible = 0;
+    uint32_t depthDraws = 0;
+    uint64_t depthTriangles = 0;
 };
 Stats stats();
 

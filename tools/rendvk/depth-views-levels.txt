@@ -1,0 +1,30 @@
+# rend-rewrite depth views (M6.5), the levels: depth-views.txt's held views with every chain's coarse
+# levels drawn near the camera (BF2_REND_VK_LEVEL_PIXELS, M5.12's debug view), so the trees' thinned
+# leaf cards and impostors, and the statics' coarse levels, are drawn into the test depth view as into
+# the camera's (levels are the camera's in every view). The test view looks straight down (":down"),
+# so the vehicles and soldiers that stand in the sun's own shadows from Dalian's low sun show too;
+# it spawns at Construction Site first for the soldiers around it.
+# Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ suite features
+#@ env BF2_REND_VK_DEPTH_TEST=100:down
+#@ env BF2_REND_VK_DEPTH_DEBUG=0:3
+#@ env BF2_REND_VK_LEVEL_PIXELS=3000
+#@ expect depth views: test view on .BF2_REND_VK_DEPTH_TEST.: straight down
+#@ expect depth views: test view: direction 0.00 -1.00 0.00
+#@ reject has no depth view entry
+#@ show depth views|depth view entry
+timeout 360
+include join
+include spawn
+exec renderer.drawHud 0
+wait-ms 1000
+capture spawned-0
+move-rel 800 0
+wait-ms 1000
+capture spawned-1
+wait-frames 2
+include feature/depth-views
+include quit

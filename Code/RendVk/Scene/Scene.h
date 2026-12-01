@@ -62,6 +62,13 @@ constexpr const char* kCutoutShadePass = "scene cut-out shade";
 // and, since M6.4, the surfaces' motion and their share of the mask.
 constexpr const char* kWaterPass = "scene water";
 constexpr const char* kWaterDepthPass = "scene water depth";
+// The depth views (M6.5, Scene/DepthViews.h): a depth target alone, written with the alpha test and
+// the dither, reverse-Z as the scene's. A model whose surfaces cast shadows gives an entry for it
+// (GpuScene/GpuScene.h, DepthView).
+constexpr const char* kDepthViewPass = "depth view";
+// The most depth views a frame has.
+constexpr uint32_t kMaxDepthViews = 8;
+constexpr gfx::Format kDepthViewFormat = gfx::Format::d32Float;
 
 // The camera of one frame. Matrices are D3D9's: a row vector times the matrix, 16 floats row by
 // row, and clip space with y up.
@@ -156,6 +163,11 @@ bool overlay(const View& view, FrameRef& frame);
 // (M5.12: an impostor's bake): its camera and the last scene's light, with no wind, froxel grid,
 // decals, particles or water. Valid for the frame being built; null constants without a device.
 FrameRef bakeFrame(const View& view, uint32_t width, uint32_t height);
+
+// The frame constants of a depth view (M6.5, Scene/DepthViews.h) drawn into a target of `width` by
+// `height`: its camera, without the jitter, and the scene begun last's light and wind, so the meshes
+// sway in it as in the camera's view; no motion, froxel grid, decals, particles or water.
+FrameRef viewFrame(const View& view, uint32_t width, uint32_t height);
 // Lets the draws from here on read the world's depth (M5.9: the particles' softening; water later):
 // the scene pass is ended and opened again with its depth read-only, which the frame constants'
 // particle block names (Particle/Blocks.h, ParticleFrame::refs.x). Nothing drawn after it may write

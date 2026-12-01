@@ -3,7 +3,8 @@
 // atlas's views around the direction to the camera, lit as the surface it stands for and writing the
 // depth its views recorded. The quad's geometry (Impostor.cpp, quad) holds only its corners as
 // texture coordinates; the instance's transform places the sphere. Not swayed by the wind: an
-// impostor is drawn too small for the sway to show. Native (README, Rules).
+// impostor is drawn too small for the sway to show. Since M6.5 it is drawn into the depth views too
+// (psDepth): an orthographic view's quad faces along its direction. Native (README, Rules).
 import bindless;
 import frame;
 import material;
@@ -58,7 +59,11 @@ VsOut vsMain(uint vertex : SV_VulkanVertexID, uint draw : SV_VulkanInstanceID)
     const float radius = m.sphere.w * scale;
 
     // A quad through the centre facing the camera, grown to cover the sphere's outline in perspective.
-    const float3 camera = f.cameraPosition.xyz;
+    // An orthographic view (a depth view's, M6.5) has no eye: the camera is put far back along its
+    // direction (the world-to-view matrix's z column), where the rays are parallel to it.
+    float3 camera = f.cameraPosition.xyz;
+    if (all(f.viewProjection[3].xyz == float3(0.0, 0.0, 0.0)))
+        camera = centre - normalize(f.worldToView[2].xyz) * max(radius * 1000.0, 1000.0);
     const float3 toCamera = camera - centre;
     const float distance = max(length(toCamera), 1e-3);
     const float3 forward = toCamera / distance;
@@ -165,17 +170,20 @@ void addView(ImpostorSurface m, uint2 view, float weight, float3 camera, float3 
     g.point += (p + dir * ((2.0 * nd.z - 1.0) * radius)) * a;
 }
 
-[shader("fragment")]
-SceneOut psMain(VsOut i, out float depth : SV_Depth)
+// What the views give the pixel at `i`; false where it is not covered (or dithered out), which the
+// caller discards.
+bool gatherViews(VsOut i, MeshDraw d, ImpostorSurface m, out Gather g)
 {
     // The quad maps onto a view about one to one: its corners' gradients in atlas units.
-    const MeshDraw d = loadMeshDraw(push, i.draw);
-    const ImpostorSurface m = loadImpostor(push.materialBuffer, d.material);
     const float2 gradX = ddx(i.corner) * (0.5 * m.atlas.x / max(m.atlas.y, 1.0));
     const float2 gradY = ddy(i.corner) * (0.5 * m.atlas.x / max(m.atlas.y, 1.0));
+    g.coverage = 0.0;
+    g.colour = float3(0.0, 0.0, 0.0);
+    g.normal = float3(0.0, 0.0, 0.0);
+    g.share = 0.0;
+    g.point = float3(0.0, 0.0, 0.0);
     if (meshDithered(push, d, i.position) || m.grid.w == 0.0)
-        discard;
-    const FrameConstants f = loadFrame(push.frameBuffer, push.frameOffset);
+        return false;
     const bool hemisphere = m.grid.y > 0.0;
 
     // The three grid points around the direction to the camera, with their barycentric weights.
@@ -200,22 +208,33 @@ SceneOut psMain(VsOut i, out float depth : SV_Depth)
         w = float3(fr.x + fr.y - 1.0, 1.0 - fr.x, 1.0 - fr.y);
     }
     const float3 ray = normalize(i.local - i.localCamera);
-    Gather g;
-    g.coverage = 0.0;
-    g.colour = float3(0.0, 0.0, 0.0);
-    g.normal = float3(0.0, 0.0, 0.0);
-    g.share = 0.0;
-    g.point = float3(0.0, 0.0, 0.0);
     addView(m, v0, w.x, i.localCamera, ray, gradX, gradY, g);
     addView(m, v1, w.y, i.localCamera, ray, gradX, gradY, g);
     addView(m, v2, w.z, i.localCamera, ray, gradX, gradY, g);
-    if (g.coverage < m.grid.z || g.coverage <= 0.0)
-        discard;
+    return g.coverage >= m.grid.z && g.coverage > 0.0;
+}
 
+// The world point the views give, from the instance's transform.
+float3 gatheredPoint(MeshDraw d, Gather g, out float3 local)
+{
     const MeshTransform t = loadMeshTransform(push, d.instance);
-    const float3 local = g.point / g.coverage;
-    const float3 world = float3(dot(float4(local, 1.0), t.column[0]), dot(float4(local, 1.0), t.column[1]),
-                                dot(float4(local, 1.0), t.column[2]));
+    local = g.point / g.coverage;
+    return float3(dot(float4(local, 1.0), t.column[0]), dot(float4(local, 1.0), t.column[1]),
+                  dot(float4(local, 1.0), t.column[2]));
+}
+
+[shader("fragment")]
+SceneOut psMain(VsOut i, out float depth : SV_Depth)
+{
+    const MeshDraw d = loadMeshDraw(push, i.draw);
+    const ImpostorSurface m = loadImpostor(push.materialBuffer, d.material);
+    Gather g;
+    if (!gatherViews(i, d, m, g))
+        discard;
+    const FrameConstants f = loadFrame(push.frameBuffer, push.frameOffset);
+    const MeshTransform t = loadMeshTransform(push, d.instance);
+    float3 local;
+    const float3 world = gatheredPoint(d, g, local);
     const float3 n = g.normal / g.coverage;
     float3 normal = float3(dot(n, t.column[0].xyz), dot(n, t.column[1].xyz), dot(n, t.column[2].xyz));
     normal = dot(normal, normal) > 1e-8 ? normalize(normal) : float3(0.0, 1.0, 0.0);
@@ -244,4 +263,20 @@ SceneOut psMain(VsOut i, out float depth : SV_Depth)
     const float3 previous = float3(dot(float4(local, 1.0), before.column[0]), dot(float4(local, 1.0), before.column[1]),
                                    dot(float4(local, 1.0), before.column[2]));
     return sceneOut(meshShade(f, d, s, world, b), sceneMotion(f, i.position, worldToPreviousClip(f, previous)));
+}
+
+// The depth views (M6.5, Scene.h kDepthViewPass): the views' coverage and the depth of the point
+// they give, unshaded.
+[shader("fragment")]
+void psDepth(VsOut i, out float depth : SV_Depth)
+{
+    const MeshDraw d = loadMeshDraw(push, i.draw);
+    const ImpostorSurface m = loadImpostor(push.materialBuffer, d.material);
+    Gather g;
+    if (!gatherViews(i, d, m, g))
+        discard;
+    const FrameConstants f = loadFrame(push.frameBuffer, push.frameOffset);
+    float3 local;
+    const float4 clip = worldToClip(f, gatheredPoint(d, g, local));
+    depth = saturate(clip.z / clip.w);
 }

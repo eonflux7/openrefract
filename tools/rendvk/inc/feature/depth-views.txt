@@ -1,0 +1,32 @@
+# The body of depth-views.txt and depth-views-levels.txt: held views from the scripted camera with
+# the HUD off. Leaves the HUD off.
+exec renderer.drawHud 0
+camera-fov 60
+
+phase plant
+camera -205 158 -20 190 10
+wait-frames 60
+capture plant
+wait-frames 2
+
+phase vehicle
+camera -95 160 -270 300 -15
+wait-frames 60
+capture vehicle
+wait-frames 2
+camera -105 158 -300 0 -10
+wait-frames 60
+capture vehicle-2
+wait-frames 2
+
+phase grass
+camera -103 191 -495 0 -8
+wait-frames 60
+capture grass
+wait-frames 2
+
+phase stand
+camera -470 188 -232 90 0
+wait-frames 60
+capture stand
+wait-frames 2

@@ -1,0 +1,27 @@
+# rend-rewrite depth views (M6.5): Dalian Plant single player with the test depth view on
+# (BF2_REND_VK_DEPTH_TEST: orthographic along the sun, 100 m square around the camera) and its depth
+# shown as an inset at the lower right (BF2_REND_VK_DEPTH_DEBUG). Held views from the spawn screen,
+# HUD off, each centred on what the view should hold (Dalian's sun is 22 degrees up, so the view
+# sees what is near the camera along the sun's line):
+# - plant: among the plant's statics, at the crane;
+# - vehicle: beside the powerplant's tank, jeep and artillery (bundled meshes);
+# - grass: standing in the scattered grass south of the plant (the scatter's plants, alpha-tested);
+# - stand: inside the birch and pine stand west of the plant (cut-out leaves, swaying).
+# depth-views-levels.txt holds the coarse levels, the impostors and the soldiers after a spawn. Run through tools/rendvk/run.py;
+# with --timing it gives the depth view's cost (its pass "depth view test", the culling's "cull depth
+# view" and the ground's "ground select depth view"). Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ suite features
+#@ env BF2_REND_VK_DEPTH_TEST=100
+#@ env BF2_REND_VK_DEPTH_DEBUG=0
+#@ expect depth views: test view on
+#@ expect depth views: debug inset on
+#@ expect depth views: test view: direction 0.53 -0.37 -0.77
+#@ reject has no depth view entry
+#@ show depth views|depth view entry
+timeout 360
+include join
+include feature/depth-views
+include quit

@@ -13,7 +13,10 @@
 // (a blended material's, or any part of an instance whose opacity is below 1) is a draw record and a
 // depth key in the blended list, which sort.slang sorts back to front for the one blended pipeline
 // (blended.slang). Since M5.8 it sets each drawn row's visibility bit, which the CPU reads back
-// (gpuscene::wasVisible). The records it reads must match GpuScene.cpp. Native (README, Rules).
+// (gpuscene::wasVisible). Since M6.5 it also runs for depth views (GpuScene.h, DepthView): their own
+// planes, with the range, the fade and the levels still measured from the camera, only the
+// instances that cast shadows when the view asks, and no blended draws or parts that are not drawn
+// into depth views. The records it reads must match GpuScene.cpp. Native (README, Rules).
 
 // The bindless table's buffer binding (bindless.slang), declared writable: this pass writes the
 // draws, the draw records and the counts.
@@ -54,6 +57,7 @@ struct CullConstants
     float4 lod;        // x: pixels per unit of error at distance 1; y: 1 for a perspective view;
                        // z: the largest projected error drawn; w: the crossfade band
     float4 view;       // x: the zoom; y: the range (0: none)
+    float4 depth;      // a depth view's (M6.5): x 1 for one; y its size scale; z 1 for casters only
 };
 
 struct VariantRecord
@@ -81,6 +85,7 @@ static const uint kInstanceBoundsOffset = 176;
 static const uint kInstanceCullOffset = 208;
 static const uint kInstanceFlagsOffset = 224;
 static const uint kFlagCulled = 1;
+static const uint kFlagCastsShadow = 2;
 static const uint kFlagStream = 8;
 static const uint kMeshBytes = 272;  // meshscene.slang
 static const uint kPartBytes = 32;
@@ -88,6 +93,7 @@ static const uint kDrawRecordBytes = 16;
 static const uint kNoBin = 0xFFFFFFFF;
 static const uint kNoBlended = 0xFFFFFFFF;
 static const uint kPartBlended = 1;  // PartRecord::flags
+static const uint kPartNoDepth = 8;  // not drawn into depth views (M6.5)
 // The instance's opacity (InstanceRecord).
 static const uint kInstanceOpacityOffset = 116;
 
@@ -122,17 +128,19 @@ float cullFade(CullConstants c, float3 centre, float4 cull)
     if (c.lod.y <= 0.0 || size <= 0.0)
         return 1.0;
     const float zoom = c.view.x;
-    const float t = max(radius * radius * zoom / (size * size), zoom * keep * keep);
+    const float scaled = size * (c.depth.x > 0.0 ? c.depth.y : 1.0);
+    const float t = max(radius * radius * zoom / (scaled * scaled), zoom * keep * keep);
     if (band <= 0.0)
         return d2 <= t ? 1.0 : 0.0;
     return saturate(((1.0 + band) * t - d2) / (2.0 * band * t));
 }
 
 // Appends the draws of `partCount` parts from `firstPart`, keeping dither values in [lo, hi): to
-// the blended list with `key` when the instance is `blended` or the part is, else to their bins.
-// Returns the opaque draws and adds their triangles.
+// the blended list with `key` when the instance is `blended` or the part is, else to their bins. In a
+// depth view (`depthView`) only the parts drawn there, into their bins. Returns the opaque draws and
+// adds their triangles.
 uint appendDraws(uint instance, uint firstPart, uint partCount, float lo, float hi, bool blended, uint key,
-                 inout uint triangles)
+                 bool depthView, inout uint triangles)
 {
     uint draws = 0;
     for (uint p = firstPart; p < firstPart + partCount; ++p)
@@ -142,6 +150,8 @@ uint appendDraws(uint instance, uint firstPart, uint partCount, float lo, float 
         const uint4 part = g_rw[push.partBuffer].Load4(p * kPartBytes + 8);
         const uint2 extra = g_rw[push.partBuffer].Load2(p * kPartBytes + 24);
         if (part.y == 0)
+            continue;
+        if (depthView && (blended || (extra.y & kPartNoDepth) != 0))
             continue;
         if (blended || (extra.y & kPartBlended) != 0)
         {
@@ -196,6 +206,9 @@ void csMain(uint3 id: SV_DispatchThreadID)
     if ((flags & kFlagCulled) == 0 || ((flags & kFlagStream) != 0) != (push.streamCounts != 0))
         return;
     const CullConstants c = g_rw[push.constantsBuffer].Load<CullConstants>(push.constantsOffset);
+    const bool depthView = c.depth.x > 0.0;
+    if (depthView && c.depth.z > 0.0 && (flags & kFlagCastsShadow) == 0)
+        return;
 
     float4 column[3];
     column[0] = asfloat(g_rw[push.instanceBuffer].Load4(at));
@@ -293,11 +306,11 @@ void csMain(uint3 id: SV_DispatchThreadID)
 
     uint triangles = 0;
     const float split = fade * (1.0 - nextWeight);
-    uint draws = appendDraws(instance, firstPart, partCount, 0.0, split, blended, key, triangles);
+    uint draws = appendDraws(instance, firstPart, partCount, 0.0, split, blended, key, depthView, triangles);
     uint levelDraws = level ? draws : 0;
     if (nextCount > 0)
     {
-        const uint next = appendDraws(instance, nextFirst, nextCount, split, fade, blended, key, triangles);
+        const uint next = appendDraws(instance, nextFirst, nextCount, split, fade, blended, key, depthView, triangles);
         draws += next;
         levelDraws += next;
         add(push.countBuffer, push.statsOffset + kStatCrossfades, 1);

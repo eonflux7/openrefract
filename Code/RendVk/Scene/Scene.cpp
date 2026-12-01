@@ -4,6 +4,7 @@
 #include "../D3D9Off/Bridge.h"
 #include "../Light/Light.h"
 #include "AntiAliasing.h"
+#include "DepthViews.h"
 #include "../Decal/Decal.h"
 #include "../Froxel/Froxel.h"
 #include "../Material/Material.h"
@@ -611,6 +612,8 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
         const CpuTimer waterTimer("water");
         water::update(*cmd, view);
     }
+    // The frame's depth views (M6.5), culled after the camera's view.
+    depthview::beginFrame(view, l.sunDirection);
     {
         const CpuTimer cullTimer("gpu scene cull");
         gpuscene::cull(*cmd);
@@ -625,7 +628,11 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     // The ground's quadtree after a load, and the main view's node list (M4.4).
     {
         const CpuTimer groundTimer("ground select");
-        ground::update(*cmd, view);
+        scene::View depthViews[kMaxDepthViews];
+        const uint32_t depthCount = std::min(depthview::count(), kMaxDepthViews);
+        for (uint32_t i = 0; i < depthCount; ++i)
+            depthViews[i] = depthview::views()[i].scene.view;
+        ground::update(*cmd, view, depthViews, depthCount);
     }
     // Textures composed since the last frame (the terrain's world-space maps, M4.3).
     compose::update(*cmd);
@@ -639,6 +646,8 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
         const CpuTimer overlayTimer("overlay update");
         overlay::update(*cmd, view);
     }
+    // The depth views' passes (M6.5), before the scene's, which may read them.
+    depthview::draw(*cmd);
 
     gfx::PassDesc pass;
     pass.name = "scene";
@@ -678,6 +687,28 @@ FrameRef bakeFrame(const View& view, uint32_t width, uint32_t height)
     writeCamera(f, view, width, height);
     std::memcpy(f.previousViewProjection, f.viewProjection, sizeof(f.previousViewProjection));
     f.light = s.light;
+    std::memcpy(constants.data, &f, sizeof(f));
+    out.buffer = device->descriptor(constants.buffer);
+    out.offset = static_cast<uint32_t>(constants.offset);
+    return out;
+}
+
+FrameRef viewFrame(const View& view, uint32_t width, uint32_t height)
+{
+    State& s = state();
+    FrameRef out;
+    gfx::Device* const device = bridge::device();
+    if (!device)
+        return out;
+    const gfx::TransientAllocation constants = device->transient(sizeof(FrameConstants), 256);
+    if (!constants)
+        return out;  // logged by the graphics layer
+    FrameConstants f{};
+    writeCamera(f, view, width, height);
+    std::memcpy(f.previousViewProjection, f.viewProjection, sizeof(f.previousViewProjection));
+    f.light = s.light;
+    f.wind = s.wind;
+    f.previousWind = s.wind;
     std::memcpy(constants.data, &f, sizeof(f));
     out.buffer = device->descriptor(constants.buffer);
     out.offset = static_cast<uint32_t>(constants.offset);
@@ -905,6 +936,8 @@ void end()
     cmd->draw(3);
     cmd->endPass();
     aa::finish(*cmd, in);
+    // The depth views' debug inset (M6.5), over the finished image.
+    depthview::endFrame(*cmd);
 }
 
 void skip(const char* pass, const char* task)
@@ -920,6 +953,7 @@ void prepare()
 {
     preparePipelines();
     aa::prepare();
+    depthview::prepare();
     // The scene pass of material pipelines (Material/Material.h), registered before they are made.
     // Since M6.4 the scene's passes bind the motion and the mask too; the opaque surfaces write their
     // motion (the shading pass, not the cut-out prepass).
@@ -968,6 +1002,12 @@ void prepare()
         pass.ownBlend = false;
         pass.blend = gfx::BlendState();
         material::registerPass(pass);
+        // The depth views (M6.5): a depth target alone.
+        material::PassDesc depthView;
+        depthView.name = kDepthViewPass;
+        depthView.depthFormat = kDepthViewFormat;
+        depthView.depthCompare = kDepthCompare;
+        material::registerPass(depthView);
     }
     coverage::prepare();
     impostor::prepare();
@@ -1014,6 +1054,7 @@ void release()
     State& s = state();
     gfx::Device* const device = bridge::device();
     aa::release();
+    depthview::release();
     if (device)
     {
         device->destroy(s.colour);

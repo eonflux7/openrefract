@@ -97,6 +97,9 @@ constexpr uint32_t kPartBlended = 1u << 0;
 constexpr uint32_t kPartTwoSided = 1u << 1;
 // The part's material takes decals (M5.8, material::State::decals; never a blended part's).
 constexpr uint32_t kPartDecals = 1u << 2;
+// The part is not drawn into depth views (M6.5): blended, a water surface, or of a model without an
+// entry for Scene.h's kDepthViewPass.
+constexpr uint32_t kPartNoDepth = 1u << 3;
 // A mesh's bins after a release: different from every bin, so the next frame writes them again.
 constexpr uint32_t kStaleBin = 0xFFFFFFFEu;
 
@@ -239,8 +242,9 @@ struct CullConstants
     float camera[4];
     float lod[4];
     float view[4];  // the zoom, the range, unused, unused
+    float depth[4];  // M6.5: 1 for a depth view, its size scale, 1 for casters only, unused
 };
-static_assert(sizeof(CullConstants) == 144, "CullConstants matches cull.slang");
+static_assert(sizeof(CullConstants) == 160, "CullConstants matches cull.slang");
 
 // A bin's run of the draw buffers: its first draw and its space.
 struct BinRecord
@@ -480,6 +484,7 @@ struct Bin
 {
     gfx::Pipeline pipeline;
     gfx::Pipeline prepass;  // null for a bin without a prepass; a water bin's depth stamp
+    gfx::Pipeline depth;    // the depth views' (M6.5, Scene.h kDepthViewPass); null: not drawn there
     gfx::Buffer indices;
     // A water bin (M5.11): drawn by the water pass only (Bucket::water with `pipeline`,
     // Bucket::waterDepth with `prepass`), never with the opaque bucket.
@@ -543,7 +548,7 @@ struct Item
 
 // What the culling pass writes for one view (cullView): its opaque draws, laid out as the scene's bins
 // (their space, shared by every view, kept with the scene's changes), their counts and the
-// statistics, and its blended list with its sort and draws.
+// statistics, and for the camera its blended list with its sort and draws.
 struct ViewOutput
 {
     GrowBuffer commands{"gpuscene draws", gfx::BufferUsage::storage | gfx::BufferUsage::indirect};
@@ -632,6 +637,7 @@ struct State
     gfx::Pipeline blendedPipeline;
     std::map<material::ModelId, uint32_t> blendedModels;
     std::vector<material::ModelId> blendedLogged;  // models without one, logged once
+    std::vector<material::ModelId> depthLogged;    // models without a depth view entry (M6.5)
 
     // The opaque bins, by the pipeline and index buffer they draw with; the bin records the culling
     // pass reads; the bins with a capacity, in pipeline order (drawOrder). Meshes whose parts need
@@ -647,8 +653,9 @@ struct State
     bool binsChanged = true;  // capacities changed since drawOrder and the layout were checked
     uint32_t binSpace = 0;    // the draw buffers' length in draws
     gfx::Pipeline cullPipeline;
-    // What the culling pass writes for each view: the camera's now, M6's shadow views later.
+    // What the culling pass writes for each view: the camera's, then the depth views' (M6.5).
     std::vector<ViewOutput> views = std::vector<ViewOutput>(1);
+    std::vector<DepthView> depthViews;  // the frame's (setDepthViews)
     // The quad writer (setQuadWriter, M5.9) and the overlay's blended list, which holds its quads
     // alone (its statistics at offset 0 of its count buffer).
     QuadWriter quadWriter = nullptr;
@@ -878,18 +885,24 @@ Projection projection(const scene::View& view)
     return p;
 }
 
-// The bin of opaque draws with this pipeline and index buffer, made at first sight.
-uint32_t binOf(gfx::Pipeline pipeline, gfx::Pipeline prepass, gfx::Buffer indices, bool water = false)
+// The bin of opaque draws with this pipeline and index buffer, made at first sight. `depth` is its
+// pipeline in the depth views (M6.5), which follows from `pipeline`'s model and state.
+uint32_t binOf(gfx::Pipeline pipeline, gfx::Pipeline prepass, gfx::Buffer indices, gfx::Pipeline depth,
+               bool water = false)
 {
     State& s = state();
     const auto key = std::make_pair(pipeline.index, std::make_pair(indices.index, indices.generation));
     auto found = s.binIndex.find(key);
     if (found != s.binIndex.end())
+    {
+        s.bins[found->second].depth = depth;
         return found->second;
+    }
     const uint32_t bin = static_cast<uint32_t>(s.bins.size());
     Bin b;
     b.pipeline = pipeline;
     b.prepass = prepass;
+    b.depth = depth;
     b.indices = indices;
     b.water = water;
     s.bins.push_back(b);
@@ -1046,7 +1059,7 @@ bool binParts(Mesh& m, uint32_t meshIndex)
                 flags |= kPartDecals;
             if (ps.alpha == material::AlphaMode::blended)
             {
-                flags |= kPartBlended;
+                flags |= kPartBlended | kPartNoDepth;
                 if (blendedModel == kNoBlended &&
                     std::find(s.blendedLogged.begin(), s.blendedLogged.end(), model) == s.blendedLogged.end())
                 {
@@ -1062,9 +1075,10 @@ bool binParts(Mesh& m, uint32_t meshIndex)
                 const gfx::Pipeline pipeline = material::pipeline(model, scene::kWaterPass, ps);
                 const gfx::Pipeline depth = material::pipeline(model, scene::kWaterDepthPass, ps);
                 if (pipeline && depth)
-                    bin = binOf(pipeline, depth, m.geometries[part.geometry]->indices.buffer, true);
+                    bin = binOf(pipeline, depth, m.geometries[part.geometry]->indices.buffer, gfx::Pipeline(), true);
                 else
                     complete = false;
+                flags |= kPartNoDepth;
             }
             else
             {
@@ -1080,8 +1094,23 @@ bool binParts(Mesh& m, uint32_t meshIndex)
                 }
                 if (!pipeline)
                     pipeline = material::pipeline(model, scene::kMaterialPass, ps);
+                // Its pipeline in the depth views (M6.5), when its model has an entry for them.
+                gfx::Pipeline depth;
+                if (material::hasEntry(model, scene::kDepthViewPass))
+                    depth = material::pipeline(model, scene::kDepthViewPass, ps);
+                if (!depth)
+                {
+                    flags |= kPartNoDepth;
+                    if (std::find(s.depthLogged.begin(), s.depthLogged.end(), model) == s.depthLogged.end())
+                    {
+                        s.depthLogged.push_back(model);
+                        const char* const name = material::modelName(model);
+                        logf("model %s has no depth view entry; its parts are not drawn into depth views "
+                             "(logged once)", name ? name : "?");
+                    }
+                }
                 if (pipeline)
-                    bin = binOf(pipeline, prepass, m.geometries[part.geometry]->indices.buffer);
+                    bin = binOf(pipeline, prepass, m.geometries[part.geometry]->indices.buffer, depth);
                 else
                     complete = false;
             }
@@ -1948,11 +1977,26 @@ uint64_t changeCount()
     return g_changes;
 }
 
+void setDepthViews(const DepthView* views, uint32_t count)
+{
+    State& s = state();
+    if (count > kMaxDepthViews)
+    {
+        static bool logged = false;
+        if (!logged)
+            logf("%u depth views asked for, %u drawn (logged once)", count, kMaxDepthViews);
+        logged = true;
+        count = kMaxDepthViews;
+    }
+    s.depthViews.assign(views, views + (views ? count : 0));
+}
+
 void beginFrame()
 {
     State& s = state();
     ++s.frame;
     s.built = false;
+    s.depthViews.clear();
     for (ViewOutput& v : s.views)
         v.culled = v.blendedReady = false;
     s.overlayQuads.blendedReady = false;
@@ -2044,13 +2088,16 @@ void sortBlended(gfx::CommandList& cmd, ViewOutput& v)
     v.blendedReady = true;
 }
 
-// Runs the culling pass for one view into its outputs, then sorts its blended list. The scene's
-// tables are uploaded and its bins laid out before.
-void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& view)
+// Runs the culling pass for one view into its outputs, then, for the camera, sorts its blended list.
+// The scene's tables are uploaded and its bins laid out before. `camera` is the scene's camera, from
+// which the range, the fade and the levels are measured; `depth` is null for the camera's own view,
+// else the depth view (M6.5) whose frustum the pass culls against.
+void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& camera, const DepthView* depth)
 {
     State& s = state();
     gfx::Device* const device = bridge::device();
-    const Projection proj = projection(view);
+    const scene::View& view = depth ? depth->view : camera;
+    const Projection proj = projection(camera);
 
     // The statistics of the frame that last used this readback buffer, which the GPU has finished.
     const uint32_t ring = static_cast<uint32_t>(s.frame % kStatsRing);
@@ -2071,9 +2118,9 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& view)
     const uint32_t binCount = static_cast<uint32_t>(s.bins.size());
     v.statsOffset = (uint64_t(binCount) * 4 + 15) & ~uint64_t(15);
     // The visibility bits after the statistics, a word per 32 rows of the instance table.
-    v.visibilityWords = static_cast<uint32_t>((s.instanceRecords.rows.size() + 31) / 32);
+    v.visibilityWords = depth ? 0u : static_cast<uint32_t>((s.instanceRecords.rows.size() + 31) / 32);
     const uint64_t statsBytes = sizeof(GpuStats) + uint64_t(v.visibilityWords) * 4;
-    if (!makeBlended(*device, v) || !s.cullPipeline || !s.meshRecords.buffer || !s.partRecords.buffer ||
+    if ((!depth && !makeBlended(*device, v)) || !s.cullPipeline || !s.meshRecords.buffer || !s.partRecords.buffer ||
         !s.instanceRecords.buffer || !s.variantRecords.buffer || !s.binRecords.buffer ||
         !v.commands.reserve(*device, std::max<uint64_t>(s.binSpace, 1) * sizeof(gfx::DrawIndexedArgs)) ||
         !v.drawRecords.reserve(*device, std::max<uint64_t>(s.binSpace, 1) * sizeof(DrawRecord)) ||
@@ -2099,9 +2146,9 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& view)
         return;  // logged by the graphics layer
     CullConstants constants{};
     scene::viewPlanes(view, constants.planes);
-    constants.camera[0] = view.position[0];
-    constants.camera[1] = view.position[1];
-    constants.camera[2] = view.position[2];
+    constants.camera[0] = camera.position[0];
+    constants.camera[1] = camera.position[1];
+    constants.camera[2] = camera.position[2];
     constants.camera[3] = proj.nearPlane;
     constants.lod[0] = proj.scale;
     constants.lod[1] = proj.perspective ? 1.0f : 0.0f;
@@ -2112,9 +2159,9 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& view)
         const float v = env ? float(std::atof(env)) : 0.0f;
         return v > 0.0f ? v : kLevelPixels;
     }();
-    constants.lod[2] = levelPixels;
+    constants.lod[2] = levelPixels * (depth && depth->levelScale > 0.0f ? depth->levelScale : 1.0f);
     constants.lod[3] = kCrossfadeBand;
-    constants.view[0] = view.zoom > 0.0f ? view.zoom : 1.0f;
+    constants.view[0] = camera.zoom > 0.0f ? camera.zoom : 1.0f;
     // [TEMP] BF2_REND_VK_CULL_IGNORE_ZOOM=1 culls as if unmagnified, to check that a zoomed view
     // draws further (tools/rendvk/scene-views.txt). [RETIRE-WHEN: m5-close] M5.14 drops it.
     static const bool ignoreZoom = [] {
@@ -2123,7 +2170,13 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& view)
     }();
     if (ignoreZoom)
         constants.view[0] = 1.0f;
-    constants.view[1] = view.range;
+    constants.view[1] = camera.range;
+    if (depth)
+    {
+        constants.depth[0] = 1.0f;
+        constants.depth[1] = depth->sizeScale > 0.0f ? depth->sizeScale : 1.0f;
+        constants.depth[2] = depth->castersOnly ? 1.0f : 0.0f;
+    }
     std::memcpy(constantBlock.data, &constants, sizeof(constants));
 
     CullPush push{};
@@ -2140,14 +2193,17 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& view)
     push.drawBuffer = device->descriptor(v.drawRecords.buffer);
     push.countBuffer = device->descriptor(v.counts.buffer);
     push.statsOffset = static_cast<uint32_t>(v.statsOffset);
-    push.blendedRecords = device->descriptor(v.blendedRecords);
-    push.blendedKeys = device->descriptor(v.blendedKeys[0]);
-    push.blendedValues = device->descriptor(v.blendedValues[0]);
-    push.blendedCapacity = kBlendedCapacity;
-    push.visibilityOffset = static_cast<uint32_t>(v.statsOffset + sizeof(GpuStats));
+    // A depth view has no blended list and no visibility bits.
+    push.blendedRecords = depth ? 0u : device->descriptor(v.blendedRecords);
+    push.blendedKeys = depth ? 0u : device->descriptor(v.blendedKeys[0]);
+    push.blendedValues = depth ? 0u : device->descriptor(v.blendedValues[0]);
+    push.blendedCapacity = depth ? 0u : kBlendedCapacity;
+    push.visibilityOffset = depth ? 0u : static_cast<uint32_t>(v.statsOffset + sizeof(GpuStats));
+    const char* const cullName = depth ? "cull depth view" : "cull";
+    const char* const streamName = depth ? "cull depth view stream" : "cull stream";
 
     cmd.fill(v.counts.buffer, 0, v.statsOffset + statsBytes, 0);
-    cmd.dispatch(s.cullPipeline, &push, sizeof(push), (push.instanceCount + 63) / 64, 1, 1, "cull");
+    cmd.dispatch(s.cullPipeline, &push, sizeof(push), (push.instanceCount + 63) / 64, 1, 1, cullName);
     // Each stream's rows, as many as its count says.
     if (s.liveStreams && s.streamCounts)
         for (uint32_t i = 0; i < s.streams.size(); ++i)
@@ -2160,10 +2216,10 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& view)
             push.streamCounts = device->descriptor(s.streamCounts);
             push.streamCountOffset = i * 4;
             push.visibilityOffset = 0;
-            cmd.dispatch(s.cullPipeline, &push, sizeof(push), (st.capacity + 63) / 64, 1, 1, "cull stream");
+            cmd.dispatch(s.cullPipeline, &push, sizeof(push), (st.capacity + 63) / 64, 1, 1, streamName);
         }
     // The quads keyed into the same list (M5.9).
-    if (s.quadWriter)
+    if (s.quadWriter && !depth)
     {
         QuadTarget t;
         t.list = QuadList::world;
@@ -2179,7 +2235,8 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& view)
     v.culled = true;
     if (&v == &s.views[0])
         s.waterReady = true;
-    sortBlended(cmd, v);
+    if (!depth)
+        sortBlended(cmd, v);
     if (v.statsReadback[ring] && cmd.copy(v.counts.buffer, v.statsOffset, v.statsReadback[ring], 0, statsBytes))
     {
         v.statsFrame[ring] = s.frame;
@@ -2254,15 +2311,17 @@ void sortOverlayQuads(gfx::CommandList& cmd, const scene::View& view)
     sortBlended(cmd, v);
 }
 
-// The culling pass over a list of views, each into its own outputs (State::views): the camera's
-// now; M6's shadow cascades join the list.
-void cullViews(gfx::CommandList& cmd, const scene::View* views, uint32_t count)
+// The culling pass over the camera's view and the frame's depth views (M6.5), each into its own
+// outputs (State::views: the camera's first).
+void cullViews(gfx::CommandList& cmd, const scene::View& camera)
 {
     State& s = state();
+    const size_t count = 1 + s.depthViews.size();
     if (s.views.size() < count)
         s.views.resize(count);
-    for (uint32_t i = 0; i < count; ++i)
-        cullView(cmd, s.views[i], views[i]);
+    cullView(cmd, s.views[0], camera, nullptr);
+    for (size_t i = 0; i < s.depthViews.size(); ++i)
+        cullView(cmd, s.views[1 + i], camera, &s.depthViews[i]);
 }
 
 } // namespace
@@ -2311,7 +2370,7 @@ void cull(gfx::CommandList& cmd)
         s.cullPipeline = device->createComputePipeline(cd);
     }
     writeStreams(cmd);
-    cullViews(cmd, &view, 1);
+    cullViews(cmd, view);
     sortOverlayQuads(cmd, view);
 }
 
@@ -2544,6 +2603,16 @@ void endFrame()
     s.last.streams = s.liveStreams;
     s.last.streamRows = s.streamRows;
     s.last.uploadedBytes = s.uploadedBytes;
+    // The depth views' (M6.5), summed.
+    s.last.depthViews = static_cast<uint32_t>(s.depthViews.size());
+    s.last.depthVisible = s.last.depthDraws = 0;
+    s.last.depthTriangles = 0;
+    for (size_t i = 1; i <= s.depthViews.size() && i < s.views.size(); ++i)
+    {
+        s.last.depthVisible += s.views[i].gpu.visible;
+        s.last.depthDraws += s.views[i].gpu.draws;
+        s.last.depthTriangles += s.views[i].gpu.triangles;
+    }
     s.overlay.clear();
     s.waterReady = false;
     for (ViewOutput& v : s.views)
@@ -2570,6 +2639,54 @@ void endFrame()
         device->addCount("gpuscene prepass bins", s.last.prepassBins);
         device->addCount("gpuscene stream rows", s.last.streamRows);
         device->addCount("gpuscene uploaded bytes", s.last.uploadedBytes);
+        if (s.last.depthViews)
+        {
+            device->addCount("gpuscene depth views", s.last.depthViews);
+            device->addCount("gpuscene depth visible", s.last.depthVisible);
+            device->addCount("gpuscene depth draws", s.last.depthDraws);
+            device->addCount("gpuscene depth triangles", s.last.depthTriangles);
+        }
+    }
+}
+
+void drawDepth(gfx::CommandList& cmd, uint32_t view, const scene::FrameRef& frame)
+{
+    State& s = state();
+    gfx::Device* const device = bridge::device();
+    if (!device || !s.built || view >= s.depthViews.size() || 1 + view >= s.views.size() || !s.meshRecords.buffer ||
+        !s.partRecords.buffer || !s.instanceRecords.buffer || !s.dataRows.buffer)
+        return;
+    ViewOutput& v = s.views[1 + view];
+    if (!v.culled)
+        return;
+    const Push push{frame.buffer,
+                    frame.offset,
+                    device->descriptor(s.meshRecords.buffer),
+                    device->descriptor(s.partRecords.buffer),
+                    device->descriptor(s.instanceRecords.buffer),
+                    device->descriptor(v.drawRecords.buffer),
+                    0u,
+                    material::buffer(),
+                    device->descriptor(s.dataRows.buffer),
+                    0u,
+                    {0u, 0u}};
+    // Every bin with a depth pipeline, in the camera's pipeline order; the parts of the others wrote
+    // no draws in this view (kPartNoDepth).
+    uint32_t pipeline = 0;
+    for (uint32_t b : s.drawOrder)
+    {
+        const Bin& bin = s.bins[b];
+        if (!bin.depth)
+            continue;
+        if (bin.depth.index != pipeline)
+        {
+            pipeline = bin.depth.index;
+            cmd.setPipeline(bin.depth);
+            cmd.pushConstants(&push, sizeof(push));
+        }
+        cmd.setIndexBuffer(bin.indices, 0, gfx::IndexType::uint16);
+        cmd.drawIndexedIndirect(v.commands.buffer, uint64_t(bin.first) * sizeof(gfx::DrawIndexedArgs),
+                                v.counts.buffer, uint64_t(b) * 4, bin.capacity);
     }
 }
 
@@ -2675,6 +2792,11 @@ void prepare()
     entry.vertexEntry = "vsMain";
     entry.fragmentEntry = "psShade";
     material::addEntry(material::standard::model(), entry);
+    // The depth views (M6.5): the cut-out prepass's stages, the dither and the alpha test.
+    entry.pass = scene::kDepthViewPass;
+    entry.vertexEntry = "vsDepth";
+    entry.fragmentEntry = "psDepth";
+    material::addEntry(material::standard::model(), entry);
     addBlendedModel(material::standard::model(), "standardblended");
     // The foliage surface (M5.4) likewise.
     entry.pass = scene::kMaterialPass;
@@ -2688,6 +2810,10 @@ void prepare()
     entry.pass = scene::kCutoutShadePass;
     entry.vertexEntry = "vsMain";
     entry.fragmentEntry = "psShade";
+    material::addEntry(material::foliage::model(), entry);
+    entry.pass = scene::kDepthViewPass;
+    entry.vertexEntry = "vsDepth";
+    entry.fragmentEntry = "psDepth";
     material::addEntry(material::foliage::model(), entry);
     addBlendedModel(material::foliage::model(), "foliageblended");
 }

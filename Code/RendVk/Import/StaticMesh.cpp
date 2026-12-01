@@ -184,6 +184,11 @@ material::ModelId layersModel()
             entry.vertexEntry = "vsMain";
             entry.fragmentEntry = "psShade";
             material::addEntry(id, entry);
+            // M6.5: the depth views, as the cut-out prepass.
+            entry.pass = scene::kDepthViewPass;
+            entry.vertexEntry = "vsDepth";
+            entry.fragmentEntry = "psDepth";
+            material::addEntry(id, entry);
             // M5.12: a tree's bark may be drawn with the layers into its impostor.
             entry.pass = impostor::kBakePass;
             entry.vertexEntry = "vsDepth";

@@ -90,7 +90,8 @@ SceneOut psMain(VsOut i, bool front : SV_IsFrontFace)
     return shadeStandard(i, front, true);
 }
 
-// The cut-out prepass (Scene.h, kCutoutDepthPass): depth only, with the dither and the alpha test.
+// The cut-out prepass (Scene.h, kCutoutDepthPass) and, since M6.5, the depth views (kDepthViewPass):
+// depth only, with the dither and the alpha test.
 [shader("fragment")]
 void psDepth(VsOut i)
 {

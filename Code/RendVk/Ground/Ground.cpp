@@ -103,6 +103,9 @@ constexpr float kCrackTolerance = 0.01f;
 using gpu::GroundNode;
 using gpu::GroundView;
 
+// The views a frame selects for: the main view, then up to scene::kMaxDepthViews depth views.
+constexpr uint32_t kViews = 1 + scene::kMaxDepthViews;
+
 struct ViewState
 {
     gfx::Buffer list;
@@ -154,10 +157,12 @@ struct State
     gfx::Buffer table;
     uint32_t levels = 0;
     uint64_t generation = ~uint64_t(0);
-    ViewState views[static_cast<uint32_t>(ViewSlot::count)];
+    // The main view's, then the depth views' (M6.5).
+    ViewState views[kViews];
     gfx::Pipeline selectPipeline;
     gfx::Pipeline debugPipeline;
     gfx::Pipeline drawPipeline;
+    gfx::Pipeline depthPipeline;  // the depth views' (M6.5): vsGround alone
     gfx::Pipeline checkPipeline;
     gfx::Buffer grid;                    // the grids' 16-bit indices
     GridRange ranges[gpu::kGroundKinds];
@@ -854,10 +859,14 @@ void logDrawCheck()
          static_cast<unsigned long long>(c.snapped), static_cast<unsigned long long>(c.truncated));
 }
 
-void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view, ViewSlot slot)
+// Selects the nodes of view `index` (0 the main view, 1 + i depth view i): inside `view`'s frustum,
+// split by their distance from `camera` with the ranges of `camera`'s projection, so a depth view
+// draws the ground as the main view does where both see it (M6.5).
+void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view, const scene::View& camera,
+            uint32_t index)
 {
     State& s = state();
-    ViewState& v = s.views[static_cast<uint32_t>(slot)];
+    ViewState& v = s.views[index];
     const uint32_t capacity = static_cast<uint32_t>(s.nodes.size());
     const uint32_t readBytes = s.check ? listBytes(capacity) : gpu::kGroundListItems;
 
@@ -867,7 +876,7 @@ void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view,
     {
         if (const uint8_t* bytes = static_cast<const uint8_t*>(device.mapped(v.readback[ring])))
         {
-            if (slot == ViewSlot::main)
+            if (index == 0)
             {
                 s.last.full = kindCount(bytes, 0, ~0u) + kindCount(bytes, 1, ~0u);
                 s.last.quarters = kindCount(bytes, 2, ~0u) + kindCount(bytes, 3, ~0u);
@@ -927,8 +936,8 @@ void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view,
     scene::viewPlanes(view, planes);
     for (int k = 0; k < 6; ++k)
         g.planes[k] = {planes[k][0], planes[k][1], planes[k][2], planes[k][3]};
-    g.camera = {view.position[0], view.position[1], view.position[2], 0.0f};
-    levelRanges(view, g);
+    g.camera = {camera.position[0], camera.position[1], camera.position[2], 0.0f};
+    levelRanges(camera, g);
     g.counts = {capacity, capacity, s.levels, kGridSquares};
     std::memcpy(constants.data, &g, sizeof(g));
 
@@ -953,7 +962,8 @@ void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view,
     push.nodes = device.descriptor(s.table);
     push.list = device.descriptor(v.list);
     cmd.copy(header.buffer, header.offset, v.list, 0, gpu::kGroundListItems);
-    cmd.dispatch(s.selectPipeline, &push, sizeof(push), (capacity + 63) / 64, 1, 1, "ground select");
+    cmd.dispatch(s.selectPipeline, &push, sizeof(push), (capacity + 63) / 64, 1, 1,
+                 index == 0 ? "ground select" : "ground select depth view");
     v.current = g;
     v.selected = true;
     if (s.check && v.vertices[ring] && s.checkPipeline)
@@ -1036,6 +1046,20 @@ void prepare()
     draw.depthStencil.depthWrite = true;
     draw.depthStencil.depthCompare = scene::kDepthCompare;
     s.drawPipeline = device->createPipeline(draw);
+    // The depth views' (M6.5): the same vertices into a depth target alone.
+    gfx::PipelineDesc depth;
+    depth.name = "ground depth view";
+    depth.module = "grounddraw";
+    depth.vertexEntry = "vsGround";
+    depth.fragmentEntry = nullptr;
+    depth.topology = gfx::Topology::triangleList;
+    depth.cull = gfx::CullMode::back;
+    depth.frontFace = gfx::FrontFace::counterClockwise;
+    depth.depthFormat = scene::kDepthViewFormat;
+    depth.depthStencil.depthTest = true;
+    depth.depthStencil.depthWrite = true;
+    depth.depthStencil.depthCompare = scene::kDepthCompare;
+    s.depthPipeline = device->createPipeline(depth);
     gfx::SamplerDesc normals;
     normals.addressU = normals.addressV = normals.addressW = gfx::AddressMode::clamp;
     s.normalSampler = device->sampler(normals);
@@ -1080,7 +1104,7 @@ void releaseTree()
     logf("tree released");
 }
 
-void update(gfx::CommandList& cmd, const scene::View& view)
+void update(gfx::CommandList& cmd, const scene::View& view, const scene::View* depthViews, uint32_t depthCount)
 {
     State& s = state();
     gfx::Device* const device = bridge::device();
@@ -1096,7 +1120,9 @@ void update(gfx::CommandList& cmd, const scene::View& view)
         v.selected = false;
     if (s.nodes.empty())
         return;
-    select(*device, cmd, view, ViewSlot::main);
+    select(*device, cmd, view, view, 0);
+    for (uint32_t i = 0; i < depthCount && 1 + i < kViews; ++i)
+        select(*device, cmd, depthViews[i], view, 1 + i);
     if (device->timing())
     {
         const uint64_t squares = uint64_t(kGridSquares) * kGridSquares;
@@ -1127,6 +1153,35 @@ uint32_t capacity()
 gfx::Buffer list(ViewSlot slot)
 {
     return slot < ViewSlot::count ? state().views[static_cast<uint32_t>(slot)].list : gfx::Buffer();
+}
+
+void drawDepth(gfx::CommandList& cmd, uint32_t view, const scene::FrameRef& frame)
+{
+    State& s = state();
+    gfx::Device* const device = bridge::device();
+    if (1 + view >= kViews || !device || !s.depthPipeline || !s.grid || !heightfield::table())
+        return;
+    const ViewState& v = s.views[1 + view];
+    if (!v.selected || !v.list)
+        return;
+    const gfx::TransientAllocation constants = device->transient(sizeof(GroundView), 16);
+    if (!constants)
+        return;  // logged by the graphics layer
+    std::memcpy(constants.data, &v.current, sizeof(GroundView));
+    DrawPush push{};
+    push.frameBuffer = frame.buffer;
+    push.frameOffset = frame.offset;
+    push.viewBuffer = device->descriptor(constants.buffer);
+    push.viewOffset = static_cast<uint32_t>(constants.offset);
+    push.nodes = device->descriptor(s.table);
+    push.list = device->descriptor(v.list);
+    push.table = heightfield::table();
+    push.zoom = 1.0f;
+    push.capacity = static_cast<uint32_t>(s.nodes.size());
+    cmd.setPipeline(s.depthPipeline);
+    cmd.setIndexBuffer(s.grid, 0, gfx::IndexType::uint16);
+    cmd.pushConstants(&push, sizeof(push));
+    cmd.drawIndexedIndirect(v.list, gpu::kGroundListArgs, v.list, gpu::kGroundListDrawCount, gpu::kGroundKinds);
 }
 
 void setSurface(uint32_t region, material::Instance surface)
@@ -1249,6 +1304,7 @@ void release()
     s.selectPipeline = gfx::Pipeline();
     s.debugPipeline = gfx::Pipeline();
     s.drawPipeline = gfx::Pipeline();
+    s.depthPipeline = gfx::Pipeline();
     s.checkPipeline = gfx::Pipeline();
     s.normalSampler = 0;
     s.generation = ~uint64_t(0);
