@@ -75,9 +75,9 @@ same day; decision 13 before M5.4; decision 14 before M5.6; decision 15 before M
    state, never by reading the GPU back. The retail import converts the templates; an adapter
    implements `IParticleSystemManager`.
 8. **Water is a surface material.** Its waves come from an FFT ocean spectrum in compute (a few
-   small cascades), which gives the normals, the roughness and the foam; each body sets its own wind
-   and fetch, so the sea is choppy and a pool calm, and a flow direction and speed that carry the
-   spectrum downstream on rivers. The surface stays flat, as the game's is (swimming, boats,
+   small cascades), which gives the normals, the roughness and the foam; one simulation per level,
+   its wind from `Water.con`, with each body scaling only the normal strength (the sea choppy, a pool
+   calm). No wind, fetch or flow per body. The surface stays flat, as the game's is (swimming, boats,
    particles held to the surface); moving it waits for a hull mask under vehicles. Normal detail
    lost to filtering becomes roughness, so distant water does not sparkle. Fresnel against the
    captured sky cube, refraction and depth-based absorption and scattering from a copy of the opaque
@@ -273,3 +273,9 @@ inside their hulls, so even 0.3 m crests would show water in a boat; the gain ov
 small at the game's camera heights; and flat water keeps the sea's few triangles, the statics
 unchanged and the depth stamp trivial. Displacement comes back only with a hull mask (M6 or later).
 Rivers get a flow direction and speed per body, so the spectrum moves downstream.
+
+Amended again: the aim is a better retail look, not new per-body tuning. One FFT simulation per
+level, its wind from `Water.con`; each body scales only its normal strength, set by the import from
+its size. The wind, fetch and flow per body, the shared-simulation matching and the river flow are
+dropped; rivers move with the level's waves, as retail's scroll does. The live cascades stay
+(about 0.1 ms by estimate, measured in M5.11), with the foam where waves fold.

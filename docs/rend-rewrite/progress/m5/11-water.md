@@ -8,9 +8,9 @@ Water as a native surface (decision 8).
 
 - **The waves.** An FFT ocean spectrum simulated in compute, in two or three cascades of about
   128² at different scales, giving the normals, the roughness and a foam term from where the waves
-  fold. Each body sets its wind speed, direction and fetch (the sea choppy, a lake or a pool calm),
-  and a flow direction and speed that carry the spectrum downstream (FuShe Pass's river steps);
-  bodies with the same settings share one simulation.
+  fold. One simulation per level, its wind set from `Water.con`; each body only scales the normal
+  strength, set by the import from its size (the sea full, a lake less, a pool calm). No wind, fetch
+  or flow per body: rivers move with the level's waves, as retail's scroll does.
 - **Flat surface.** No displacement: the surface stays at the published height that swimming, boats
   and particles held to it (M5.9) use. Boats have no hull mask, so moving water would show inside
   them; displacement waits for one (M6 or later). The sea draws as a few camera-centred triangles,
@@ -49,5 +49,5 @@ Water as a native surface (decision 8).
 
 On the M4.7 maps (and a map with open sea if none of them has it) the water draws with reflection,
 refraction, shore and the FFT waves (no visible tiling on the sea, no sparkle at distance, the
-rivers flowing downstream), validation-clean, with the GPU time of the
+pools calmer than the sea), validation-clean, with the GPU time of the
 simulation and the surface recorded.
