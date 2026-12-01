@@ -4,7 +4,8 @@
 // neighbourhood this frame (a variance box in YCoCg), so what the last frame showed and this one no
 // longer does (a disocclusion, a change of light) does not linger. The blend takes more of this
 // frame where the scene's mask says a blended draw or water covers the pixel, since they have no
-// motion of their own. The resolve works on colours compressed by c / (1 + luma) (Karis 2014), so a
+// motion of their own, and where the history is read between its pixels, since each such read
+// softens it a little. The resolve works on colours compressed by c / (1 + luma) (Karis 2014), so a
 // lone bright sample does not dominate its neighbourhood, and writes linear HDR. Native (README,
 // Rules).
 import bindless;
@@ -25,9 +26,15 @@ static const uint kHistoryValid = 1;
 
 [[vk::push_constant]] ConstantBuffer<Push> push;
 
-// How much of this frame a pixel takes: without a mask, and where the mask is full.
+// How much of this frame a pixel takes: where the history is read at its pixels' centres, where it
+// is read halfway between them, and where the mask is full.
 static const float kBlend = 0.1;
+static const float kBetweenBlend = 0.2;
 static const float kMaskedBlend = 0.7;
+// The falloff of the Gaussian that filters this frame onto the pixel's centre, exp(-kFilter d^2) at
+// d pixels: 3.0 rather than the usual fit of Blackman-Harris (2.29) keeps more of the textures'
+// detail, with the edges still resolved (M6.4 notes).
+static const float kFilter = 3.0;
 // The width of the variance box in standard deviations.
 static const float kBoxWidth = 1.0;
 
@@ -119,7 +126,7 @@ float4 resolvePs(FullscreenOut i) : SV_Target0
     const int2 p = int2(i.position.xy);
     const int2 last = int2(push.target.xy) - 1;
     // The neighbourhood: its colours' moments and bounds, this frame filtered onto the pixel's centre
-    // (a Gaussian fit of Blackman-Harris over the samples' unjittered places), and the motion of the
+    // (a Gaussian over the samples' unjittered places, kFilter), and the motion of the
     // longest in it, so an edge of a moving surface takes the surface's motion.
     float3 m1 = float3(0.0, 0.0, 0.0);
     float3 m2 = float3(0.0, 0.0, 0.0);
@@ -139,7 +146,7 @@ float4 resolvePs(FullscreenOut i) : SV_Target0
             lo = min(lo, c);
             hi = max(hi, c);
             const float2 d = float2(x, y) - push.jitter;
-            const float w = exp(-2.29 * dot(d, d));
+            const float w = exp(-kFilter * dot(d, d));
             filtered += c * w;
             weights += w;
             const float2 m = g_textures2D[push.motion].Load(int3(q, 0)).xy;
@@ -162,7 +169,11 @@ float4 resolvePs(FullscreenOut i) : SV_Target0
     const float3 sigma = sqrt(abs(m2 / 9.0 - mean * mean));
     const float3 history = clipToBox(toWork(catmullRom(before)), max(lo, mean - kBoxWidth * sigma),
                                      min(hi, mean + kBoxWidth * sigma));
+    // How far between the history's pixel centres it was read: 0 at a centre, 1 halfway, on the
+    // axis furthest from one.
+    const float2 offset = frac(before * push.target.xy - 0.5);
+    const float2 between = 4.0 * offset * (1.0 - offset);
     const float mask = g_textures2D[push.mask].Load(int3(p, 0)).r;
-    const float blend = lerp(kBlend, kMaskedBlend, saturate(mask));
+    const float blend = lerp(lerp(kBlend, kBetweenBlend, max(between.x, between.y)), kMaskedBlend, saturate(mask));
     return float4(fromWork(lerp(history, filtered, blend)), 1.0);
 }

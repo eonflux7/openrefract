@@ -206,11 +206,11 @@ void writeJitter(FrameConstants& f, const State& s, uint32_t width, uint32_t hei
         f.viewProjection[0][i] += x * f.viewProjection[3][i];
         f.viewProjection[1][i] += y * f.viewProjection[3][i];
     }
-    const bool temporal = aa::mode() == aa::Mode::temporal;
     f.temporal[0] = s.jitter[0] / float(width);
     f.temporal[1] = s.jitter[1] / float(height);
-    // Interleaved gradient noise moved by this much a frame stays well spread (Jimenez 2014).
-    f.temporal[2] = temporal ? 5.588238f * float(s.frames % 16) : 0.0f;
+    // Interleaved gradient noise moved by this much a frame stays well spread (Jimenez 2014); the
+    // anti-aliasing says over how many frames it moves.
+    f.temporal[2] = 5.588238f * float(s.frames % aa::ditherPhases());
     f.temporal[3] = 0.0f;
 }
 
@@ -869,25 +869,28 @@ void end()
     s.drawn = true;
     s.lastEnd = std::chrono::steady_clock::now();
 
-    // The anti-aliasing (M6.4): the temporal resolve gives the tonemap its history to read; SMAA takes
-    // the tonemap's output.
-    aa::ResolveInputs in;
+    // The anti-aliasing (M6.4): the temporal resolve gives the tonemap its history to read; SMAA and
+    // the sharpening take the tonemap's output.
+    aa::FrameInputs in;
     in.colour = s.colour;
     in.motion = s.motion;
     in.mask = s.mask;
+    in.depth = s.depth;
     in.width = s.width;
     in.height = s.height;
     in.jitter[0] = s.jitter[0];
     in.jitter[1] = s.jitter[1];
+    in.nearPlane = s.view.nearPlane;
+    in.farPlane = s.view.farPlane;
     in.reset = !s.continues;
     const gfx::Texture source = aa::resolve(*cmd, in);
-    const gfx::Texture smaaTarget = aa::smaaInput(s.width, s.height);
+    const gfx::Texture tonemapTarget = aa::tonemapTarget(s.width, s.height);
 
     gfx::PassDesc pass;
     pass.name = "tonemap";
     pass.colourCount = 1;
-    if (smaaTarget)
-        pass.colour[0].texture = smaaTarget;
+    if (tonemapTarget)
+        pass.colour[0].texture = tonemapTarget;
     else
         pass.colour[0].swapchain = true;
     pass.colour[0].load = gfx::LoadOp::discard;
@@ -901,8 +904,7 @@ void end()
     cmd->pushConstants(&push, sizeof(push));
     cmd->draw(3);
     cmd->endPass();
-    if (smaaTarget)
-        aa::smaa(*cmd);
+    aa::finish(*cmd, in);
 }
 
 void skip(const char* pass, const char* task)

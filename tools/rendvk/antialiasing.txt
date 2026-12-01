@@ -1,19 +1,23 @@
 # rend-rewrite anti-aliasing (M6.4): Dalian Plant single player, held from the spawn screen with the
-# HUD off, each view captured with renderer.antiAliasing off, smaa and temporal in turn (60 frames
-# after each change, so the temporal history has settled):
+# HUD off, each view captured with renderer.antiAliasing off, smaa, smaa-t2x and temporal in turn,
+# and temporal unsharpened (renderer.sharpen 0) on the held views (60 frames after each change, so
+# the histories have settled):
 # - edges: the plant's cranes, towers and pipes against the sky and the hills;
 # - foliage: the birch and pine stand west of the plant, its wind not held (the leaves' motion);
 # - fades: the long shallow view from the M3.13 fly-over, statics fading at their cull distance (the
 #   dithered fade, which temporal turns into a blend);
 # - motion: a sideways walk past the plant's fence at 3 m/s with a capture while moving (the history's
 #   reprojection; ghosting shows as smears behind the edges), then a turn at 90 degrees a second;
-# - a cut: a jump of 600 m, captured on the first frame after it (the history dropped, not smeared).
+# - the sea: held low over it, then a sideways move and a turn over it captured while moving (it has no
+#   motion of its own);
+# - a cut: a jump of 600 m, captured on the first frame after it (the history dropped, not smeared),
+#   for temporal and smaa-t2x.
 # Run with --skip-intros and --singleplayer-map Dalian_plant. Format: docs/macos-c-input-script.md.
 #
 # tools/rendvk/run.py reads these:
 #@ map Dalian_plant
 #@ suite features
-timeout 300
+timeout 480
 include join
 include feature/antialiasing
 include quit

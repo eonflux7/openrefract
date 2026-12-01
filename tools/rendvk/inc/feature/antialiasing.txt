@@ -1,7 +1,9 @@
 # The body of antialiasing.txt (held views from the spawn screen, HUD off), shared with dalian.txt.
-# Leaves every console setting it changes as it found it.
+# Leaves every console setting it changes as it found it (renderer.sharpen at its default, 0.5).
 #@ expect anti-aliasing: smaa
+#@ expect anti-aliasing: smaa-t2x
 #@ expect anti-aliasing: temporal
+#@ expect anti-aliasing: sharpen 0.00
 #@ expect detail mip bias -0.50
 #@ show anti-aliasing|detail mip bias
 exec renderer.drawHud 0
@@ -18,7 +20,17 @@ exec renderer.antiAliasing smaa
 wait-frames 60
 capture edges-smaa
 wait-frames 2
+exec renderer.antiAliasing smaa-t2x
+wait-frames 60
+capture edges-smaa-t2x
+wait-frames 2
 exec renderer.antiAliasing temporal
+exec renderer.sharpen 0
+wait-frames 60
+capture edges-temporal-unsharpened
+wait-frames 2
+exec renderer.antiAliasing temporal
+exec renderer.sharpen 0.5
 wait-frames 60
 capture edges-temporal
 wait-frames 2
@@ -33,7 +45,17 @@ exec renderer.antiAliasing smaa
 wait-frames 60
 capture crane-smaa
 wait-frames 2
+exec renderer.antiAliasing smaa-t2x
+wait-frames 60
+capture crane-smaa-t2x
+wait-frames 2
 exec renderer.antiAliasing temporal
+exec renderer.sharpen 0
+wait-frames 60
+capture crane-temporal-unsharpened
+wait-frames 2
+exec renderer.antiAliasing temporal
+exec renderer.sharpen 0.5
 wait-frames 60
 capture crane-temporal
 wait-frames 2
@@ -48,7 +70,17 @@ exec renderer.antiAliasing smaa
 wait-frames 60
 capture foliage-smaa
 wait-frames 2
+exec renderer.antiAliasing smaa-t2x
+wait-frames 60
+capture foliage-smaa-t2x
+wait-frames 2
 exec renderer.antiAliasing temporal
+exec renderer.sharpen 0
+wait-frames 60
+capture foliage-temporal-unsharpened
+wait-frames 2
+exec renderer.antiAliasing temporal
+exec renderer.sharpen 0.5
 wait-frames 60
 capture foliage-temporal
 wait-frames 2
@@ -63,7 +95,17 @@ exec renderer.antiAliasing smaa
 wait-frames 60
 capture fades-smaa
 wait-frames 2
+exec renderer.antiAliasing smaa-t2x
+wait-frames 60
+capture fades-smaa-t2x
+wait-frames 2
 exec renderer.antiAliasing temporal
+exec renderer.sharpen 0
+wait-frames 60
+capture fades-temporal-unsharpened
+wait-frames 2
+exec renderer.antiAliasing temporal
+exec renderer.sharpen 0.5
 wait-frames 60
 capture fades-temporal
 wait-frames 2
@@ -683,6 +725,313 @@ wait-frames 1
 camera -255.50 158 -120 90.0 2
 wait-frames 1
 wait-frames 2
+phase motion-smaa-t2x
+exec renderer.antiAliasing smaa-t2x
+camera -260.00 158 -120 0 2
+wait-frames 60
+camera -259.95 158 -120 0 2
+wait-frames 1
+camera -259.90 158 -120 0 2
+wait-frames 1
+camera -259.85 158 -120 0 2
+wait-frames 1
+camera -259.80 158 -120 0 2
+wait-frames 1
+camera -259.75 158 -120 0 2
+wait-frames 1
+camera -259.70 158 -120 0 2
+wait-frames 1
+camera -259.65 158 -120 0 2
+wait-frames 1
+camera -259.60 158 -120 0 2
+wait-frames 1
+camera -259.55 158 -120 0 2
+wait-frames 1
+camera -259.50 158 -120 0 2
+wait-frames 1
+camera -259.45 158 -120 0 2
+wait-frames 1
+camera -259.40 158 -120 0 2
+wait-frames 1
+camera -259.35 158 -120 0 2
+wait-frames 1
+camera -259.30 158 -120 0 2
+wait-frames 1
+camera -259.25 158 -120 0 2
+wait-frames 1
+camera -259.20 158 -120 0 2
+wait-frames 1
+camera -259.15 158 -120 0 2
+wait-frames 1
+camera -259.10 158 -120 0 2
+wait-frames 1
+camera -259.05 158 -120 0 2
+wait-frames 1
+camera -259.00 158 -120 0 2
+wait-frames 1
+camera -258.95 158 -120 0 2
+wait-frames 1
+camera -258.90 158 -120 0 2
+wait-frames 1
+camera -258.85 158 -120 0 2
+wait-frames 1
+camera -258.80 158 -120 0 2
+wait-frames 1
+camera -258.75 158 -120 0 2
+wait-frames 1
+camera -258.70 158 -120 0 2
+wait-frames 1
+camera -258.65 158 -120 0 2
+wait-frames 1
+camera -258.60 158 -120 0 2
+wait-frames 1
+camera -258.55 158 -120 0 2
+wait-frames 1
+camera -258.50 158 -120 0 2
+wait-frames 1
+camera -258.45 158 -120 0 2
+wait-frames 1
+camera -258.40 158 -120 0 2
+wait-frames 1
+camera -258.35 158 -120 0 2
+wait-frames 1
+camera -258.30 158 -120 0 2
+wait-frames 1
+camera -258.25 158 -120 0 2
+wait-frames 1
+camera -258.20 158 -120 0 2
+wait-frames 1
+camera -258.15 158 -120 0 2
+wait-frames 1
+camera -258.10 158 -120 0 2
+wait-frames 1
+camera -258.05 158 -120 0 2
+wait-frames 1
+camera -258.00 158 -120 0 2
+wait-frames 1
+camera -257.95 158 -120 0 2
+wait-frames 1
+camera -257.90 158 -120 0 2
+wait-frames 1
+camera -257.85 158 -120 0 2
+wait-frames 1
+camera -257.80 158 -120 0 2
+wait-frames 1
+camera -257.75 158 -120 0 2
+wait-frames 1
+camera -257.70 158 -120 0 2
+wait-frames 1
+camera -257.65 158 -120 0 2
+wait-frames 1
+camera -257.60 158 -120 0 2
+wait-frames 1
+camera -257.55 158 -120 0 2
+wait-frames 1
+camera -257.50 158 -120 0 2
+wait-frames 1
+camera -257.45 158 -120 0 2
+wait-frames 1
+camera -257.40 158 -120 0 2
+wait-frames 1
+camera -257.35 158 -120 0 2
+wait-frames 1
+camera -257.30 158 -120 0 2
+wait-frames 1
+camera -257.25 158 -120 0 2
+wait-frames 1
+camera -257.20 158 -120 0 2
+wait-frames 1
+camera -257.15 158 -120 0 2
+wait-frames 1
+camera -257.10 158 -120 0 2
+wait-frames 1
+camera -257.05 158 -120 0 2
+wait-frames 1
+camera -257.00 158 -120 0 2
+wait-frames 1
+capture walk-smaa-t2x
+camera -256.95 158 -120 0 2
+wait-frames 1
+camera -256.90 158 -120 0 2
+wait-frames 1
+camera -256.85 158 -120 0 2
+wait-frames 1
+camera -256.80 158 -120 0 2
+wait-frames 1
+camera -256.75 158 -120 0 2
+wait-frames 1
+camera -256.70 158 -120 0 2
+wait-frames 1
+camera -256.65 158 -120 0 2
+wait-frames 1
+camera -256.60 158 -120 0 2
+wait-frames 1
+camera -256.55 158 -120 0 2
+wait-frames 1
+camera -256.50 158 -120 0 2
+wait-frames 1
+camera -256.45 158 -120 0 2
+wait-frames 1
+camera -256.40 158 -120 0 2
+wait-frames 1
+camera -256.35 158 -120 0 2
+wait-frames 1
+camera -256.30 158 -120 0 2
+wait-frames 1
+camera -256.25 158 -120 0 2
+wait-frames 1
+camera -256.20 158 -120 0 2
+wait-frames 1
+camera -256.15 158 -120 0 2
+wait-frames 1
+camera -256.10 158 -120 0 2
+wait-frames 1
+camera -256.05 158 -120 0 2
+wait-frames 1
+camera -256.00 158 -120 0 2
+wait-frames 1
+camera -255.95 158 -120 0 2
+wait-frames 1
+camera -255.90 158 -120 0 2
+wait-frames 1
+camera -255.85 158 -120 0 2
+wait-frames 1
+camera -255.80 158 -120 0 2
+wait-frames 1
+camera -255.75 158 -120 0 2
+wait-frames 1
+camera -255.70 158 -120 0 2
+wait-frames 1
+camera -255.65 158 -120 0 2
+wait-frames 1
+camera -255.60 158 -120 0 2
+wait-frames 1
+camera -255.55 158 -120 0 2
+wait-frames 1
+camera -255.50 158 -120 0 2
+wait-frames 1
+camera -255.50 158 -120 1.5 2
+wait-frames 1
+camera -255.50 158 -120 3.0 2
+wait-frames 1
+camera -255.50 158 -120 4.5 2
+wait-frames 1
+camera -255.50 158 -120 6.0 2
+wait-frames 1
+camera -255.50 158 -120 7.5 2
+wait-frames 1
+camera -255.50 158 -120 9.0 2
+wait-frames 1
+camera -255.50 158 -120 10.5 2
+wait-frames 1
+camera -255.50 158 -120 12.0 2
+wait-frames 1
+camera -255.50 158 -120 13.5 2
+wait-frames 1
+camera -255.50 158 -120 15.0 2
+wait-frames 1
+camera -255.50 158 -120 16.5 2
+wait-frames 1
+camera -255.50 158 -120 18.0 2
+wait-frames 1
+camera -255.50 158 -120 19.5 2
+wait-frames 1
+camera -255.50 158 -120 21.0 2
+wait-frames 1
+camera -255.50 158 -120 22.5 2
+wait-frames 1
+camera -255.50 158 -120 24.0 2
+wait-frames 1
+camera -255.50 158 -120 25.5 2
+wait-frames 1
+camera -255.50 158 -120 27.0 2
+wait-frames 1
+camera -255.50 158 -120 28.5 2
+wait-frames 1
+camera -255.50 158 -120 30.0 2
+wait-frames 1
+camera -255.50 158 -120 31.5 2
+wait-frames 1
+camera -255.50 158 -120 33.0 2
+wait-frames 1
+camera -255.50 158 -120 34.5 2
+wait-frames 1
+camera -255.50 158 -120 36.0 2
+wait-frames 1
+camera -255.50 158 -120 37.5 2
+wait-frames 1
+camera -255.50 158 -120 39.0 2
+wait-frames 1
+camera -255.50 158 -120 40.5 2
+wait-frames 1
+camera -255.50 158 -120 42.0 2
+wait-frames 1
+camera -255.50 158 -120 43.5 2
+wait-frames 1
+camera -255.50 158 -120 45.0 2
+wait-frames 1
+camera -255.50 158 -120 46.5 2
+wait-frames 1
+camera -255.50 158 -120 48.0 2
+wait-frames 1
+camera -255.50 158 -120 49.5 2
+wait-frames 1
+camera -255.50 158 -120 51.0 2
+wait-frames 1
+camera -255.50 158 -120 52.5 2
+wait-frames 1
+camera -255.50 158 -120 54.0 2
+wait-frames 1
+camera -255.50 158 -120 55.5 2
+wait-frames 1
+camera -255.50 158 -120 57.0 2
+wait-frames 1
+camera -255.50 158 -120 58.5 2
+wait-frames 1
+camera -255.50 158 -120 60.0 2
+wait-frames 1
+capture turn-smaa-t2x
+camera -255.50 158 -120 61.5 2
+wait-frames 1
+camera -255.50 158 -120 63.0 2
+wait-frames 1
+camera -255.50 158 -120 64.5 2
+wait-frames 1
+camera -255.50 158 -120 66.0 2
+wait-frames 1
+camera -255.50 158 -120 67.5 2
+wait-frames 1
+camera -255.50 158 -120 69.0 2
+wait-frames 1
+camera -255.50 158 -120 70.5 2
+wait-frames 1
+camera -255.50 158 -120 72.0 2
+wait-frames 1
+camera -255.50 158 -120 73.5 2
+wait-frames 1
+camera -255.50 158 -120 75.0 2
+wait-frames 1
+camera -255.50 158 -120 76.5 2
+wait-frames 1
+camera -255.50 158 -120 78.0 2
+wait-frames 1
+camera -255.50 158 -120 79.5 2
+wait-frames 1
+camera -255.50 158 -120 81.0 2
+wait-frames 1
+camera -255.50 158 -120 82.5 2
+wait-frames 1
+camera -255.50 158 -120 84.0 2
+wait-frames 1
+camera -255.50 158 -120 85.5 2
+wait-frames 1
+camera -255.50 158 -120 87.0 2
+wait-frames 1
+camera -255.50 158 -120 88.5 2
+wait-frames 1
+camera -255.50 158 -120 90.0 2
+wait-frames 1
+wait-frames 2
 phase motion-temporal
 exec renderer.antiAliasing temporal
 camera -260.00 158 -120 0 2
@@ -991,7 +1340,762 @@ camera -255.50 158 -120 90.0 2
 wait-frames 1
 wait-frames 2
 
-# A cut: 600 m in one frame, captured on the first frame after it.
+# The sea: held low over it, then moving sideways at 3 m/s and turning, captured while moving (it
+# has no motion of its own: its waves and what it reflects move under the camera's motion).
+phase sea-off
+exec renderer.antiAliasing off
+camera 420 145 -150 60 -12
+wait-frames 60
+capture sea-off
+camera 420.05 145 -150 60 -12
+wait-frames 1
+camera 420.10 145 -150 60 -12
+wait-frames 1
+camera 420.15 145 -150 60 -12
+wait-frames 1
+camera 420.20 145 -150 60 -12
+wait-frames 1
+camera 420.25 145 -150 60 -12
+wait-frames 1
+camera 420.30 145 -150 60 -12
+wait-frames 1
+camera 420.35 145 -150 60 -12
+wait-frames 1
+camera 420.40 145 -150 60 -12
+wait-frames 1
+camera 420.45 145 -150 60 -12
+wait-frames 1
+camera 420.50 145 -150 60 -12
+wait-frames 1
+camera 420.55 145 -150 60 -12
+wait-frames 1
+camera 420.60 145 -150 60 -12
+wait-frames 1
+camera 420.65 145 -150 60 -12
+wait-frames 1
+camera 420.70 145 -150 60 -12
+wait-frames 1
+camera 420.75 145 -150 60 -12
+wait-frames 1
+camera 420.80 145 -150 60 -12
+wait-frames 1
+camera 420.85 145 -150 60 -12
+wait-frames 1
+camera 420.90 145 -150 60 -12
+wait-frames 1
+camera 420.95 145 -150 60 -12
+wait-frames 1
+camera 421.00 145 -150 60 -12
+wait-frames 1
+camera 421.05 145 -150 60 -12
+wait-frames 1
+camera 421.10 145 -150 60 -12
+wait-frames 1
+camera 421.15 145 -150 60 -12
+wait-frames 1
+camera 421.20 145 -150 60 -12
+wait-frames 1
+camera 421.25 145 -150 60 -12
+wait-frames 1
+camera 421.30 145 -150 60 -12
+wait-frames 1
+camera 421.35 145 -150 60 -12
+wait-frames 1
+camera 421.40 145 -150 60 -12
+wait-frames 1
+camera 421.45 145 -150 60 -12
+wait-frames 1
+camera 421.50 145 -150 60 -12
+wait-frames 1
+camera 421.55 145 -150 60 -12
+wait-frames 1
+camera 421.60 145 -150 60 -12
+wait-frames 1
+camera 421.65 145 -150 60 -12
+wait-frames 1
+camera 421.70 145 -150 60 -12
+wait-frames 1
+camera 421.75 145 -150 60 -12
+wait-frames 1
+camera 421.80 145 -150 60 -12
+wait-frames 1
+camera 421.85 145 -150 60 -12
+wait-frames 1
+camera 421.90 145 -150 60 -12
+wait-frames 1
+camera 421.95 145 -150 60 -12
+wait-frames 1
+camera 422.00 145 -150 60 -12
+wait-frames 1
+camera 422.05 145 -150 60 -12
+wait-frames 1
+camera 422.10 145 -150 60 -12
+wait-frames 1
+camera 422.15 145 -150 60 -12
+wait-frames 1
+camera 422.20 145 -150 60 -12
+wait-frames 1
+camera 422.25 145 -150 60 -12
+wait-frames 1
+camera 422.30 145 -150 60 -12
+wait-frames 1
+camera 422.35 145 -150 60 -12
+wait-frames 1
+camera 422.40 145 -150 60 -12
+wait-frames 1
+camera 422.45 145 -150 60 -12
+wait-frames 1
+camera 422.50 145 -150 60 -12
+wait-frames 1
+camera 422.55 145 -150 60 -12
+wait-frames 1
+camera 422.60 145 -150 60 -12
+wait-frames 1
+camera 422.65 145 -150 60 -12
+wait-frames 1
+camera 422.70 145 -150 60 -12
+wait-frames 1
+camera 422.75 145 -150 60 -12
+wait-frames 1
+camera 422.80 145 -150 60 -12
+wait-frames 1
+camera 422.85 145 -150 60 -12
+wait-frames 1
+camera 422.90 145 -150 60 -12
+wait-frames 1
+camera 422.95 145 -150 60 -12
+wait-frames 1
+camera 423.00 145 -150 60 -12
+wait-frames 1
+capture seawalk-off
+camera 423.00 145 -150 61.5 -12
+wait-frames 1
+camera 423.00 145 -150 63.0 -12
+wait-frames 1
+camera 423.00 145 -150 64.5 -12
+wait-frames 1
+camera 423.00 145 -150 66.0 -12
+wait-frames 1
+camera 423.00 145 -150 67.5 -12
+wait-frames 1
+camera 423.00 145 -150 69.0 -12
+wait-frames 1
+camera 423.00 145 -150 70.5 -12
+wait-frames 1
+camera 423.00 145 -150 72.0 -12
+wait-frames 1
+camera 423.00 145 -150 73.5 -12
+wait-frames 1
+camera 423.00 145 -150 75.0 -12
+wait-frames 1
+camera 423.00 145 -150 76.5 -12
+wait-frames 1
+camera 423.00 145 -150 78.0 -12
+wait-frames 1
+camera 423.00 145 -150 79.5 -12
+wait-frames 1
+camera 423.00 145 -150 81.0 -12
+wait-frames 1
+camera 423.00 145 -150 82.5 -12
+wait-frames 1
+camera 423.00 145 -150 84.0 -12
+wait-frames 1
+camera 423.00 145 -150 85.5 -12
+wait-frames 1
+camera 423.00 145 -150 87.0 -12
+wait-frames 1
+camera 423.00 145 -150 88.5 -12
+wait-frames 1
+camera 423.00 145 -150 90.0 -12
+wait-frames 1
+camera 423.00 145 -150 91.5 -12
+wait-frames 1
+camera 423.00 145 -150 93.0 -12
+wait-frames 1
+camera 423.00 145 -150 94.5 -12
+wait-frames 1
+camera 423.00 145 -150 96.0 -12
+wait-frames 1
+camera 423.00 145 -150 97.5 -12
+wait-frames 1
+camera 423.00 145 -150 99.0 -12
+wait-frames 1
+camera 423.00 145 -150 100.5 -12
+wait-frames 1
+camera 423.00 145 -150 102.0 -12
+wait-frames 1
+camera 423.00 145 -150 103.5 -12
+wait-frames 1
+camera 423.00 145 -150 105.0 -12
+wait-frames 1
+capture seaturn-off
+wait-frames 2
+phase sea-smaa
+exec renderer.antiAliasing smaa
+camera 420 145 -150 60 -12
+wait-frames 60
+capture sea-smaa
+camera 420.05 145 -150 60 -12
+wait-frames 1
+camera 420.10 145 -150 60 -12
+wait-frames 1
+camera 420.15 145 -150 60 -12
+wait-frames 1
+camera 420.20 145 -150 60 -12
+wait-frames 1
+camera 420.25 145 -150 60 -12
+wait-frames 1
+camera 420.30 145 -150 60 -12
+wait-frames 1
+camera 420.35 145 -150 60 -12
+wait-frames 1
+camera 420.40 145 -150 60 -12
+wait-frames 1
+camera 420.45 145 -150 60 -12
+wait-frames 1
+camera 420.50 145 -150 60 -12
+wait-frames 1
+camera 420.55 145 -150 60 -12
+wait-frames 1
+camera 420.60 145 -150 60 -12
+wait-frames 1
+camera 420.65 145 -150 60 -12
+wait-frames 1
+camera 420.70 145 -150 60 -12
+wait-frames 1
+camera 420.75 145 -150 60 -12
+wait-frames 1
+camera 420.80 145 -150 60 -12
+wait-frames 1
+camera 420.85 145 -150 60 -12
+wait-frames 1
+camera 420.90 145 -150 60 -12
+wait-frames 1
+camera 420.95 145 -150 60 -12
+wait-frames 1
+camera 421.00 145 -150 60 -12
+wait-frames 1
+camera 421.05 145 -150 60 -12
+wait-frames 1
+camera 421.10 145 -150 60 -12
+wait-frames 1
+camera 421.15 145 -150 60 -12
+wait-frames 1
+camera 421.20 145 -150 60 -12
+wait-frames 1
+camera 421.25 145 -150 60 -12
+wait-frames 1
+camera 421.30 145 -150 60 -12
+wait-frames 1
+camera 421.35 145 -150 60 -12
+wait-frames 1
+camera 421.40 145 -150 60 -12
+wait-frames 1
+camera 421.45 145 -150 60 -12
+wait-frames 1
+camera 421.50 145 -150 60 -12
+wait-frames 1
+camera 421.55 145 -150 60 -12
+wait-frames 1
+camera 421.60 145 -150 60 -12
+wait-frames 1
+camera 421.65 145 -150 60 -12
+wait-frames 1
+camera 421.70 145 -150 60 -12
+wait-frames 1
+camera 421.75 145 -150 60 -12
+wait-frames 1
+camera 421.80 145 -150 60 -12
+wait-frames 1
+camera 421.85 145 -150 60 -12
+wait-frames 1
+camera 421.90 145 -150 60 -12
+wait-frames 1
+camera 421.95 145 -150 60 -12
+wait-frames 1
+camera 422.00 145 -150 60 -12
+wait-frames 1
+camera 422.05 145 -150 60 -12
+wait-frames 1
+camera 422.10 145 -150 60 -12
+wait-frames 1
+camera 422.15 145 -150 60 -12
+wait-frames 1
+camera 422.20 145 -150 60 -12
+wait-frames 1
+camera 422.25 145 -150 60 -12
+wait-frames 1
+camera 422.30 145 -150 60 -12
+wait-frames 1
+camera 422.35 145 -150 60 -12
+wait-frames 1
+camera 422.40 145 -150 60 -12
+wait-frames 1
+camera 422.45 145 -150 60 -12
+wait-frames 1
+camera 422.50 145 -150 60 -12
+wait-frames 1
+camera 422.55 145 -150 60 -12
+wait-frames 1
+camera 422.60 145 -150 60 -12
+wait-frames 1
+camera 422.65 145 -150 60 -12
+wait-frames 1
+camera 422.70 145 -150 60 -12
+wait-frames 1
+camera 422.75 145 -150 60 -12
+wait-frames 1
+camera 422.80 145 -150 60 -12
+wait-frames 1
+camera 422.85 145 -150 60 -12
+wait-frames 1
+camera 422.90 145 -150 60 -12
+wait-frames 1
+camera 422.95 145 -150 60 -12
+wait-frames 1
+camera 423.00 145 -150 60 -12
+wait-frames 1
+capture seawalk-smaa
+camera 423.00 145 -150 61.5 -12
+wait-frames 1
+camera 423.00 145 -150 63.0 -12
+wait-frames 1
+camera 423.00 145 -150 64.5 -12
+wait-frames 1
+camera 423.00 145 -150 66.0 -12
+wait-frames 1
+camera 423.00 145 -150 67.5 -12
+wait-frames 1
+camera 423.00 145 -150 69.0 -12
+wait-frames 1
+camera 423.00 145 -150 70.5 -12
+wait-frames 1
+camera 423.00 145 -150 72.0 -12
+wait-frames 1
+camera 423.00 145 -150 73.5 -12
+wait-frames 1
+camera 423.00 145 -150 75.0 -12
+wait-frames 1
+camera 423.00 145 -150 76.5 -12
+wait-frames 1
+camera 423.00 145 -150 78.0 -12
+wait-frames 1
+camera 423.00 145 -150 79.5 -12
+wait-frames 1
+camera 423.00 145 -150 81.0 -12
+wait-frames 1
+camera 423.00 145 -150 82.5 -12
+wait-frames 1
+camera 423.00 145 -150 84.0 -12
+wait-frames 1
+camera 423.00 145 -150 85.5 -12
+wait-frames 1
+camera 423.00 145 -150 87.0 -12
+wait-frames 1
+camera 423.00 145 -150 88.5 -12
+wait-frames 1
+camera 423.00 145 -150 90.0 -12
+wait-frames 1
+camera 423.00 145 -150 91.5 -12
+wait-frames 1
+camera 423.00 145 -150 93.0 -12
+wait-frames 1
+camera 423.00 145 -150 94.5 -12
+wait-frames 1
+camera 423.00 145 -150 96.0 -12
+wait-frames 1
+camera 423.00 145 -150 97.5 -12
+wait-frames 1
+camera 423.00 145 -150 99.0 -12
+wait-frames 1
+camera 423.00 145 -150 100.5 -12
+wait-frames 1
+camera 423.00 145 -150 102.0 -12
+wait-frames 1
+camera 423.00 145 -150 103.5 -12
+wait-frames 1
+camera 423.00 145 -150 105.0 -12
+wait-frames 1
+capture seaturn-smaa
+wait-frames 2
+phase sea-smaa-t2x
+exec renderer.antiAliasing smaa-t2x
+camera 420 145 -150 60 -12
+wait-frames 60
+capture sea-smaa-t2x
+camera 420.05 145 -150 60 -12
+wait-frames 1
+camera 420.10 145 -150 60 -12
+wait-frames 1
+camera 420.15 145 -150 60 -12
+wait-frames 1
+camera 420.20 145 -150 60 -12
+wait-frames 1
+camera 420.25 145 -150 60 -12
+wait-frames 1
+camera 420.30 145 -150 60 -12
+wait-frames 1
+camera 420.35 145 -150 60 -12
+wait-frames 1
+camera 420.40 145 -150 60 -12
+wait-frames 1
+camera 420.45 145 -150 60 -12
+wait-frames 1
+camera 420.50 145 -150 60 -12
+wait-frames 1
+camera 420.55 145 -150 60 -12
+wait-frames 1
+camera 420.60 145 -150 60 -12
+wait-frames 1
+camera 420.65 145 -150 60 -12
+wait-frames 1
+camera 420.70 145 -150 60 -12
+wait-frames 1
+camera 420.75 145 -150 60 -12
+wait-frames 1
+camera 420.80 145 -150 60 -12
+wait-frames 1
+camera 420.85 145 -150 60 -12
+wait-frames 1
+camera 420.90 145 -150 60 -12
+wait-frames 1
+camera 420.95 145 -150 60 -12
+wait-frames 1
+camera 421.00 145 -150 60 -12
+wait-frames 1
+camera 421.05 145 -150 60 -12
+wait-frames 1
+camera 421.10 145 -150 60 -12
+wait-frames 1
+camera 421.15 145 -150 60 -12
+wait-frames 1
+camera 421.20 145 -150 60 -12
+wait-frames 1
+camera 421.25 145 -150 60 -12
+wait-frames 1
+camera 421.30 145 -150 60 -12
+wait-frames 1
+camera 421.35 145 -150 60 -12
+wait-frames 1
+camera 421.40 145 -150 60 -12
+wait-frames 1
+camera 421.45 145 -150 60 -12
+wait-frames 1
+camera 421.50 145 -150 60 -12
+wait-frames 1
+camera 421.55 145 -150 60 -12
+wait-frames 1
+camera 421.60 145 -150 60 -12
+wait-frames 1
+camera 421.65 145 -150 60 -12
+wait-frames 1
+camera 421.70 145 -150 60 -12
+wait-frames 1
+camera 421.75 145 -150 60 -12
+wait-frames 1
+camera 421.80 145 -150 60 -12
+wait-frames 1
+camera 421.85 145 -150 60 -12
+wait-frames 1
+camera 421.90 145 -150 60 -12
+wait-frames 1
+camera 421.95 145 -150 60 -12
+wait-frames 1
+camera 422.00 145 -150 60 -12
+wait-frames 1
+camera 422.05 145 -150 60 -12
+wait-frames 1
+camera 422.10 145 -150 60 -12
+wait-frames 1
+camera 422.15 145 -150 60 -12
+wait-frames 1
+camera 422.20 145 -150 60 -12
+wait-frames 1
+camera 422.25 145 -150 60 -12
+wait-frames 1
+camera 422.30 145 -150 60 -12
+wait-frames 1
+camera 422.35 145 -150 60 -12
+wait-frames 1
+camera 422.40 145 -150 60 -12
+wait-frames 1
+camera 422.45 145 -150 60 -12
+wait-frames 1
+camera 422.50 145 -150 60 -12
+wait-frames 1
+camera 422.55 145 -150 60 -12
+wait-frames 1
+camera 422.60 145 -150 60 -12
+wait-frames 1
+camera 422.65 145 -150 60 -12
+wait-frames 1
+camera 422.70 145 -150 60 -12
+wait-frames 1
+camera 422.75 145 -150 60 -12
+wait-frames 1
+camera 422.80 145 -150 60 -12
+wait-frames 1
+camera 422.85 145 -150 60 -12
+wait-frames 1
+camera 422.90 145 -150 60 -12
+wait-frames 1
+camera 422.95 145 -150 60 -12
+wait-frames 1
+camera 423.00 145 -150 60 -12
+wait-frames 1
+capture seawalk-smaa-t2x
+camera 423.00 145 -150 61.5 -12
+wait-frames 1
+camera 423.00 145 -150 63.0 -12
+wait-frames 1
+camera 423.00 145 -150 64.5 -12
+wait-frames 1
+camera 423.00 145 -150 66.0 -12
+wait-frames 1
+camera 423.00 145 -150 67.5 -12
+wait-frames 1
+camera 423.00 145 -150 69.0 -12
+wait-frames 1
+camera 423.00 145 -150 70.5 -12
+wait-frames 1
+camera 423.00 145 -150 72.0 -12
+wait-frames 1
+camera 423.00 145 -150 73.5 -12
+wait-frames 1
+camera 423.00 145 -150 75.0 -12
+wait-frames 1
+camera 423.00 145 -150 76.5 -12
+wait-frames 1
+camera 423.00 145 -150 78.0 -12
+wait-frames 1
+camera 423.00 145 -150 79.5 -12
+wait-frames 1
+camera 423.00 145 -150 81.0 -12
+wait-frames 1
+camera 423.00 145 -150 82.5 -12
+wait-frames 1
+camera 423.00 145 -150 84.0 -12
+wait-frames 1
+camera 423.00 145 -150 85.5 -12
+wait-frames 1
+camera 423.00 145 -150 87.0 -12
+wait-frames 1
+camera 423.00 145 -150 88.5 -12
+wait-frames 1
+camera 423.00 145 -150 90.0 -12
+wait-frames 1
+camera 423.00 145 -150 91.5 -12
+wait-frames 1
+camera 423.00 145 -150 93.0 -12
+wait-frames 1
+camera 423.00 145 -150 94.5 -12
+wait-frames 1
+camera 423.00 145 -150 96.0 -12
+wait-frames 1
+camera 423.00 145 -150 97.5 -12
+wait-frames 1
+camera 423.00 145 -150 99.0 -12
+wait-frames 1
+camera 423.00 145 -150 100.5 -12
+wait-frames 1
+camera 423.00 145 -150 102.0 -12
+wait-frames 1
+camera 423.00 145 -150 103.5 -12
+wait-frames 1
+camera 423.00 145 -150 105.0 -12
+wait-frames 1
+capture seaturn-smaa-t2x
+wait-frames 2
+phase sea-temporal
+exec renderer.antiAliasing temporal
+camera 420 145 -150 60 -12
+wait-frames 60
+capture sea-temporal
+camera 420.05 145 -150 60 -12
+wait-frames 1
+camera 420.10 145 -150 60 -12
+wait-frames 1
+camera 420.15 145 -150 60 -12
+wait-frames 1
+camera 420.20 145 -150 60 -12
+wait-frames 1
+camera 420.25 145 -150 60 -12
+wait-frames 1
+camera 420.30 145 -150 60 -12
+wait-frames 1
+camera 420.35 145 -150 60 -12
+wait-frames 1
+camera 420.40 145 -150 60 -12
+wait-frames 1
+camera 420.45 145 -150 60 -12
+wait-frames 1
+camera 420.50 145 -150 60 -12
+wait-frames 1
+camera 420.55 145 -150 60 -12
+wait-frames 1
+camera 420.60 145 -150 60 -12
+wait-frames 1
+camera 420.65 145 -150 60 -12
+wait-frames 1
+camera 420.70 145 -150 60 -12
+wait-frames 1
+camera 420.75 145 -150 60 -12
+wait-frames 1
+camera 420.80 145 -150 60 -12
+wait-frames 1
+camera 420.85 145 -150 60 -12
+wait-frames 1
+camera 420.90 145 -150 60 -12
+wait-frames 1
+camera 420.95 145 -150 60 -12
+wait-frames 1
+camera 421.00 145 -150 60 -12
+wait-frames 1
+camera 421.05 145 -150 60 -12
+wait-frames 1
+camera 421.10 145 -150 60 -12
+wait-frames 1
+camera 421.15 145 -150 60 -12
+wait-frames 1
+camera 421.20 145 -150 60 -12
+wait-frames 1
+camera 421.25 145 -150 60 -12
+wait-frames 1
+camera 421.30 145 -150 60 -12
+wait-frames 1
+camera 421.35 145 -150 60 -12
+wait-frames 1
+camera 421.40 145 -150 60 -12
+wait-frames 1
+camera 421.45 145 -150 60 -12
+wait-frames 1
+camera 421.50 145 -150 60 -12
+wait-frames 1
+camera 421.55 145 -150 60 -12
+wait-frames 1
+camera 421.60 145 -150 60 -12
+wait-frames 1
+camera 421.65 145 -150 60 -12
+wait-frames 1
+camera 421.70 145 -150 60 -12
+wait-frames 1
+camera 421.75 145 -150 60 -12
+wait-frames 1
+camera 421.80 145 -150 60 -12
+wait-frames 1
+camera 421.85 145 -150 60 -12
+wait-frames 1
+camera 421.90 145 -150 60 -12
+wait-frames 1
+camera 421.95 145 -150 60 -12
+wait-frames 1
+camera 422.00 145 -150 60 -12
+wait-frames 1
+camera 422.05 145 -150 60 -12
+wait-frames 1
+camera 422.10 145 -150 60 -12
+wait-frames 1
+camera 422.15 145 -150 60 -12
+wait-frames 1
+camera 422.20 145 -150 60 -12
+wait-frames 1
+camera 422.25 145 -150 60 -12
+wait-frames 1
+camera 422.30 145 -150 60 -12
+wait-frames 1
+camera 422.35 145 -150 60 -12
+wait-frames 1
+camera 422.40 145 -150 60 -12
+wait-frames 1
+camera 422.45 145 -150 60 -12
+wait-frames 1
+camera 422.50 145 -150 60 -12
+wait-frames 1
+camera 422.55 145 -150 60 -12
+wait-frames 1
+camera 422.60 145 -150 60 -12
+wait-frames 1
+camera 422.65 145 -150 60 -12
+wait-frames 1
+camera 422.70 145 -150 60 -12
+wait-frames 1
+camera 422.75 145 -150 60 -12
+wait-frames 1
+camera 422.80 145 -150 60 -12
+wait-frames 1
+camera 422.85 145 -150 60 -12
+wait-frames 1
+camera 422.90 145 -150 60 -12
+wait-frames 1
+camera 422.95 145 -150 60 -12
+wait-frames 1
+camera 423.00 145 -150 60 -12
+wait-frames 1
+capture seawalk-temporal
+camera 423.00 145 -150 61.5 -12
+wait-frames 1
+camera 423.00 145 -150 63.0 -12
+wait-frames 1
+camera 423.00 145 -150 64.5 -12
+wait-frames 1
+camera 423.00 145 -150 66.0 -12
+wait-frames 1
+camera 423.00 145 -150 67.5 -12
+wait-frames 1
+camera 423.00 145 -150 69.0 -12
+wait-frames 1
+camera 423.00 145 -150 70.5 -12
+wait-frames 1
+camera 423.00 145 -150 72.0 -12
+wait-frames 1
+camera 423.00 145 -150 73.5 -12
+wait-frames 1
+camera 423.00 145 -150 75.0 -12
+wait-frames 1
+camera 423.00 145 -150 76.5 -12
+wait-frames 1
+camera 423.00 145 -150 78.0 -12
+wait-frames 1
+camera 423.00 145 -150 79.5 -12
+wait-frames 1
+camera 423.00 145 -150 81.0 -12
+wait-frames 1
+camera 423.00 145 -150 82.5 -12
+wait-frames 1
+camera 423.00 145 -150 84.0 -12
+wait-frames 1
+camera 423.00 145 -150 85.5 -12
+wait-frames 1
+camera 423.00 145 -150 87.0 -12
+wait-frames 1
+camera 423.00 145 -150 88.5 -12
+wait-frames 1
+camera 423.00 145 -150 90.0 -12
+wait-frames 1
+camera 423.00 145 -150 91.5 -12
+wait-frames 1
+camera 423.00 145 -150 93.0 -12
+wait-frames 1
+camera 423.00 145 -150 94.5 -12
+wait-frames 1
+camera 423.00 145 -150 96.0 -12
+wait-frames 1
+camera 423.00 145 -150 97.5 -12
+wait-frames 1
+camera 423.00 145 -150 99.0 -12
+wait-frames 1
+camera 423.00 145 -150 100.5 -12
+wait-frames 1
+camera 423.00 145 -150 102.0 -12
+wait-frames 1
+camera 423.00 145 -150 103.5 -12
+wait-frames 1
+camera 423.00 145 -150 105.0 -12
+wait-frames 1
+capture seaturn-temporal
+wait-frames 2
+
+# A cut: 600 m in one frame, captured on the first frame after it, for both settings with a history.
 phase cut
 exec renderer.antiAliasing temporal
 camera -300 230 -150 90 -15
@@ -1001,6 +2105,16 @@ capture cut-first
 wait-frames 30
 capture cut-settled
 wait-frames 2
+phase cut-t2x
+exec renderer.antiAliasing smaa-t2x
+camera -300 230 -150 90 -15
+wait-frames 60
+camera 300 450 200 230 -40
+capture cut-t2x-first
+wait-frames 30
+capture cut-t2x-settled
+wait-frames 2
 exec renderer.antiAliasing off
+exec renderer.sharpen 0.5
 
 camera-off

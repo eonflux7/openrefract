@@ -5,6 +5,7 @@
 #include "../External/smaa/AreaTex.h"
 #include "../External/smaa/SearchTex.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -20,6 +21,20 @@ namespace {
 constexpr float kTemporalDetailBias = -0.5f;
 // The jitter's sequence length.
 constexpr uint32_t kJitterPhases = 8;
+// SMAA T2x's two jitters in pixels, the image's offset with y down, and the subsampleIndices of the
+// weights pass that go with each: the reference's table (SMAA.hlsl, @SUBSAMPLE_INDICES) gives the
+// camera's jitter with y up, (0.25, -0.25) and (-0.25, 0.25), read as the image's offset. Read as
+// the sample's place instead (the image moving the other way), the results were further from the
+// converged temporal image in all four held views (M6.4 notes).
+struct T2xPhase
+{
+    float jitter[2];
+    float subsample[4];
+};
+constexpr T2xPhase kT2xPhases[2] = {
+    {{0.25f, 0.25f}, {1.0f, 1.0f, 1.0f, 0.0f}},
+    {{-0.25f, -0.25f}, {2.0f, 2.0f, 2.0f, 0.0f}},
+};
 
 // Shaders/temporal.slang, Push.
 struct TemporalPush
@@ -46,13 +61,33 @@ struct SmaaPush
     uint32_t search;
     uint32_t linearSampler;
     uint32_t pointSampler;
+    uint32_t motion;
+    uint32_t mask;
+    uint32_t depth;       // the predication's input
+    uint32_t current;     // T2x: this frame's result, sRGB view
+    uint32_t previous;    // T2x: the last frame's, sRGB view
+    uint32_t flags;       // kPreviousValid
+    float depthRange[2];  // near, far
     float metrics[4];     // 1 / width, 1 / height, width, height (SMAA_RT_METRICS)
+    float subsample[4];   // the weights pass's subsampleIndices
+};
+static_assert(sizeof(SmaaPush) == 96, "SmaaPush: Shaders/smaa.slang, Push");
+constexpr uint32_t kPreviousValid = 1;
+
+// Shaders/sharpen.slang, Push.
+struct SharpenPush
+{
+    uint32_t colour;
+    float amount;
+    int32_t last[2];
 };
 
 struct State
 {
     Mode mode = Mode::off;
     Mode applied = Mode::off;  // what beginFrame last applied
+    float sharpen = kDefaultSharpen;
+    float sharpenApplied = kDefaultSharpen;  // this frame's
     uint32_t phase = 0;
     float jitter[2] = {0.0f, 0.0f};
 
@@ -61,6 +96,9 @@ struct State
     gfx::Pipeline edges;
     gfx::Pipeline weights;
     gfx::Pipeline blend;
+    gfx::Pipeline blendT2x;
+    gfx::Pipeline resolveT2x;
+    gfx::Pipeline sharpenToSwapchain;
     uint32_t linearSampler = 0;
     uint32_t pointSampler = 0;
     gfx::Texture area;
@@ -74,6 +112,14 @@ struct State
     gfx::Texture smaaColour;
     gfx::Texture smaaEdges;
     gfx::Texture smaaWeights;
+    // SMAA T2x's results, written in turn.
+    gfx::Texture t2x[2];
+    uint32_t t2xCurrent = 0;  // the one written last
+    bool t2xValid = false;
+    // The sharpening's input.
+    gfx::Texture sharpenInput;
+    // What tonemapTarget() returned this frame.
+    gfx::Texture tonemapped;
     uint32_t width = 0;   // the size the targets were made at
     uint32_t height = 0;
 };
@@ -114,11 +160,13 @@ void destroyTargets(gfx::Device& device)
         device.destroy(t);
         t = gfx::Texture();
     }
-    device.destroy(s.smaaColour);
-    device.destroy(s.smaaEdges);
-    device.destroy(s.smaaWeights);
-    s.smaaColour = s.smaaEdges = s.smaaWeights = gfx::Texture();
+    for (gfx::Texture* t : {&s.smaaColour, &s.smaaEdges, &s.smaaWeights, &s.t2x[0], &s.t2x[1], &s.sharpenInput})
+    {
+        device.destroy(*t);
+        *t = gfx::Texture();
+    }
     s.historyValid = false;
+    s.t2xValid = false;
     s.width = s.height = 0;
 }
 
@@ -135,8 +183,18 @@ gfx::Texture makeTarget(gfx::Device& device, gfx::Format format, uint32_t width,
     return device.createTexture(d);
 }
 
-// Makes the current mode's targets at `width` by `height`, dropping the other mode's and those of
-// another size. False if one could not be made (logged by the graphics layer).
+bool sharpens(Mode mode, float amount)
+{
+    return (mode == Mode::temporal || mode == Mode::smaaT2x) && amount > 0.0f;
+}
+
+bool usesSmaa(Mode mode)
+{
+    return mode == Mode::smaa || mode == Mode::smaaT2x;
+}
+
+// Makes the current mode's targets at `width` by `height`, dropping those of another size (beginFrame
+// drops the other modes'). False if one could not be made (logged by the graphics layer).
 bool prepareTargets(gfx::Device& device, uint32_t width, uint32_t height)
 {
     State& s = state();
@@ -144,6 +202,7 @@ bool prepareTargets(gfx::Device& device, uint32_t width, uint32_t height)
         destroyTargets(device);
     s.width = width;
     s.height = height;
+    bool ok = true;
     if (s.mode == Mode::temporal)
     {
         if (!s.history[0])
@@ -152,9 +211,9 @@ bool prepareTargets(gfx::Device& device, uint32_t width, uint32_t height)
             s.history[1] = makeTarget(device, gfx::Format::rgba16Float, width, height, "temporal history 1");
             s.historyValid = false;
         }
-        return s.history[0] && s.history[1];
+        ok = ok && s.history[0] && s.history[1];
     }
-    if (s.mode == Mode::smaa)
+    if (usesSmaa(s.mode))
     {
         if (!s.smaaColour)
         {
@@ -162,9 +221,27 @@ bool prepareTargets(gfx::Device& device, uint32_t width, uint32_t height)
             s.smaaEdges = makeTarget(device, gfx::Format::rg8Unorm, width, height, "smaa edges");
             s.smaaWeights = makeTarget(device, gfx::Format::rgba8Unorm, width, height, "smaa weights");
         }
-        return s.smaaColour && s.smaaEdges && s.smaaWeights && device.descriptor(s.smaaColour, gfx::TextureView::srgb);
+        ok = ok && s.smaaColour && s.smaaEdges && s.smaaWeights &&
+             device.descriptor(s.smaaColour, gfx::TextureView::srgb);
     }
-    return true;
+    if (s.mode == Mode::smaaT2x)
+    {
+        if (!s.t2x[0])
+        {
+            s.t2x[0] = makeTarget(device, device.swapchainFormat(), width, height, "smaa t2x 0", true);
+            s.t2x[1] = makeTarget(device, device.swapchainFormat(), width, height, "smaa t2x 1", true);
+            s.t2xValid = false;
+        }
+        ok = ok && s.t2x[0] && s.t2x[1] && device.descriptor(s.t2x[0], gfx::TextureView::srgb) &&
+             device.descriptor(s.t2x[1], gfx::TextureView::srgb);
+    }
+    if (sharpens(s.mode, s.sharpenApplied))
+    {
+        if (!s.sharpenInput)
+            s.sharpenInput = makeTarget(device, device.swapchainFormat(), width, height, "sharpen input");
+        ok = ok && s.sharpenInput;
+    }
+    return ok;
 }
 
 // A pass of one fullscreen triangle into `target` (the swapchain when null).
@@ -199,6 +276,7 @@ const char* name(Mode mode)
     {
     case Mode::off: return "off";
     case Mode::smaa: return "smaa";
+    case Mode::smaaT2x: return "smaa-t2x";
     case Mode::temporal: return "temporal";
     }
     return "?";
@@ -206,7 +284,7 @@ const char* name(Mode mode)
 
 bool parse(const char* text, Mode& mode)
 {
-    for (Mode m : {Mode::off, Mode::smaa, Mode::temporal})
+    for (Mode m : {Mode::off, Mode::smaa, Mode::smaaT2x, Mode::temporal})
         if (text && std::strcmp(text, name(m)) == 0)
         {
             mode = m;
@@ -230,6 +308,24 @@ void setMode(Mode mode)
     std::fflush(stderr);
 }
 
+float sharpen()
+{
+    return state().sharpen;
+}
+
+void setSharpen(float amount)
+{
+    State& s = state();
+    if (!(amount == amount))
+        amount = 0.0f;  // NaN
+    amount = std::min(std::max(amount, 0.0f), 1.0f);
+    if (s.sharpen == amount)
+        return;
+    s.sharpen = amount;
+    std::fprintf(stderr, "[rend-vk] anti-aliasing: sharpen %.2f\n", amount);
+    std::fflush(stderr);
+}
+
 void beginFrame()
 {
     State& s = state();
@@ -240,11 +336,24 @@ void beginFrame()
         destroyTargets(*device);
         s.applied = s.mode;
     }
+    if (device && sharpens(s.mode, s.sharpenApplied) && !sharpens(s.mode, s.sharpen))
+    {
+        device->destroy(s.sharpenInput);
+        s.sharpenInput = gfx::Texture();
+    }
+    s.sharpenApplied = s.sharpen;
+    s.tonemapped = gfx::Texture();
     if (s.mode == Mode::temporal)
     {
         s.phase = (s.phase + 1) % kJitterPhases;
         s.jitter[0] = halton(s.phase + 1, 2) - 0.5f;
         s.jitter[1] = halton(s.phase + 1, 3) - 0.5f;
+    }
+    else if (s.mode == Mode::smaaT2x)
+    {
+        s.phase = (s.phase + 1) % 2;
+        s.jitter[0] = kT2xPhases[s.phase].jitter[0];
+        s.jitter[1] = kT2xPhases[s.phase].jitter[1];
     }
     else
     {
@@ -259,7 +368,17 @@ void jitter(float& x, float& y)
     y = s.jitter[1];
 }
 
-gfx::Texture resolve(gfx::CommandList& cmd, const ResolveInputs& in)
+uint32_t ditherPhases()
+{
+    switch (state().mode)
+    {
+    case Mode::temporal: return 16;
+    case Mode::smaaT2x: return 2;
+    default: return 1;
+    }
+}
+
+gfx::Texture resolve(gfx::CommandList& cmd, const FrameInputs& in)
 {
     State& s = state();
     gfx::Device* const device = bridge::device();
@@ -293,45 +412,92 @@ gfx::Texture resolve(gfx::CommandList& cmd, const ResolveInputs& in)
     return s.history[next];
 }
 
-gfx::Texture smaaInput(uint32_t width, uint32_t height)
+gfx::Texture tonemapTarget(uint32_t width, uint32_t height)
 {
     State& s = state();
+    s.tonemapped = gfx::Texture();
     gfx::Device* const device = bridge::device();
-    if (s.mode != Mode::smaa || !device || !s.edges || !s.weights || !s.blend || !s.area || !s.search)
+    if (!device)
+        return gfx::Texture();
+    const bool smaa = usesSmaa(s.mode);
+    if (smaa && (!s.edges || !s.weights || !s.blend || !s.blendT2x || !s.resolveT2x || !s.area || !s.search))
+        return gfx::Texture();  // logged by prepare or the graphics layer
+    const bool sharpen = sharpens(s.mode, s.sharpenApplied) && s.sharpenToSwapchain;
+    if (!smaa && !sharpen)
         return gfx::Texture();
     if (!prepareTargets(*device, width, height))
     {
         static bool logged = false;
-        logOnce(logged, "the SMAA targets could not be made; SMAA is not applied");
+        logOnce(logged, "the targets after the tonemap could not be made; SMAA and the sharpening are not applied");
         return gfx::Texture();
     }
-    return s.smaaColour;
+    s.tonemapped = smaa ? s.smaaColour : s.sharpenInput;
+    return s.tonemapped;
 }
 
-void smaa(gfx::CommandList& cmd)
+void finish(gfx::CommandList& cmd, const FrameInputs& in)
 {
     State& s = state();
     gfx::Device* const device = bridge::device();
-    if (!device || !s.smaaColour)
+    if (!device || !s.tonemapped)
         return;
-    SmaaPush push{};
-    push.colour = device->descriptor(s.smaaColour);
-    push.colourSrgb = device->descriptor(s.smaaColour, gfx::TextureView::srgb);
-    push.edges = device->descriptor(s.smaaEdges);
-    push.weights = device->descriptor(s.smaaWeights);
-    push.area = device->descriptor(s.area);
-    push.search = device->descriptor(s.search);
-    push.linearSampler = s.linearSampler;
-    push.pointSampler = s.pointSampler;
-    push.metrics[0] = 1.0f / float(s.width);
-    push.metrics[1] = 1.0f / float(s.height);
-    push.metrics[2] = float(s.width);
-    push.metrics[3] = float(s.height);
-    // The edges and weights are cleared: their passes discard the pixels without an edge.
-    if (!fullscreen(cmd, "smaa edges", s.smaaEdges, true, s.edges, &push, sizeof(push)) ||
-        !fullscreen(cmd, "smaa weights", s.smaaWeights, true, s.weights, &push, sizeof(push)))
+    // Where the last of SMAA's passes writes: the sharpening's input, or the swapchain.
+    const bool sharpen = s.sharpenInput && sharpens(s.mode, s.sharpenApplied);
+    if (usesSmaa(s.mode))
+    {
+        const bool t2x = s.mode == Mode::smaaT2x;
+        const uint32_t previous = s.t2xCurrent;
+        const uint32_t next = 1 - s.t2xCurrent;
+        SmaaPush push{};
+        push.colour = device->descriptor(s.smaaColour);
+        push.colourSrgb = device->descriptor(s.smaaColour, gfx::TextureView::srgb);
+        push.edges = device->descriptor(s.smaaEdges);
+        push.weights = device->descriptor(s.smaaWeights);
+        push.area = device->descriptor(s.area);
+        push.search = device->descriptor(s.search);
+        push.linearSampler = s.linearSampler;
+        push.pointSampler = s.pointSampler;
+        push.motion = device->descriptor(in.motion);
+        push.mask = device->descriptor(in.mask);
+        push.depth = device->descriptor(in.depth);
+        push.depthRange[0] = in.nearPlane;
+        push.depthRange[1] = in.farPlane;
+        push.metrics[0] = 1.0f / float(s.width);
+        push.metrics[1] = 1.0f / float(s.height);
+        push.metrics[2] = float(s.width);
+        push.metrics[3] = float(s.height);
+        if (t2x)
+        {
+            push.current = device->descriptor(s.t2x[next], gfx::TextureView::srgb);
+            push.previous = device->descriptor(s.t2x[previous], gfx::TextureView::srgb);
+            push.flags = s.t2xValid && !in.reset ? kPreviousValid : 0u;
+            std::memcpy(push.subsample, kT2xPhases[s.phase].subsample, sizeof(push.subsample));
+        }
+        // The edges and weights are cleared: their passes discard the pixels without an edge.
+        if (!fullscreen(cmd, "smaa edges", s.smaaEdges, true, s.edges, &push, sizeof(push)) ||
+            !fullscreen(cmd, "smaa weights", s.smaaWeights, true, s.weights, &push, sizeof(push)))
+            return;
+        const gfx::Texture out = sharpen ? s.sharpenInput : gfx::Texture();
+        if (!t2x)
+        {
+            fullscreen(cmd, "smaa blend", out, false, s.blend, &push, sizeof(push));
+            return;  // SMAA alone is not sharpened
+        }
+        if (!fullscreen(cmd, "smaa blend", s.t2x[next], false, s.blendT2x, &push, sizeof(push)))
+            return;
+        s.t2xCurrent = next;
+        s.t2xValid = true;
+        if (!fullscreen(cmd, "smaa t2x resolve", out, false, s.resolveT2x, &push, sizeof(push)))
+            return;
+    }
+    if (!sharpen)
         return;
-    fullscreen(cmd, "smaa blend", gfx::Texture(), false, s.blend, &push, sizeof(push));
+    SharpenPush push{};
+    push.colour = device->descriptor(s.sharpenInput);
+    push.amount = s.sharpenApplied;
+    push.last[0] = int32_t(s.width) - 1;
+    push.last[1] = int32_t(s.height) - 1;
+    fullscreen(cmd, "sharpen", gfx::Texture(), false, s.sharpenToSwapchain, &push, sizeof(push));
 }
 
 void prepare()
@@ -352,8 +518,8 @@ void prepare()
             if (parse(env, m))
                 setMode(m);
             else
-                std::fprintf(stderr, "[rend-vk] anti-aliasing: BF2_REND_VK_ANTI_ALIASING=%s is not off, smaa or "
-                             "temporal; ignored\n", env);
+                std::fprintf(stderr, "[rend-vk] anti-aliasing: BF2_REND_VK_ANTI_ALIASING=%s is not off, smaa, "
+                             "smaa-t2x or temporal; ignored\n", env);
         }
     }
 
@@ -385,12 +551,24 @@ void prepare()
         pd.fragmentEntry = "blendPs";
         pd.colourFormats[0] = device->swapchainFormat();
         s.blend = device->createPipeline(pd);
+        pd.name = "smaa t2x blend";
+        pd.fragmentEntry = "blendT2xPs";
+        s.blendT2x = device->createPipeline(pd);
+        pd.name = "smaa t2x resolve";
+        pd.fragmentEntry = "resolvePs";
+        s.resolveT2x = device->createPipeline(pd);
     }
     else
     {
         std::fprintf(stderr, "[rend-vk] anti-aliasing: the GPU cannot draw into RG8; SMAA is not offered\n");
         std::fflush(stderr);
     }
+    pd.name = "sharpen";
+    pd.module = "sharpen";
+    pd.vertexEntry = "fullscreenVs";
+    pd.fragmentEntry = "sharpenPs";
+    pd.colourFormats[0] = device->swapchainFormat();
+    s.sharpenToSwapchain = device->createPipeline(pd);
 
     gfx::SamplerDesc linear;
     linear.mipFilter = gfx::MipFilter::none;
@@ -432,7 +610,7 @@ void release()
     s.area = s.search = gfx::Texture();
     // Pipelines and samplers live as long as the device; a new device makes them again.
     s.prepared = false;
-    s.resolve = s.edges = s.weights = s.blend = gfx::Pipeline();
+    s.resolve = s.edges = s.weights = s.blend = s.blendT2x = s.resolveT2x = s.sharpenToSwapchain = gfx::Pipeline();
     s.applied = Mode::off;
 }
 

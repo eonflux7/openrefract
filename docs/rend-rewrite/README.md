@@ -1759,10 +1759,12 @@ material spheres show it, and static meshes draw through it since M3.5.
 
 ### Motion vectors and anti-aliasing
 
-Since M6.4 (`Scene/AntiAliasing.{h,cpp}`, `Shaders/temporal.slang`, `Shaders/smaa.slang`; M6
-decision 1). The setting is the console row `renderer.antiAliasing`: `off` (the default),
-`smaa` or `temporal`; `BF2_REND_VK_ANTI_ALIASING` sets the one a run starts with. It is applied
-when the next scene begins. The video options map onto it in M6.11.
+Since M6.4 (`Scene/AntiAliasing.{h,cpp}`, `Shaders/temporal.slang`, `Shaders/smaa.slang`,
+`Shaders/sharpen.slang`; M6 decision 1). The setting is the console row `renderer.antiAliasing`:
+`off` (the default), `smaa`, `smaa-t2x` or `temporal`; `BF2_REND_VK_ANTI_ALIASING` sets the one a
+run starts with. It is applied when the next scene begins. `renderer.sharpen` (0 to 1, 0.5 by
+default) sets the sharpening after the two temporal settings. The video options map onto both in
+M6.11.
 
 - **The scene's targets.** Every scene pass binds three colour targets (`Scene.h`): the colour, the
   motion (RG16F) and the mask (R8), both cleared to 0 when the scene begins. Only the water's
@@ -1771,10 +1773,11 @@ when the next scene begins. The video options map onto it in M6.11.
   target's use (`material::TargetUse`: shaded by the alpha mode, written plain, or not written).
   The motion is written plain by every opaque surface in the shading pass but not by the cut-out
   prepass. The mask is kept at its largest by the blended pipeline and written by the water's depth
-  pass. The device needs `independentBlend`.
+  pass. An output struct that skips a target gives each field its `[[vk::location]]`: Slang numbers
+  the outputs in order whatever their `SV_Target` says (M6.4 notes). The device needs `independentBlend`.
 - **Motion.** The frame constants carry the last frame's world-to-clip matrix without its jitter
-  (`previousViewProjection`) and, in `temporal`, the jitter in texture coordinates and the dither's
-  offset (`frame.slang`). `sceneMotion` gives the motion an opaque surface writes: its place in
+  (`previousViewProjection`) and, in the two temporal settings, the jitter in texture coordinates
+  and the dither's offset (`frame.slang`). `sceneMotion` gives the motion an opaque surface writes: its place in
   this frame's image less its place in the last frame's, both without their jitter, in texture
   coordinates. A point that was behind the last frame's camera gets a motion that leaves the image.
   Meshes place each vertex again with the instance's previous transform (instance record byte 48),
@@ -1797,23 +1800,41 @@ when the next scene begins. The video options map onto it in M6.11.
   the scene, one fullscreen pass resolves into one of two RGBA16F histories, and the tonemap reads
   it. It works in YCoCg on colours compressed by c / (1 + luma) and writes linear HDR. The current
   frame is filtered onto the unjittered pixel centre (a Gaussian over the 3x3 neighbourhood's
-  unjittered places). The motion is taken from the neighbourhood's longest. The history is read
+  unjittered places, exp(-3 d²) at d pixels; narrower than the usual Blackman-Harris fit, 2.29, for
+  the textures' detail). The motion is taken from the neighbourhood's longest. The history is read
   with a five-tap Catmull-Rom filter at the pixel less the motion, then clipped towards the centre
   of the neighbourhood's variance box (one standard deviation, inside its bounds). This frame's
-  weight is 0.1, rising to 0.7 where the mask is full. While it is on, the dithered fades move
+  weight is 0.1 where the history is read at its pixels' centres, rising to 0.2 where it is read
+  halfway between them (each read between pixels softens it), and to 0.7 where the mask is full. While it is on, the dithered fades move
   their pattern each frame, so the history blends them. Surface textures sample with a mip bias of
   -0.5: samplers made with `SamplerDesc::detailBias` (the standard, foliage and terrain layer
   samplers and the decals') take the device's detail bias, and `Device::setDetailBias` waits for the
   GPU and replaces them in place.
 - **SMAA.** The reference implementation (`External/smaa`, MIT, vendored unmodified with its area
-  and search textures), with the bindless table as its porting functions and the high preset. The
-  tonemap writes into a target in the swapchain's format. Luma edge detection reads it gamma-encoded and the blend
-  weights come from the precomputed textures. The neighbourhood blending reads the target through
-  its sRGB view, blends in linear and writes the swapchain encoded again. Edges and weights are
-  cleared; the stencil mask of the reference's sample is not used.
+  and search textures), with the bindless table as its porting functions and the ultra preset. The
+  tonemap writes into a target in the swapchain's format. Luma edge detection reads it
+  gamma-encoded, with predicated thresholding: the reference's gather hook reads the scene's depth
+  as 0.2 ln(distance), so a jump of about 5 % in distance lowers the threshold there (0.06) and
+  elsewhere it is raised (0.1), which keeps SMAA off the textures. The first-person overlay has a
+  depth of its own, so its edges are found at the raised threshold. The blend weights come from the
+  precomputed textures. The neighbourhood blending reads the target through its sRGB view, blends
+  in linear and writes the swapchain encoded again. Edges and weights are cleared; the stencil mask
+  of the reference's sample is not used.
+- **SMAA T2x.** SMAA on a scene jittered by a quarter pixel diagonally, each way in turn, with the
+  reference's subsample indices for each (`kT2xPhases`; the table's camera jitter read as the
+  image's offset, which the captures favoured, M6.4 notes). The neighbourhood blending writes one of
+  two results with the motion's length in its alpha (`SMAA_REPROJECTION`), and the reference's
+  resolve blends it with the last one's, reprojected, by up to half, less where their motions
+  differ. Where the mask is set, it takes this frame's alone. The dithered fades alternate between
+  two patterns, so the resolve blends them. No mip bias.
+- **Sharpening.** After `temporal` and `smaa-t2x`, the tonemapped image (or the T2x resolve) goes
+  through a target of its own into the robust contrast-adaptive sharpening of AMD FidelityFX
+  Super Resolution 1 (RCAS, MIT, written again in `sharpen.slang` with its notice), scaled by
+  `renderer.sharpen`. Off and SMAA are not sharpened.
 
 `tools/rendvk/antialiasing.txt` captures each setting on the plant's edges, a crane, the tree stand,
-the long shallow view's fades, a walk and a turn captured while moving, and a cut.
+the long shallow view's fades (with temporal also unsharpened), a walk and a turn captured while
+moving, and a cut for each setting with a history.
 
 ### Texture bridge
 
@@ -2437,4 +2458,6 @@ Newest last. A decision that replaces an earlier one says so.
   resolved with a neighbourhood clamp, a mask for what has no motion vectors). No MSAA: every pass
   that reads depth or the scene would need a multisample path, and it leaves the shading's aliasing
   (highlights, foliage) as it is. Retail's sample counts map onto the three in the video options
-  (owner decision, M6.1).
+  (owner decision, M6.1). Amended 2026-12-01 after M6.4: a fourth setting, SMAA T2x (SMAA on a
+  two-frame jitter with the reference's temporal resolve), and a sharpening after both temporal
+  settings (owner decision).

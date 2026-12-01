@@ -83,11 +83,12 @@ VsOut vsMain(uint corner : SV_VulkanVertexID, uint draw : SV_VulkanInstanceID)
 
 // What a blended draw writes (M6.4): its premultiplied colour over the scene, and its coverage into
 // the scene's mask (Scene.h), which keeps the largest: where the temporal resolve trusts the last
-// frame less, since a blended draw has no motion of its own.
+// frame less, since a blended draw has no motion of its own. The locations are explicit: Slang numbers
+// the outputs in order whatever their SV_Target says, and the mask landed in the motion target.
 struct BlendedOut
 {
-    float4 colour : SV_Target0;
-    float4 mask : SV_Target2;
+    [[vk::location(0)]] float4 colour : SV_Target0;
+    [[vk::location(2)]] float4 mask : SV_Target2;
 };
 
 // `mask`: the coverage; an additive draw, which covers nothing, gives its brightest channel (the

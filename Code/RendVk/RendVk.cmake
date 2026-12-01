@@ -197,7 +197,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     set(BF2_REND_VK_SHADERS check ui scene standardscene staticlayersscene sky materialcheck
         terrainsurfacecheck environment cull lightcheck spheres heightfieldpasses compose groundpasses grounddraw
         sort blended foliagescene coverage scatter overlaywrite froxelbin decalcull particlesim watersim waterscene
-        impostorscene impostormip temporal smaa)
+        impostorscene impostormip temporal smaa sharpen)
     set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/rendvk_shaders")
 
     # The blended pipeline's switch over the models' functions (sources stage,

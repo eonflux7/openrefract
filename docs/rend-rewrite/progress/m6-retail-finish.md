@@ -32,7 +32,8 @@ task can move as long as those come first.
 Owner decisions of 2026-12-01, after M6.1's census. The full entries, dated, are in the
 [README's decisions](../README.md#decisions); tasks cite them by number.
 
-1. **Anti-aliasing**: off, SMAA and temporal anti-aliasing; no MSAA.
+1. **Anti-aliasing**: off, SMAA and temporal anti-aliasing; no MSAA. Amended after M6.4: SMAA T2x
+   as a fourth setting, and a sharpening after the two temporal ones.
 2. **Sun shadows**: cascades over every caster out to about 150 to 200 m, the lightmaps' baked sun
    (its cosine divided out) beyond; the terrain's double cosine fixed with them.
 3. **Point lights**: each light says whether it lights lightmapped surfaces; the glow bundles' lamps

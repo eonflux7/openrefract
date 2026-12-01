@@ -1213,8 +1213,9 @@ BF2_CONSOLE_PROPERTY_FN(watermarkPos, Vec2, g_Renderer != 0,
                         getWatermarkPos(), setWatermarkPos, kRendererConsoleTag)
 
 #if defined(BF2_REND_VK)
-// rend-rewrite M6.4: the Vulkan renderer's anti-aliasing (RendVk/Scene/AntiAliasing.h): off, smaa or
-// temporal. Not a retail row; the D3D9 build does not have it.
+// rend-rewrite M6.4: the Vulkan renderer's anti-aliasing (RendVk/Scene/AntiAliasing.h): off, smaa,
+// smaa-t2x or temporal, and the sharpening after the temporal two (0 to 1). Not retail rows; the
+// D3D9 build does not have them.
 std::string rendererGetAntiAliasing() { return ::rendvk::aa::name(::rendvk::aa::mode()); }
 void rendererSetAntiAliasing(const std::string& value)
 {
@@ -1223,13 +1224,18 @@ void rendererSetAntiAliasing(const std::string& value)
         ::rendvk::aa::setMode(mode);
     else
     {
-        std::fprintf(stderr, "[rend-vk] renderer.antiAliasing: '%s' is not off, smaa or temporal; not set\n",
+        std::fprintf(stderr,
+                     "[rend-vk] renderer.antiAliasing: '%s' is not off, smaa, smaa-t2x or temporal; not set\n",
                      value.c_str());
         std::fflush(stderr);
     }
 }
 BF2_CONSOLE_PROPERTY_FN(antiAliasing, std::string, g_Renderer != 0,
                         rendererGetAntiAliasing(), rendererSetAntiAliasing, kRendererConsoleTag)
+float rendererGetSharpen() { return ::rendvk::aa::sharpen(); }
+void rendererSetSharpen(float amount) { ::rendvk::aa::setSharpen(amount); }
+BF2_CONSOLE_PROPERTY_FN(sharpen, float, g_Renderer != 0, rendererGetSharpen(), rendererSetSharpen,
+                        kRendererConsoleTag)
 #endif
 
 // shadermanager - SetConsoleClassDefaults("shadermanager", 2, 0) between drawFps and texturemanager

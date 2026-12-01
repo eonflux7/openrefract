@@ -37,11 +37,12 @@ struct WaterTargets
 // What the water's depth pass writes besides depth (M6.4): the surface's motion, which is the
 // camera's (a water surface does not move), and its share in the scene's mask (Scene.h): the waves
 // change under the surface and what is seen through it moves by its own depth, so the temporal
-// resolve trusts the last frame less there.
+// resolve trusts the last frame less there. The locations are explicit: without a first target,
+// Slang numbers the outputs from 0 whatever their SV_Target says, and the mask landed in the motion.
 struct WaterDepthOut
 {
-    float2 motion : SV_Target1;
-    float4 mask : SV_Target2;
+    [[vk::location(1)]] float2 motion : SV_Target1;
+    [[vk::location(2)]] float4 mask : SV_Target2;
 };
 static const float kWaterMask = 0.5;
 
