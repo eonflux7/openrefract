@@ -69,7 +69,7 @@ of the Vulkan build.
 
 Tasks: [progress/m4-terrain.md](progress/m4-terrain.md)
 
-## M5: World complete (active)
+## M5: World complete (done)
 
 Goal: everything else visible in a map draws, except weather.
 

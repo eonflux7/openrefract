@@ -24,7 +24,7 @@ task can move as long as those come first.
 | M5.11 | [Water](m5/11-water.md)                                 | done   | M5.1          |
 | M5.12 | [Foliage levels and impostors](m5/12-foliage-levels.md) | done   | M5.5          |
 | M5.13 | [Retail world out](m5/13-retail-world-out.md)           | done   | M5.5 to M5.12 |
-| M5.14 | [Close](m5/14-close.md)                                 | todo   | all           |
+| M5.14 | [Close](m5/14-close.md)                                 | done   | all           |
 
 ## Decisions
 
@@ -203,7 +203,39 @@ same day; decision 13 before M5.4; decision 14 before M5.6; decision 15 before M
 
 ## Summary
 
-Written when M5 closes.
+M5 is done. Everything visible in a map draws, except weather. The trees are the level's placed
+objects, adopted as retail adopts them and drawn as GPU-scene instances with the foliage surface,
+their far levels thinned leaf cards ending in octahedral impostors baked on the GPU at load. The
+undergrowth is scattered on the GPU each frame from density layers. Roads draw into a clipmap overlay
+the ground blends before lighting; decals are oriented boxes binned into a froxel grid and applied by
+the surfaces they cover; particles are simulated, sorted and drawn on the GPU, the vanilla effects
+converted from retail's templates; water is one FFT simulation per level under a surface of its own.
+All of it goes through the native materials and the GPU-resident scene: the CPU hands it changes,
+the GPU culls, picks levels, sorts the blended draws and adds the scatter's instances. Retail's draw
+units for these systems are out of the Vulkan build (M5.13). The three maps fly over, walk at eye
+height and fight validation-clean with synchronization validation, and a reload leaves no level
+resource behind (M5.14).
+
+What was learned and what it changes:
+
+- **The GPU scene carries the world.** Making the scene GPU-resident first (M5.2) let every later
+  system add to it rather than walk beside it: trees as instances, scattered plants as a transient
+  stream, impostors as a level, particles in its sort. The renderer's CPU frame is 0.5 to 0.8 ms at the
+  median and the scene walk no longer grows with the static instances (M5.3).
+- **Surfaces own their inputs.** Roads and decals change the ground's and the meshes' inputs before
+  lighting instead of drawing over them, so nothing floats or fights in depth; the cost lands in the
+  surfaces that read them, the ground's draw above all.
+- **GPU cost.** The median frame's GPU time is 2.0 to 2.5 ms on the fly-overs and 3.5 ms in the
+  firefight at 1280x800 on an RTX 2060, about 2.2 to 2.7 times M4.7's. The ground's draw is the
+  largest part (0.8 to 1.9 ms); the new passes outside the scene add about 0.3 ms. Recorded for M6's
+  frame budget, not optimised.
+- **Memory.** About 110 to 120 MB itemised besides the terrain, within every target; the overlay's 64 MB on
+  the 2 km maps is the largest, and the impostors' 31.5 MB is the closest to its target.
+- **Levels that pay later.** The foliage levels and impostors halve FuShe Pass's tree triangles but
+  save no GPU time at today's view distance; they are for M6's draw distance and shadow views.
+- **Still missing**, all planned: shadow maps and cascades, the per-object point lights, fog, glows,
+  the sun flare and post-production (M6); weather (not planned). The one-off long CPU frames are
+  outside the renderer and stay with M6's frame budget.
 
 ## Notes
 
