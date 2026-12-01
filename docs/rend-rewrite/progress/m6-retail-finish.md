@@ -13,7 +13,7 @@ task can move as long as those come first.
 | ----- | ---------------------------------------------------------- | ------ | ---------------- |
 | M6.1  | [Finish census](m6/01-finish-census.md)                    | done   |                  |
 | M6.2  | [Harness at 1080p](m6/02-harness-1080p.md)                 | done   | M6.1             |
-| M6.3  | [HUD and name tags](m6/03-hud.md)                          | todo   | M6.2             |
+| M6.3  | [HUD and name tags](m6/03-hud.md)                          | done   | M6.2             |
 | M6.4  | [Motion vectors and anti-aliasing](m6/04-anti-aliasing.md) | todo   | M6.2             |
 | M6.5  | [Shadow views](m6/05-shadow-views.md)                      | todo   | M6.1             |
 | M6.6  | [Sun shadows](m6/06-sun-shadows.md)                        | todo   | M6.5             |

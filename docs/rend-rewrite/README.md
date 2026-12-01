@@ -1872,7 +1872,20 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   models' bake entries are their scene shaders' `psBake`.
 - `Code/RendVk/Draw2D/` is the 2D draw helper (menu, HUD, fonts): one vertex format, one shader
   (`Shaders/ui.slang`), D3D9 clip space and pixel centres, the D3D9 blend, stencil, cull and
-  alpha-test states. Its pipelines for the menu are made when the device is created.
+  alpha-test states. Its pipelines for the menu are made when the device is created. Since M6.3 a
+  draw can take the vertices' z through its transform (`kDepth`) and sample a second texture at a
+  second pair of coordinates (`LayeredVertex`), which masks the first's alpha, is mixed into it or
+  replaces it past a threshold of u (`Layer2`); the second layer shares `texGenT`'s place in the push
+  constants, so a draw has one or the other.
+- `Code/RendVk/Hud/` is the in-game HUD's draw halves (M6.3): `QuadDrawerDraw.inc` (included by
+  `GeomMisc/MenuRend/QuadDrawer.cpp`; `flush` records its batch through `Draw2D` with the pass,
+  textures and matrices of the drawer's own state) and `NameTagDraw.inc` (included by
+  `Geom/NameTagRendererDraw.inl`; each name-tag draw runs its `Nametag.fx` technique's vertex shader
+  on the CPU from the parameters read back from the effect and the vertices read back from its
+  buffers, and records the pixel shader as a `Draw2D` texture mode). An effect's texture parameter
+  cannot hand back a file-loaded texture, which has no D3D9 texture, so the renderer remembers the
+  texture each texture parameter was last given (`texture::effectTexture`, filled by
+  `FXParameterImpl::setValue` and forgotten when the texture is destroyed).
 - `Code/RendVk/Gfx/` is the graphics layer, built as `bf2_rendvk_gfx`. It includes Vulkan,
   SDL and VMA headers only, never D3D or engine headers, and its public headers expose none of
   their types. Its resource types (handles, formats, usages) are in `Gfx/Resources.h`, pass and
@@ -1941,7 +1954,11 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   removes the scene instance; the draw's include, the D3D9 draw kept in its `#else`). M4.2 added the
   heightfield's header to `RendDX9/BF2Render.cpp` for its debug view; M4.4 took it out again, the
   world half calling `scene::drawDebugViews`. M5.11 added the water's header (`Water/Water.h`, its
-  clock, pass and counts) to `RendDX9/BF2Render.cpp`.
+  clock, pass and counts) to `RendDX9/BF2Render.cpp`. M6.3: `GeomMisc/MenuRend/QuadDrawer.cpp` (the HUD draw's include and the
+  draw in `flush`), `Geom/NameTagRendererDraw.inl` (the name tags' draw's include; the draws go through
+  `ntDrawQuad` and `ntDrawIndexed`, which call the renderer's draws in the D3D9 build, whose
+  instructions are unchanged), `RendDX9/FXParameter.cpp` (the texture parameter remembered),
+  `RendDX9/Texture.{h,cpp}` (the declarations, and forgetting it in `textureDtor`).
 
 ## How this is tracked
 

@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -113,6 +115,34 @@ bool textureUnlockGpu(EngineTexture* tex, TextureLockRecord* rec)
     return true;
 }
 
+namespace {
+
+// The texture each effect texture parameter was last given (M6.3), by (D3DX effect, handle).
+typedef std::map<std::pair<const void*, const void*>, const EngineTexture*> EffectTextures;
+
+EffectTextures& effectTextures()
+{
+    static EffectTextures map;
+    return map;
+}
+
+} // namespace
+
+void textureSetEffectParameter(const void* effect, const void* parameter, const EngineTexture* tex)
+{
+    if (tex)
+        effectTextures()[std::make_pair(effect, parameter)] = tex;
+    else
+        effectTextures().erase(std::make_pair(effect, parameter));
+}
+
+void textureForgetEffectParameters(const EngineTexture* tex)
+{
+    EffectTextures& map = effectTextures();
+    for (EffectTextures::iterator it = map.begin(); it != map.end();)
+        it = it->second == tex ? map.erase(it) : std::next(it);
+}
+
 } // namespace dx9rend
 } // namespace hfe
 } // namespace dice
@@ -192,6 +222,13 @@ uint32_t layoutFormat(uint32_t flags, uint32_t bits, uint32_t r, uint32_t g, uin
 }
 
 } // namespace
+
+const dx9rend::EngineTexture* effectTexture(const void* effect, const void* parameter)
+{
+    const dx9rend::EffectTextures& map = dx9rend::effectTextures();
+    const dx9rend::EffectTextures::const_iterator it = map.find(std::make_pair(effect, parameter));
+    return it == map.end() ? nullptr : it->second;
+}
 
 gfx::Texture of(const dx9rend::EngineTexture* tex)
 {

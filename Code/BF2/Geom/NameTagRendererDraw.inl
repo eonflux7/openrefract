@@ -44,6 +44,14 @@
 #include <cstring>
 #include <map>
 #include <utility>
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Draw2D/Draw2D.h"     // rend-rewrite: the Vulkan draw (nametagvk::draw)
+#include "../../RendVk/Texture/Texture.h"
+#include <cstdio>
+#include <set>
+#include <string>
+#include <vector>
+#endif
 
 // D3DXMatrixRotationZ is the d3dx9_25 import behind the thunk 0x101C4ACE (called by drawArrows and
 // drawIcons); its D3DXMATRIX is sixteen floats (a Mat4 here).
@@ -68,6 +76,9 @@ void  rendererDrawPrimitive(unsigned int primCount, unsigned int type,
 void  rendererDrawIndexedPrimitive(unsigned int primCount, unsigned int type, int baseVertex,
                                    unsigned int minIndex, unsigned int numVertices,
                                    unsigned int startIndex);
+#if defined(BF2_REND_VK)
+void* effectD3dxHandle(void* effect);                            // rend-rewrite: nametagvk::draw
+#endif
 
 } // namespace dx9rend
 
@@ -260,6 +271,38 @@ NtSeatMap ntCopySeats(world::IPlayerControlObject* pco)
     return NtSeatMap(*pco->getPcos());                                   // +0x60
 }
 
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Hud/NameTagDraw.inc"     // rend-rewrite: nametagvk::draw, used by ntDrawQuad
+#endif
+
+// The device draw of two triangles from vertex 0 of `vertexBuffer`, just bound. In the Vulkan build,
+// the name tags' own draw (rend-rewrite M6.3), which reads the effect and the buffer back.
+inline void ntDrawQuad(dx9rend::Effect* effect, void* vertexBuffer)
+{
+#if defined(BF2_REND_VK)
+    nametagvk::draw(effect, vertexBuffer, 0, 2, 6);
+#else
+    (void)effect;
+    (void)vertexBuffer;
+    dx9rend::rendererDrawPrimitive(2, D3DPT_TRIANGLELIST, 0);
+#endif
+}
+
+// The device draw of `triangles` triangles through `indexBuffer` from index 0 over `vertexCount`
+// vertices of `vertexBuffer`, both just bound; likewise the name tags' own in the Vulkan build.
+inline void ntDrawIndexed(dx9rend::Effect* effect, void* vertexBuffer, void* indexBuffer,
+                          unsigned int triangles, unsigned int vertexCount)
+{
+#if defined(BF2_REND_VK)
+    nametagvk::draw(effect, vertexBuffer, indexBuffer, triangles, vertexCount);
+#else
+    (void)effect;
+    (void)vertexBuffer;
+    (void)indexBuffer;
+    dx9rend::rendererDrawIndexedPrimitive(triangles, D3DPT_TRIANGLELIST, 0, 0u, vertexCount, 0u);
+#endif
+}
+
 // The s_icons / s_bars keys this closure looks up: values of the console enum "NametagItemIDs"
 // (0x100B15BE, nt_core's range). Stock Menu_client.zip:Nametag/nametags.con registers all six.
 const int kICVehicleMedic  = 36;
@@ -364,9 +407,8 @@ void NameTagRenderer::drawNames()
 
     dx9rend::vertexBufferBindStream(m_vertexBuffer, 0);
     dx9rend::indexBufferBind(m_indexBuffer);
-    dx9rend::rendererDrawIndexedPrimitive(static_cast<unsigned int>(m_slotCount * 4),
-                                          D3DPT_TRIANGLELIST, 0, 0u,
-                                          static_cast<unsigned int>(m_slotCount * 8), 0u);
+    ntDrawIndexed(s_effect, m_vertexBuffer, m_indexBuffer, static_cast<unsigned int>(m_slotCount * 4),
+                  static_cast<unsigned int>(m_slotCount * 8));
     dx9rend::effectEnd(s_effect);
 }
 
@@ -437,7 +479,7 @@ void NameTagRenderer::drawArrows()
         }
         dx9rend::vertexBufferUnlock(m_arrowVertexBuffer);
         dx9rend::vertexBufferBindStream(m_arrowVertexBuffer, 0);
-        dx9rend::rendererDrawPrimitive(2, D3DPT_TRIANGLELIST, 0);
+        ntDrawQuad(s_effect, m_arrowVertexBuffer);
     }
     dx9rend::effectEnd(s_effect);
 }
@@ -540,7 +582,7 @@ void NameTagRenderer::drawHealthBars()
         }
         dx9rend::vertexBufferUnlock(bar->second.full.vertexBuffer);
         dx9rend::vertexBufferBindStream(bar->second.full.vertexBuffer, 0);
-        dx9rend::rendererDrawPrimitive(2, D3DPT_TRIANGLELIST, 0);
+        ntDrawQuad(s_effect, bar->second.full.vertexBuffer);
     }
     dx9rend::effectEnd(s_effect);
 }
@@ -653,7 +695,7 @@ void NameTagRenderer::drawAmmoBars()
         }
         dx9rend::vertexBufferUnlock(bar->second.full.vertexBuffer);
         dx9rend::vertexBufferBindStream(bar->second.full.vertexBuffer, 0);
-        dx9rend::rendererDrawPrimitive(2, D3DPT_TRIANGLELIST, 0);
+        ntDrawQuad(s_effect, bar->second.full.vertexBuffer);
     }
     dx9rend::effectEnd(s_effect);
 }
@@ -780,11 +822,11 @@ void NameTagRenderer::drawIcons()
                 ->setInt(0);
 
         dx9rend::vertexBufferBindStream(icon->second.vertexBuffer, 0);
-        dx9rend::rendererDrawPrimitive(2, D3DPT_TRIANGLELIST, 0);
+        ntDrawQuad(s_effect, icon->second.vertexBuffer);
         if (second)
         {
             dx9rend::vertexBufferBindStream(second->vertexBuffer, 0);
-            dx9rend::rendererDrawPrimitive(2, D3DPT_TRIANGLELIST, 0);
+            ntDrawQuad(s_effect, second->vertexBuffer);
         }
     }
     dx9rend::effectEnd(s_effect);
@@ -863,7 +905,7 @@ void NameTagRenderer::drawArmorBarsAndVehicleIcons()
                 ->setValue(&translation, 0);
             ntSetFadeOutA(s_effect, item.m_viewDistance, m_fadeStart, m_fadeEnd);
             dx9rend::vertexBufferBindStream(bar->second.full.vertexBuffer, 0);
-            dx9rend::rendererDrawPrimitive(2, D3DPT_TRIANGLELIST, 0);
+            ntDrawQuad(s_effect, bar->second.full.vertexBuffer);
         }
         dx9rend::effectEnd(s_effect);
     }
@@ -999,7 +1041,7 @@ void NameTagRenderer::drawArmorBarsAndVehicleIcons()
                 ->setValue(iconTexOffset, 0);
 
             dx9rend::vertexBufferBindStream(icon->second.vertexBuffer, 0);
-            dx9rend::rendererDrawPrimitive(2, D3DPT_TRIANGLELIST, 0);
+            ntDrawQuad(s_effect, icon->second.vertexBuffer);
         }
     }
     dx9rend::effectEnd(s_effect);

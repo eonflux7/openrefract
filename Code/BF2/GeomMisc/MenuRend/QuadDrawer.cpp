@@ -26,6 +26,11 @@
 #include <stddef.h>
 #include <string.h>
 #include <new>
+#if defined(BF2_REND_VK)
+#include "../../../RendVk/Draw2D/Draw2D.h"   // rend-rewrite: the Vulkan draw (quadvk::draw)
+#include "../../../RendVk/Texture/Texture.h"
+#include <vector>
+#endif
 
 namespace dice {
 namespace hfe {
@@ -899,6 +904,10 @@ void QuadDrawer::uploadStateParams()
 }
 
 
+#if defined(BF2_REND_VK)
+#include "../../../RendVk/Hud/QuadDrawerDraw.inc"   // rend-rewrite: quadvk::draw, used by flush
+#endif
+
 namespace {
 // .rdata 0x1020B6E8, the file name of this TU's Debug emitters.
 const char kQuadDrawerFile[] =
@@ -959,8 +968,12 @@ void QuadDrawer::flush()
     ::dice::hfe::dx9rend::effectBeginPass(m_effect, m_passIndex);
 
     ::dice::hfe::dx9rend::vertexBufferBindStream(m_vertexBuffer, 0);
+#if defined(BF2_REND_VK)
+    quadvk::draw(m_vertices, count / 3u * 3u, m_passIndex, m_cachedTexture, m_cachedTexture2);
+#else
     ::dice::hfe::dx9rend::rendererDrawPrimitive(count / 3u, 4u /* D3DPT_TRIANGLELIST */,
                                                 m_basePos);
+#endif
 
     m_basePos += count;
     m_vertexCount = 0;

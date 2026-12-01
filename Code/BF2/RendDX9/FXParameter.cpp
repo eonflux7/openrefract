@@ -258,6 +258,9 @@ void FXParameterImpl::setValue(const void* data, unsigned int count)
         if (data)
             d3dTexture = static_cast<const EngineTexture*>(data)->baseTexture;   // +0x08
         fx->SetTexture(handle, d3dTexture);
+#if defined(BF2_REND_VK)
+        textureSetEffectParameter(fx, handle, static_cast<const EngineTexture*>(data));
+#endif
         return;
     }
 

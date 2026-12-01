@@ -68,6 +68,12 @@ void textureReleaseGpu(EngineTexture* tex);
 struct TextureLockRecord;
 TextureLockRecord* textureLockGpu(EngineTexture* tex, TextureLockRecord* rec);
 bool textureUnlockGpu(EngineTexture* tex, TextureLockRecord* rec);
+// rend-rewrite M6.3: an effect's texture parameter (D3DX effect, parameter handle) was given `tex`,
+// which a file load leaves without a D3D9 texture the effect could hold; draw halves that read the
+// effect back find it through texture::effectTexture. FXParameterImpl::setValue calls the first,
+// textureDtor the second, which forgets every parameter that holds `tex`.
+void textureSetEffectParameter(const void* effect, const void* parameter, const EngineTexture* tex);
+void textureForgetEffectParameters(const EngineTexture* tex);
 #endif
 
 // Whether the texture holds an image: the texture sweep's test for a loaded texture.

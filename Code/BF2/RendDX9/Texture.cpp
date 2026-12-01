@@ -134,6 +134,7 @@ void textureDtor(EngineTexture* tex)
     }
 #if defined(BF2_REND_VK)
     textureReleaseGpu(tex);                                // rend-rewrite: a file load's image
+    textureForgetEffectParameters(tex);
 #endif
     bumpTextureCount(-1);                                  // base vslot +0x6C, then sub_1000D8D0
     tex->~EngineTexture();                                 // destroys the name

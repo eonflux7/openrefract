@@ -13,13 +13,25 @@ namespace draw2d {
 
 namespace {
 
-// Shaders/ui.slang, Push.
+// Shaders/ui.slang, Push. The second layer shares texGenT's place: a draw has one or the other.
+struct Layer2Push
+{
+    uint32_t texture;
+    uint32_t combine;  // Layer2
+    float mix;
+    uint32_t unused;
+};
+
 struct Push
 {
     float column[4][4];
     float colour[4];
     float texGenS[4];
-    float texGenT[4];
+    union
+    {
+        float texGenT[4];
+        Layer2Push layer2;
+    };
     uint32_t texture;
     uint32_t sampler;
     uint32_t flags;
@@ -42,12 +54,14 @@ gfx::PipelineDesc describe(const bridge::DrawState& state, gfx::Topology topolog
     gfx::PipelineDesc pd;
     pd.name = "ui";
     pd.module = "ui";
+    // Every draw's vertices are LayeredVertex in the frame's memory.
     pd.bindingCount = 1;
-    pd.bindings[0].stride = sizeof(Vertex);
-    pd.attributeCount = 3;
+    pd.bindings[0].stride = sizeof(LayeredVertex);
+    pd.attributeCount = 4;
     pd.attributes[0] = {0, 0, gfx::VertexFormat::float3, 0};
     pd.attributes[1] = {1, 0, gfx::VertexFormat::bgra8Unorm, 12};
     pd.attributes[2] = {2, 0, gfx::VertexFormat::float2, 16};
+    pd.attributes[3] = {3, 0, gfx::VertexFormat::float2, 24};
     pd.topology = topology;
     pd.cull = state.cull;
     pd.frontFace = state.frontFace;
@@ -88,14 +102,30 @@ uint32_t alphaTestBits(const bridge::DrawState& state)
 
 } // namespace
 
+uint32_t packColour(float r, float g, float b, float a)
+{
+    const auto byte = [](float v) -> uint32_t {
+        if (!(v > 0.0f))  // NaN too
+            return 0;
+        return v >= 1.0f ? 255u : static_cast<uint32_t>(v * 255.0f + 0.5f);
+    };
+    return (byte(a) << 24) | (byte(r) << 16) | (byte(g) << 8) | byte(b);
+}
+
 bool draw(const Draw& d)
 {
-    if (!d.vertices || d.vertexCount == 0)
+    if ((!d.vertices && !d.layeredVertices) || d.vertexCount == 0)
         return false;
     if (d.topology == gfx::Topology::pointList)
     {
         static bool logged = false;
         logOnce(logged, "point lists are not drawn");
+        return false;
+    }
+    if (d.layer2 != Layer2::none && ((d.flags & kTexGen) || !(d.flags & kTexture)))
+    {
+        static bool logged = false;
+        logOnce(logged, "a second layer needs kTexture and no kTexGen; not drawn");
         return false;
     }
     bridge::DrawState state;
@@ -104,17 +134,32 @@ bool draw(const Draw& d)
     if (!cmd || !device)
         return false;
     const gfx::Pipeline pipeline = device->createPipeline(describe(state, d.topology));
-    const uint64_t bytes = uint64_t(d.vertexCount) * sizeof(Vertex);
+    const uint64_t bytes = uint64_t(d.vertexCount) * sizeof(LayeredVertex);
     const gfx::TransientAllocation vertices = device->transient(bytes);
     if (!pipeline || !vertices)
         return false;  // logged by the graphics layer
-    std::memcpy(vertices.data, d.vertices, bytes);
+    if (d.layeredVertices)
+    {
+        std::memcpy(vertices.data, d.layeredVertices, bytes);
+    }
+    else
+    {
+        LayeredVertex* out = static_cast<LayeredVertex*>(vertices.data);
+        for (uint32_t i = 0; i < d.vertexCount; ++i)
+        {
+            std::memcpy(&out[i], &d.vertices[i], sizeof(Vertex));
+            out[i].u2 = out[i].v2 = 0.0f;
+        }
+    }
 
     Push push;
     columns(d.transform, state.viewportWidth, state.viewportHeight, push.column);
     std::memcpy(push.colour, d.colour, sizeof(push.colour));
     std::memcpy(push.texGenS, d.texGenS, sizeof(push.texGenS));
-    std::memcpy(push.texGenT, d.texGenT, sizeof(push.texGenT));
+    if (d.flags & kTexGen)
+        std::memcpy(push.texGenT, d.texGenT, sizeof(push.texGenT));
+    else
+        push.layer2 = Layer2Push{0, 0, 0.0f, 0};
     push.texture = 0;
     push.sampler = 0;
     if (d.flags & kTexture)
@@ -122,6 +167,14 @@ bool draw(const Draw& d)
         // Index 0, the opaque black placeholder, for a texture without a GPU copy.
         push.texture = device->descriptor(d.gpuTexture ? d.gpuTexture : bridge::texture(d.texture));
         push.sampler = device->sampler(d.sampler);
+    }
+    if (d.layer2 != Layer2::none)
+    {
+        push.layer2.texture =
+            device->descriptor(d.gpuTexture2 ? d.gpuTexture2 : bridge::texture(d.texture2));
+        push.layer2.combine = static_cast<uint32_t>(d.layer2);
+        push.layer2.mix = d.layer2Mix;
+        push.layer2.unused = 0;
     }
     push.flags = d.flags;
     push.alphaTest = alphaTestBits(state);

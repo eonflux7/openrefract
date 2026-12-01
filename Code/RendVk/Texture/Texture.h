@@ -68,6 +68,12 @@ void countLoad(uint64_t bytes, double seconds);
 // The totals so far: textures loaded, their bytes and the seconds spent loading them.
 void loadTotals(uint32_t& count, uint64_t& bytes, double& seconds);
 
+// The renderer's texture an effect's texture parameter was last given (M6.3): `effect` is the D3DX
+// effect, `parameter` the parameter's handle. For draw halves that read an effect's parameters back,
+// since a file-loaded texture has no D3D9 texture the effect could hold. Null for a parameter given
+// no texture or one destroyed since.
+const ::dice::hfe::dx9rend::EngineTexture* effectTexture(const void* effect, const void* parameter);
+
 // Logs a file that was not loaded and why, once per path and reason, to stderr.
 void logSkipped(const char* path, const char* why);
 // Logs a file loaded as a stand-in texture into the system-memory pool, once per name, to stderr.
