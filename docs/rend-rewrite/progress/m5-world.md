@@ -76,16 +76,16 @@ same day; decision 13 before M5.4; decision 14 before M5.6; decision 15 before M
    implements `IParticleSystemManager`.
 8. **Water is a surface material.** Its waves come from an FFT ocean spectrum in compute (a few
    small cascades), which gives the normals, the roughness and the foam; each body sets its own wind
-   and fetch, so the sea is choppy and a pool calm. The surface moves only a little: displacement is
-   capped at a few decimetres, fades out towards the shore and with distance, and is cosmetic, since
-   the game (swimming, boats, particles held to the surface) keeps the flat plane. Normal detail
+   and fetch, so the sea is choppy and a pool calm, and a flow direction and speed that carry the
+   spectrum downstream on rivers. The surface stays flat, as the game's is (swimming, boats,
+   particles held to the surface); moving it waits for a hull mask under vehicles. Normal detail
    lost to filtering becomes roughness, so distant water does not sparkle. Fresnel against the
    captured sky cube, refraction and depth-based absorption and scattering from a copy of the opaque
    scene's colour (the depth is read in place, bound read-only while water tests against it), shore
    depth from the heightfield; with an optional infinite plane (a sea level) for M6's draw distance.
    Water draws in its own pass between the opaque scene and the sorted blended draws (decision 10),
    not in the sort: it composites its refraction itself, so it needs no blending. After shading,
-   the same displaced geometry is drawn again writing depth only, so particles and transparent
+   the same geometry is drawn again writing depth only, so particles and transparent
    meshes test against the water like an opaque surface. Until M6's screen-space reflections the
    water reflects the sky cube only (a lake does not show its hills); no planar reflection.
    The retail import converts the water statics and the terrain object's water settings; `Water.con`
@@ -263,7 +263,13 @@ the air. Normal filtering into roughness and depth-based colour come with it. Th
 0.1 ms of compute at two or three 128² cascades by estimate; M5.11 measures it.
 
 Also settled: water draws in its own pass before the sorted blended draws, then stamps its depth in
-a depth-only draw of the same displaced geometry, since a sea covering half the screen cannot be
+a depth-only draw of the same geometry, since a sea covering half the screen cannot be
 sorted against particles by its centre. Transparent meshes under the water do not show in its
 refraction, which is rare in the content. Reflections stay sky-cube only until M6; a planar
 reflection of the ground would be a second ground pass per view for a few lakes.
+
+Amended the same day: no displacement. Boats float on the flat plane and nothing masks the water
+inside their hulls, so even 0.3 m crests would show water in a boat; the gain over the normals is
+small at the game's camera heights; and flat water keeps the sea's few triangles, the statics
+unchanged and the depth stamp trivial. Displacement comes back only with a hull mask (M6 or later).
+Rivers get a flow direction and speed per body, so the spectrum moves downstream.

@@ -7,14 +7,14 @@ Status: see the [index](../m5-world.md). After M5.1.
 Water as a native surface (decision 8).
 
 - **The waves.** An FFT ocean spectrum simulated in compute, in two or three cascades of about
-  128² at different scales, giving the displacement, the normals, the roughness and a foam term from
-  where the waves fold. Each body sets its wind speed, direction and fetch (the sea choppy, a lake or
-  a pool calm); bodies with the same settings share one simulation.
-- **Small displacement.** Cosmetic only, capped at a few decimetres (start at 0.3 m), faded to zero
-  where the water is shallow over the heightfield (so it never pokes through the shore) and with
-  distance. The game keeps the flat plane: swimming, boats and particles held to the surface (M5.9)
-  use the published height, not the waves. The sea draws as a camera-centred grid, dense near the
-  camera; the flat water statics are re-gridded by the import so they can move too.
+  128² at different scales, giving the normals, the roughness and a foam term from where the waves
+  fold. Each body sets its wind speed, direction and fetch (the sea choppy, a lake or a pool calm),
+  and a flow direction and speed that carry the spectrum downstream (FuShe Pass's river steps);
+  bodies with the same settings share one simulation.
+- **Flat surface.** No displacement: the surface stays at the published height that swimming, boats
+  and particles held to it (M5.9) use. Boats have no hull mask, so moving water would show inside
+  them; displacement waits for one (M6 or later). The sea draws as a few camera-centred triangles,
+  the water statics as they are.
 - **The surface.** A water material in the material system, through the air hook (M5.2): normals
   and roughness from the cascades, with the detail lost to filtering turned into roughness so distant
   water does not sparkle; a sun highlight whose width follows that roughness; Fresnel reflection of
@@ -28,8 +28,8 @@ Water as a native surface (decision 8).
 - **The pass.** Water draws in its own pass after the opaque scene and before the sorted blended
   draws (decision 10), never in the sort. In order: the colour copy (only when water is visible);
   the water shading, testing against the depth bound read-only and writing colour without blending,
-  since it composites its refraction itself; then a depth-only draw of the same displaced geometry
-  (the same grid and displacement, so the two agree), after which particles and transparent meshes
+  since it composites its refraction itself; then a depth-only draw of the same geometry
+  (so the two agree), after which particles and transparent meshes
   test against the water like an opaque surface. Transparent meshes below the surface are missing
   from the refraction; recorded, not handled.
 - **Reflection.** The captured sky cube only, until M6's screen-space reflections: the hills round
@@ -49,5 +49,5 @@ Water as a native surface (decision 8).
 
 On the M4.7 maps (and a map with open sea if none of them has it) the water draws with reflection,
 refraction, shore and the FFT waves (no visible tiling on the sea, no sparkle at distance, the
-displacement never through the shore or the boats), validation-clean, with the GPU time of the
+rivers flowing downstream), validation-clean, with the GPU time of the
 simulation and the surface recorded.
