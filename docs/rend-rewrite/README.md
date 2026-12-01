@@ -47,9 +47,9 @@ touched; the engine's bone matrices are uploaded, and the meshes skinned in the 
 
 **Replaced.** The draw layer in `RendDX9/`: `DiceEffect`, `Effect`, `FXParameter`,
 `ShaderManager`, `Ra/` (shaders and permutations), `StateManager`, `RenderQueues`,
-`PostProductionFrameWork`, `BufferManager`, `TextureManager`, and the D3DX dependency. Until M7
+`PostProductionFrameWork`, `BufferManager`, `TextureManager`, and the D3DX dependency. Until M6
 these are still built and partly run in the Vulkan flavour (the 2D halves read their parameters
-back from the retail effects; unported renderers fill the Ra queues); the last task of M7 removes
+back from the retail effects; unported renderers fill the Ra queues); the last task of M6 removes
 them, the D3D9 stand-in and the texture bridge from the build (PLAN.md).
 
 **Not touched.** The editor uses D3D9 directly and stays on `RendDX9`.
@@ -429,7 +429,7 @@ below); the standard surface's entry is `Shaders/standardscene.slang`, registere
 `gpuscene::prepare`. The world half draws the opaque bucket where retail flushes its world queues
 and the transparent bucket where it flushes its transparency queue. Until M5.2 the engine's walk
 decided which instances were live (its distance cull and fade, and the object flags only it sees)
-and the culling pass only removed those outside the view. Occlusion culling is M6 (decisions).
+and the culling pass only removed those outside the view. Occlusion culling is M7 (decisions).
 
 **GPU-resident (M5.2).** The CPU hands the scene changes only (decision 10 of M5):
 - *Changes come from the objects* (`Adapter/SceneWalk.cpp`). At the end of the adapter's deferred
@@ -580,7 +580,7 @@ engine chose a lod with `setLod`, which is drawn as authored. The object paramet
 the point-light gather (M6), the per-material frustum test and the statistics are gone, and so is
 the streaming preload scan (`streamTouchGeometry`, `BF2Render.cpp`): pool geometry stays resident.
 Static-mesh templates keep their technique bits but build no `RaShader` (`StaticMeshTemplate.cpp`;
-bundled and skinned templates still build theirs, unused, until M7 removes the effects). The
+bundled and skinned templates still build theirs, unused, until M6 removes the effects). The
 expansion pack's draw is logged once and not drawn; water templates are instances whose materials are
 water surfaces (M5.11, Water below) and roads draw into the ground overlay (M5.7).
 
@@ -679,7 +679,7 @@ the only code that knows the static-mesh technique bits; nothing native names it
   lightmap stream holds (`m_extraUvCount`) and the instance's atlas offset: blue the sky's
   visibility as occlusion, green the sun's visibility as the shadow input, red the baked point
   lights times the light manager's single-point colour (`scene::retailLux` lux per unit). No
-  material reads the lightmap, so M6 can replace baked lighting.
+  material reads the lightmap, so M7 can replace baked lighting.
 - **The scene mesh.** Once the materials are translated the template becomes a GPU scene mesh: its
   parts in the order of its material tree, a variant for every geom and lod with the lod's bounds
   (`staticVariant` maps a geom and lod to it). A rebuilt material instance is handed to the mesh's
@@ -749,7 +749,7 @@ code that knows the bundled technique names and texture slots.
   them is rejected early; nothing else reaches it, so it is not mapped, and the early rejection is
   not done.
 - **Ambient from the hemi map**: the per-instance sun and sky visibility above stand in for it. The
-  hemi map's ground colour is not read (M6 decides on ambient).
+  hemi map's ground colour is not read (M7 decides on ambient).
 - Point lights, dynamic shadows and the shadow fade are M6; meshes drawn as particles
   (`MeshParticleMesh`) are M5.
 
@@ -1097,7 +1097,7 @@ Since M5.12 a mesh's chain may end in an impostor (`Impostor/Impostor.{h,cpp}`, 
   views recorded. Not swayed by the wind. It draws in the scene pass (no cut-out prepass: it writes
   its own depth).
 - **Which meshes.** The retail import gives every vegetation template's geom 0 one, lit as its
-  leaves (Retail import, Trees). Nothing else has one yet; M6's draw distance may add more.
+  leaves (Retail import, Trees). Nothing else has one yet; M7's draw distance may add more.
 
 `BF2_REND_VK_LEVEL_PIXELS=<n>` replaces the one-pixel threshold of every chain (a debug view: 1000
 draws every chain's last level, so impostors can be compared with their meshes up close).
@@ -1616,7 +1616,7 @@ materials, Retail import above), as do the material spheres (M3.4).
   spreading over the crown as over one smooth ball. Its occlusion
   is the ORM texture's times the vertex's (the geometry's `foliage` attribute, GPU scene above)
   by strengths of their own. The block keeps a forward-scattering lobe's strength and exponent for
-  M6, unread. A cut-out instance with a base colour texture queues it for coverage-preserving
+  M7, unread. A cut-out instance with a base colour texture queues it for coverage-preserving
   mips at its cutoff (Textures above). Its scene entries are `Shaders/foliagescene.slang` (scene,
   cut-out prepass and shading after it) and `foliageblended.slang` (the blended pipeline's
   function), registered by `gpuscene::prepare`. The check draws four foliage cases after the
@@ -1665,7 +1665,7 @@ material spheres show it, and static meshes draw through it since M3.5.
   draws each of five mip levels of each face itself, in its own units, and the cube is prefiltered
   (128, six levels, perceptual roughness linear in the level) and projected onto SH
   (`Shaders/environment.slang`). The environment's intensity gives the luminance of one stored unit,
-  so a physical sky (M6) replaces the dome without changing the lighting. The DFG table is made at
+  so a physical sky (M7) replaces the dome without changing the lighting. The DFG table is made at
   start-up. Retail's environment maps are not loaded (decisions).
 - **The retail layer's conversion** (`Scene/SceneLight.cpp`): the sun is the level's
   `Lightmanager.sunColor` times 80,000 lux, and the dome's display colours become luminance at 0.2
@@ -2257,3 +2257,23 @@ Newest last. A decision that replaces an earlier one says so.
   retail's gloss wherever retail does (statics: the detail alpha or StaticGloss; bundled meshes:
   the colour or normal map's alpha or StaticGloss) and converts it through the class tables.
   Horizon occlusion and the foliage's card reflection came first the same day (owner decision).
+- 2026-12-01: M6 and M7 swapped (PLAN.md). M6 is the retail finish: everything retail shows drawn
+  by the final native systems (cascaded sun shadows with the lightmaps' sun visibility beyond them,
+  clustered point lights, height fog converted from `Sky.con`, the flare and glows, anti-aliasing),
+  the 2D halves on the graphics layer with the menu staying Swiff, and the D3D9 layer out. The draw
+  range ends on a sphere round the camera, not on the projection's far plane, whose flat cut showed
+  more at the view's edges. M7 is the new look: our own baked lighting, ambient occlusion,
+  reflections, auto exposure, a physical sky and atmosphere, draw distance, occlusion culling and
+  the material and water items. Replaces the 2026-11-27 renumbering's M6 new look and M7 playable
+  (owner decision, M5 close).
+- 2026-12-01: Baked lighting (M7, PLAN.md). Retail's lightmaps are replaced by our own bake, not by
+  runtime global illumination: on 2 and 4 km maps baked light is cheap at runtime and the sun is
+  fixed per map. The bake stores how much light can arrive (sky visibility, occlusion, the sun's
+  bounce), directional as L1 spherical harmonics, never the sun's direct light, which stays at
+  runtime; a sparse probe volume with leak prevention lights what has no lightmap, since interiors
+  matter. Mappers bake offline on the GPU with a headless mode of the renderer (a command-line tool,
+  later BF2Editor); the geometry bake does not depend on the sun, which the mapper places and only
+  the sun bake follows. Retail's baked point light is carried into the first bakes, since vanilla
+  levels ship no placed lights; maps re-author them later. Time of day, weather and volumetrics are
+  out of scope, with room left for them. Settles the 2026-11-27 decision's open choice (owner
+  decision, M5 close).

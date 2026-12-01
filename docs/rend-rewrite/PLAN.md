@@ -87,64 +87,111 @@ is out of scope: its pass stays logged and skipped.
 
 Tasks: [progress/m5-world.md](progress/m5-world.md)
 
-## M6: New look (planned)
+## M6: Retail finish (planned)
 
-Goal: the look we want.
+Goal: everything retail shows draws through native systems, a full session works, and no Direct3D 9
+is left in the Vulkan build.
 
-Done when: clustered lighting for point lights on M5's froxel grid (replacing retail's per-object
-light gathering), two-phase occlusion culling against a depth pyramid (moved from M3), with
-per-cluster culling or a visibility buffer decided alongside it, cascaded shadows, ambient
-occlusion, anti-aliasing, fog, glow and the sun flare, a physical sky and atmosphere with clouds
-(replacing the sky dome), reflections (screen-space over the captured sky cube, with local probes
-and ray tracing unlikely, since the renderer targets mid-budget PCs), and tonemapping are in, and the visual
-direction is settled. The exact list is decided when M6 starts. Also to decide then: water
-interaction (boat wakes, splashes, ripples round swimmers) as a small local simulation that follows
-the camera and vehicles and adds to M5.11's FFT normals, and whether the water surface may move,
-which needs a mask for the water inside boat hulls. M6 also
-decides what replaces the retail baked lighting, if anything: keeping retail's lightmaps (with
-their sun shadow giving way to the cascaded shadows), our own bake tool, or runtime global
-illumination. It also sets the draw distance together with the fog; the fog itself is decided
-then. The engine reads the render view's far plane: the client updates objects fully only within
-far plane / fov * 0.5, clamped to 200..2000 m (`ObjectManager::updateObjects`), and less often
-beyond. The planned approach (README, decisions): the far plane the engine reads stays as retail
-sets it; static content (terrain, static meshes, vegetation) draws further, with far
-representations (M5's impostors, or merged meshes) where retail's lowest levels of detail are too
-heavy at range; moving objects draw out to the full-update radius and fade there instead of
-stepping.
-M5 leaves the hooks (M5 decision 12): every native surface calls one air function on its lit colour
-(premultiplied for blended draws), which returns its input until M6, and each view's cull takes a
-range, set from retail's far plane until M6. M6 fills both: the fog model (lead idea: analytic
-exponential height fog, later aerial perspective from the physical sky and volumetric fog on the
-froxel grid), the retail layer's conversion of `Sky.con`'s fog and view distance into it (about the
-retail distances, with a height falloff as the main change to the look), and the view's range
-where the haze leaves a few percent of contrast. The haze should hide moving objects by the
-full-update radius, so they are not seen to stop updating; statics show beyond it through the haze.
-M5.12's crossfade is retuned under the haze.
-Checked with moving objects, after finding out whether the server sends clients the state of far
-objects at all.
-Materials, beside the look (2026-12-01, M5 notes on the plastic look): roughness widened at import
-by the normal map's variance within each mip (Toksvig), so bumpy detail reads rough at a distance
-and distant highlights stop shimmering; and optional per-material overrides, so content that ships
-its own PBR maps (an ORM texture, a mask) replaces the converted values of decision 11 while retail
-content keeps its conversion.
+Done when: every effect retail draws in a session draws natively, at least as well as retail; HUD,
+nametags and video options work; a map reload and a reconnect work; a stability run passes; and the
+D3D9 draw layer, the D3D9 stand-in (`D3D9Off`) and the texture bridge are out of the Vulkan build.
+The exact list, the run's length and its configuration are set when M6 starts, from a census of
+what the Vulkan build still skips.
 
-## M7: Playable (planned)
+What retail shows is drawn by the final native systems, never by retail-shaped stopgaps (the
+layering rule): M7 builds on them rather than replacing them.
 
-Goal: a full session works without problems, and no Direct3D 9 is left in the Vulkan build.
+- **Sun shadows**: cascaded shadow maps near the camera, through the per-view culling and the
+  heightfield walk the shadow views were left for (M4 decision 7, M5); beyond the last cascade the
+  lightmaps' baked sun visibility (retail's green channel) as a far shadow mask. Moving objects cast
+  no shadow beyond the cascades. The cascades replace the lightmap's sun shadow near the camera (M3
+  decision 13) and the bundled meshes' sun factor.
+- **Point lights** clustered on the GPU in M5's froxel grid, replacing retail's per-object light
+  gathering: muzzle flashes, explosions, vehicle lights.
+- **Fog and the draw range.** The air function M5 left on every surface gets an analytic
+  exponential height fog, which the retail layer converts from `Sky.con`'s fog and view distance
+  (about retail's distances, a height falloff the main change). The range ends on a sphere around
+  the camera, as the culling and the water already do, not on the projection's far plane: retail's
+  flat far plane shows more at the view's edges than at its centre. The projection's far plane
+  moves out so it never cuts inside the range, and the fog leaves little contrast by its end. The
+  far plane the engine reads stays as retail sets it (README decisions, 2026-11-28).
+- **The flare and the glows**: the sun flare with its occlusion, and the additive coronas and glow
+  objects retail fades by visibility.
+- **Anti-aliasing**, chosen when M6 starts (the GPU scene already keeps the previous transforms for
+  motion vectors).
+- **The 2D halves** (Swiff menu, fonts, movies, HUD, nametags) draw through the graphics layer
+  directly. The menu stays Swiff: the RmlUi front end (`ui-rmlui`) is not ready.
+- **The removal** is M6's last task, once nothing draws through the D3D9 layer: the 2D halves set
+  their own shader parameters instead of reading them back from the retail effects, code-made
+  textures (Swiff, fonts, video, `create2DOrVolumeTexture`, `createCubeTexture`) are made as
+  `gfx::Texture`s, the `Renderer` object's device side calls no D3D9, and `BF2_REND_VK_REPLACED`
+  (`RendVk.cmake`) lists `DiceEffect`, `Effect`, `FXParameter`, `ShaderManager`, `Ra/`,
+  `StateManager`, `RenderQueues`, `PostProductionFrameWork`, `BufferManager` and
+  `TextureManager`'s draw-layer parts, with D3DX gone, until the Vulkan build links without them and
+  without the stand-in. Whatever `PostProductionFrameWork` still draws in a session is ported or
+  dropped by decision first.
 
-Done when: HUD, nametags and video options work; a map reload and a reconnect work; a stability
-run passes; the 2D halves (menu, fonts, movies, HUD, nametags) draw through the graphics layer
-directly; and the D3D9 draw layer, the D3D9 stand-in (`D3D9Off`) and the texture bridge are out of
-the Vulkan build. The run's length and configuration are set when M7 starts.
+Kept as they are: retail's lightmaps as baked inputs (their occlusion and baked point light), the
+sky dome, the instances' sun and sky visibility for content without lightmaps, the manual exposure.
+Occlusion culling moves here from M7 only if the stability run's frame times need it.
 
-The removal is the last task of M7, once nothing draws through the D3D9 layer: the 2D halves set
-their own shader parameters instead of reading them back from the retail effects, code-made
-textures (Swiff, fonts, video, `create2DOrVolumeTexture`, `createCubeTexture`) are made as
-`gfx::Texture`s, the `Renderer` object's device side calls no D3D9, and `BF2_REND_VK_REPLACED`
-(`RendVk.cmake`) lists `DiceEffect`, `Effect`, `FXParameter`, `ShaderManager`, `Ra/`,
-`StateManager`, `RenderQueues`, `PostProductionFrameWork`, `BufferManager` and `TextureManager`'s
-draw-layer parts, with D3DX gone, until the Vulkan build links without them and without the
-stand-in. Ports in M3 to M6 add no new dependency on these files.
+## M7: New look (planned)
+
+Goal: the look we want, physically based, leaving room for time of day, weather, volumetrics and
+distant terrain later.
+
+Done when: the visual direction is settled and the pieces below are in. The exact list is decided
+when M7 starts; it may split into two milestones then.
+
+- **Baked lighting, our own** (owner decisions, 2026-12-01). The lightmaps and probes store how
+  much light can arrive, never the sun's light itself: direct light stays at runtime (M6's cascades
+  and clustered lights).
+  - *The bake* is run offline by the mapper on the GPU (hardware ray queries required; the frame's
+    "no ray tracing" is a runtime limit), as a headless mode of the renderer, so it uses the game's
+    own import and materials: a command-line tool first, which also bakes the existing maps, and
+    BF2Editor calling the same code later. Its output is versioned and keyed by a hash of its
+    inputs; a map without a current bake falls back to retail's lightmaps through the retail layer.
+  - *Two parts*: a geometry bake (sky visibility and occlusion, valid for any sun or sky) and a sun
+    bake (the sun's bounce and the far shadow mask). The sun is fixed at runtime but placed by the
+    mapper, in a native per-map lighting file that the retail layer fills from `Sky.con` for
+    retail maps; moving it redoes only the sun bake. Each map keeps its own mood.
+  - *Directional*: sky visibility and bounce as L1 spherical harmonics per texel, so normal maps
+    show in shade, relit at runtime by the sky's light and the sun's colour.
+  - *Local lights*: for the first pass retail's baked point light (the red channel, the only record:
+    vanilla levels ship no placed lights) is carried into the new bake; maps re-author their lights
+    as native placed lights later.
+  - *A sparse probe volume* for everything not lightmapped (vehicles, soldiers, foliage, particles,
+    later volumetric fog), with leak prevention: interiors matter, replacing the bundled meshes'
+    chosen sky visibility under a roof.
+- **Ambient occlusion** (GTAO) on top of the baked occlusion, for contact and moving objects,
+  without darkening twice; it needs normals, so the normal prepass or visibility buffer is decided
+  with it.
+- **Reflections**: box-projected local probes scaled by the baked light (interiors), screen-space
+  reflections over them and the sky cube.
+- **Auto exposure**: with physical units an interior sits several stops below the sunlit outside.
+- **A physical sky and atmosphere** replacing the sky dome: the sun's light at the ground and the
+  sky's light from it, aerial perspective through the air function on top of M6's height fog, each
+  map's mood from tunable aerosols and tints, fitted to its retail sky; the dome's clouds as a cloud
+  layer until volumetric clouds.
+- **Draw distance**: static content draws beyond retail's range with far representations; moving
+  objects draw to the full-update radius and fade there (README decisions, 2026-11-28; the engine
+  clamps that radius to 200..2000 m in `ObjectManager::updateObjects` and updates less often beyond),
+  checked with moving objects after finding out whether the server sends clients the state of far
+  objects at all. M5.12's crossfade is retuned under the haze.
+- **Occlusion culling**: two-phase against a depth pyramid, with per-cluster culling or a
+  visibility buffer decided alongside it (unless M6 needed it first).
+- **Materials**: roughness widened at import by the normal map's variance within each mip
+  (Toksvig), so bumpy detail reads rough at a distance and distant highlights stop shimmering; and
+  optional per-material overrides, so content that ships its own PBR maps (an ORM texture, a mask)
+  replaces the converted values of decision 11 while retail content keeps its conversion. The
+  foliage surface's forward-scattering lobe.
+- **Water interaction** (boat wakes, splashes, ripples round swimmers) as a small local simulation
+  that follows the camera and vehicles and adds to M5.11's FFT normals, and whether the water surface
+  may move, which needs a mask for the water inside boat hulls.
+
+Room left for later, not planned: time of day (the geometry bake does not depend on the sun; the far
+shadow mask gives way to heightfield and cached far shadows), weather, volumetric light, fog and
+clouds (sampling the probe volume and the froxel grid), and distant terrain.
 
 ## Milestone numbers before 2026-11-27
 
@@ -152,3 +199,12 @@ The plan was renumbered when M3 started (README, decisions). Older references in
 and the closed milestone files use the old numbers: old M3 (world complete) is split between M3
 (bundled and skinned meshes) and M5 (everything else), old M4 (new look) is M6, and old M5
 (playable) is M7. Log lines and comments are retagged when the code they sit in is next changed.
+
+## Milestone numbers before 2026-12-01
+
+M6 and M7 were swapped when M5 closed (README, decisions): M6 is now the retail finish (what retail
+shows, drawn natively, and no D3D9), M7 the new look. References written before 2026-12-01 to M6's
+shadows, point lights, fog, draw range, flare and anti-aliasing still hold; those to M6's baked
+lighting, ambient, physical sky, draw distance, occlusion culling and reflections mean M7, and
+those to M7 (the 2D halves, HUD and D3D9 removal) mean M6. They are retagged when the code they sit
+in is next changed.
