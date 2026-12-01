@@ -13,6 +13,17 @@ without building Linux or macOS and without touching a release. Both default
 to false; pull requests, `main` pushes and published releases retain
 all-platform coverage. Validate locally before dispatching.
 
+`[CHOSEN, not recovered]` Owner decision 2026-12-01: the Windows x86 client is off by
+default in CI and is no longer shipped. Manual CI dispatch can set
+`windows_x86_client: true` to build its per-role artifact on a non-release ref (the
+reusable workflow has the same default-off input). This single switch covers the client/plugins, OpenAL Soft,
+client import/manifest checks and packaging. It does not add it to the release ZIP or
+installer; published releases and `v*` tags always keep the x86 client off.
+Its source, `msvc-x86` preset and CMake targets remain available for local
+builds. The x86 server, AI/voice DLLs, editor and engine/editor checks stay enabled:
+the server and editor are still release components; their builds do not depend on the
+`bf2_client` executable. The editor still compiles the shared client engine objects.
+
 Use the [local CI tooling](local-ci.md) before a PR to run the Linux build,
 installer and package jobs with `act`. The optional pre-push guard checks saved
 results; it does not start local builds or hosted Actions.
@@ -26,7 +37,7 @@ it does not recover or change engine behavior, ABI, protocols, or file formats.
 
 | Runner | Configuration | Targets and checks |
 | --- | --- | --- |
-| Windows 2022, MSVC x86 | `msvc-x86` / `Reconstruction` | Python interpreter check; `bf2_run_checks`; `bf2_editor_run_checks`; `bf2_w32ded`; `bf2_aidll`; with a usable D3DX source: `bf2_client` and plugins, OpenAL Soft, `bf2_editor` and plugins, then `dumpbin /dependents /imports` of the client's `BF2.exe`, `RendDX9.dll`, `TextureAtlasBuilder.dll` and `BF2OpenAL.dll` and of the editor's `BF2Editor.exe`, `RendDX9.dll` and `TextureAtlasBuilder.dll`, and the embedded manifests of `BF2.exe` and `BF2Editor.exe` (`mt.exe`), in the log |
+| Windows 2022, MSVC x86 | `msvc-x86` / `Reconstruction` | Python interpreter check; `bf2_run_checks`; `bf2_editor_run_checks`; `bf2_w32ded`; `bf2_aidll`; with a usable D3DX source: `bf2_editor` and plugins, then editor import and manifest listings. Client/plugins, OpenAL Soft and client listings only with `windows_x86_client: true` |
 | Windows 2022, MSVC x64 | `msvc-x64` / `Release` | Python interpreter check; strict `bf2_w64ded` and `bf2_aidll` links; AI export listing and staged-copy comparison; with a usable D3DX source: `bf2_client` and plugins, OpenAL Soft, then `dumpbin /dependents /imports` of `BF2.exe`, `RendDX9.dll`, `TextureAtlasBuilder.dll` and `BF2OpenAL.dll`, and the embedded manifest of `BF2.exe` (`mt.exe`), in the log |
 | Ubuntu 22.04, GCC x64 | `linux-x64` / `RelWithDebInfo` | Strict `bf2` link; `dice_py_check_run`; the Linux server build artifact |
 | Ubuntu 22.04 OCI SDK, GCC 15.2 x64 | `linux-client` / `Release` | Native client strict link and focused checks; runtime audit; Qt setup build/tests and packaged UI smoke; Linux client application archive |
@@ -42,16 +53,15 @@ retail binaries are required for compilation.
 The client and editor renderer plugins need the
 [April 2005 DirectX SDK or the D3DX fallback](building.md#d3dx-without-the-directx-sdk).
 Both Windows jobs probe with `Code\Build\dxsdk.cmd <arch> fallback`. When neither
-source is usable, the job posts a notice, skips the client (and the editor on x86),
+source is usable, the job posts a notice, skips the requested client and the x86 editor,
 and packages only its server. Otherwise it builds and packages those images. In a
 release run a missing D3DX source fails the job instead
 ([D3DX in release runs](#d3dx-in-release-runs)).
 
-Windows ships both clients. Both bundle OpenAL Soft as `BF2OpenAL.dll` (see below). The x86
-client takes retail's other 32-bit companions from the game folder (D3DX, Bink, PunkBuster).
-The x64 client has **no PunkBuster support**. PunkBuster exists only as 32-bit DLLs, so the x64 client cannot join
-servers that require PunkBuster; use the x86 client for those. An x64 editor package is a
-future goal.
+Windows ships only the x64 client, with OpenAL Soft as `BF2OpenAL.dll` (see below).
+It has **no PunkBuster support**: PunkBuster exists only as 32-bit DLLs, so the
+shipped OpenBF2 client cannot join servers that require it. An x64 editor package
+is a future goal.
 
 The import listing fails the job if any of those images imports `NovintHFX.dll`, or if
 `BF2OpenAL.dll` imports the shared MSVC runtime. The
@@ -81,7 +91,7 @@ the executable's strict link does not prove their completeness.
 Existing engine frontiers, including `swiff-native-as-host`,
 `swiff-host-bodies` and `RW-88`, remain. Green CI establishes only the builds and focused
 checks above, not complete symbol recovery, production startup, loading, joining or
-playability. CI builds and packages both Windows clients when D3DX is usable;
+playability. CI builds and packages the Windows x64 client when D3DX is usable;
 the x64 editor target exists but is not built by CI. The Linux client matrix leg
 builds the Vulkan client and graphical installer; there is no Linux editor job.
 
@@ -99,11 +109,11 @@ from them.
 | Asset | Contents |
 | --- | --- |
 | `openbf2-macos.dmg` | `OpenBF2.app`: the setup assistant and launcher with the universal (arm64 + x86_64) client; the app carries its own instructions |
-| `openbf2-windows-setup.exe` | the Windows installer: the setup assistant and launcher (kr4uzi/openbf2-setup) with both clients, installed for the current user without administrator rights; it installs the game from the user's disc. Release runs sign it when signing is configured ([Windows signing](#windows-signing)) |
-| `openbf2-windows.zip` | `x64\` the x64 client, `x86\` the x86 client, `server\` the x86 dedicated server, `editor\` the x86 editor, `licenses\`, `LICENSE`, `README.txt`, `build-info.json`; release runs sign its programs and DLLs when signing is configured ([Windows signing](#windows-signing)) |
+| `openbf2-windows-setup.exe` | the Windows installer: the setup assistant and launcher (kr4uzi/openbf2-setup) with the x64 client, installed for the current user without administrator rights; it installs the game from the user's disc and supplies 64-bit `d3dx9_25.dll`. Release runs sign it when signing is configured ([Windows signing](#windows-signing)) |
+| `openbf2-windows.zip` | `x64\` the x64 client, `server\` the x86 dedicated server, `editor\` the x86 editor, `licenses\`, `LICENSE`, `README.txt`, `build-info.json`; no 64-bit `d3dx9_25.dll` (required separately for the client). Release runs sign its programs and DLLs when signing is configured ([Windows signing](#windows-signing)) |
 | `openbf2-linux.zip` | the x64 dedicated server: `bf2`, `libdice_py.so`, `libaidll.so`, `licenses/`, `LICENSE`, `README.txt`, `build-info.json` |
 | `openbf2-linux-x86_64-client.tar.gz` | `OpenBF2/`: the Qt installer/launcher, native Vulkan client, bundled runtime, setup manifests, licenses and checked provenance; no game media or user profiles |
-| `openal-soft-1.25.2.tar.bz2` | the LGPL source of both Windows clients' `BF2OpenAL.dll` ([OpenAL Soft](#openal-soft-in-the-windows-clients)) |
+| `openal-soft-1.25.2.tar.bz2` | the LGPL source of the Windows client's `BF2OpenAL.dll` ([OpenAL Soft](#openal-soft-in-the-windows-clients)) |
 
 Each asset has a `.sha256` beside it. Releases do not carry the per-architecture Windows ZIPs,
 the x64 Windows server (PunkBuster's server library exists only as 32-bit `pbsv.dll`), the
@@ -111,12 +121,10 @@ macOS ZIPs or the macOS server. The Windows package's tree:
 
 ```text
 openbf2-windows/
-  (each of x64/, x86/, server/, editor/ also holds its architecture's vcruntime140*.dll and
+  (each of x64/, server/, editor/ also holds its architecture's vcruntime140*.dll and
    msvcp140*.dll, the app-local Visual C++ runtime)
   x64/       BF2.exe, dice_py.dll, RendDX9.dll, SwiffPlayer.dll, BF2Audio.dll,
              TextureAtlasBuilder.dll, aidll.dll, BF2OpenAL.dll, OpenAL-Soft-NOTICE.txt
-  x86/       BF2.exe, dice_py.dll, RendDX9.dll, SwiffPlayer.dll, BF2Audio.dll,
-             TextureAtlasBuilder.dll, BF2VoipServer.dll, BF2OpenAL.dll, OpenAL-Soft-NOTICE.txt
   server/    bf2_w32ded.exe, dice_py.dll, AIDLL_w32ded.dll, BF2VoipServer_w32ded.dll
   editor/    BF2Editor.exe, dice_py.dll, RendDX9.dll, TextureAtlasBuilder.dll, BF2VoipServer.dll
   licenses/  Python, zlib, Minizip, TinyXML, RSA MD5, GameSpy; libogg, libvorbis, gameswf
@@ -125,7 +133,7 @@ openbf2-windows/
   LICENSE  README.txt  build-info.json
 ```
 
-`package_release.py --release windows --packages-dir <dir>` builds it from the four per-role
+`package_release.py --release windows --packages-dir <dir>` builds it from the three per-role
 ZIPs below `<dir>` (searched recursively, so each CI artifact can keep its own folder). It
 checks each ZIP against its `.sha256`, its `build-info.json` revision and the SHA-256 of every
 runtime file, and refuses unknown entries. Runtime files go to the component's folder. Licence
@@ -133,8 +141,8 @@ files are merged into one `licenses/` and must be identical wherever two compone
 same one. Each client's `OpenAL-Soft-NOTICE.txt` stays beside its `BF2OpenAL.dll`. The OpenAL
 Soft tarball must match the SHA-256 in those notices; when both legs supply a copy, the copies
 must be identical. The combined `README.txt` merges the per-role READMEs: contents, Visual C++
-runtime included per architecture, the x64 client's 64-bit `d3dx9_25.dll`, PunkBuster only with the x86
-client, CD keys, install commands per folder, the server settings, the editor's dependencies,
+runtime included per architecture, the separately required 64-bit `d3dx9_25.dll`, no PunkBuster
+joining, CD keys, install commands per folder, the server settings, the editor's dependencies,
 the link contracts and the licence list. `build-info.json` records the revision, the source
 URL, `windows_signing` (`certum` or `not configured`; all components must agree), each component (folder, per-role package, link contract, Visual C++
 runtime folder) and the
@@ -143,17 +151,29 @@ written. The `Windows package` job runs it on Ubuntu after both Windows jobs and
 `release-windows` artifact; on release runs it also waits for the `Windows installer` job and, when that job signed,
 takes the ZIPs it signed ([Windows signing](#windows-signing)).
 
+All three setup checkouts are pinned to `c9e9994b5ec509fa1f115d530f263677f4e22c97`
+in `build.yml` (Windows installer, macOS app, Linux `LINUX_SETUP_REVISION`).
 The setup app carries the OpenBF2 release as its version. On a tag or release run the three jobs that build it
 (the Windows installer, the macOS app and the Linux client) take the tag without its `v` (`v0.3.0-rc2` gives
-`0.3.0-rc2`) and hand it to the setup's release script: `SETUP_VERSION` in the environment, on Windows also
-`-Version`. Windows shows it for the installed app, macOS as the app's version, and the Linux package records it
+`0.3.0-rc2`) and hand it to the setup's release script as `OPENBF2_RELEASE` in the
+environment (passed through Podman for Linux). Windows also accepts `-Release RELEASE`;
+CI uses the environment. Windows shows it for the installed app, macOS as the app's version, and the Linux package records it
 in `release.json`. Other runs hand over nothing, and the setup uses its fallback `0.0.0-dev`.
 
-The `Windows installer` job builds `openbf2-windows-setup.exe` from both legs' client packages with the setup
+The `Windows installer` job builds `openbf2-windows-setup.exe` from the x64 client package with the setup
 app's own release script (`windows/build-release.ps1` in kr4uzi/openbf2-setup, at the pinned revision) and uploads
 the `release-windows-setup` artifact. Its toolchain comes from the setup's `ci/fetch-dependencies.sh` (pinned
-versions and hashes, including DXSETUP's files from Microsoft's DirectX June 2010 redist and Inno Setup). Release
-runs need both clients; other runs without one skip the installer with a notice. Release runs sign the installer
+versions and hashes, including six files from Microsoft's DirectX June 2010 redist and Inno Setup).
+The invocation is `windows\build-release.ps1 CLIENT_X64_DIR OUTPUT.exe [BUILD_DIR] [-Release RELEASE] [-Sign]`.
+All printed `-D` options become environment variables, including `SETUP_DIRECTX_REDIST`,
+which is mandatory with `SETUP_ISCC`. The six DirectX files are `DXSETUP.exe`, `DSETUP.dll`,
+`dsetup32.dll`, `dxupdate.cab`, `dxdllreg_x86.cab` and `Apr2005_d3dx9_25_x64.cab`, as
+Microsoft's redistribution terms require. This toolchain directory is not cached in the
+workflow; the pinned fetcher refreshes an older folder missing `dxdllreg_x86.cab`.
+The installer shows Microsoft's DirectX runtime licence and extracts the cab's 64-bit
+`d3dx9_25.dll` into `x64\` without administrator rights. It does not run DXSETUP or
+extract the DLL from the disc. It removes an older installation's `x86\` client folder.
+Release runs need the x64 client; other runs without it skip the installer with a notice. Release runs sign the installer
 and everything in it when signing is configured ([Windows signing](#windows-signing)).
 
 `--release linux` does the same for the server in the downstream `Linux package` job (`release-linux`). The
@@ -168,11 +188,11 @@ and is not attached to releases.
 
 #### D3DX in release runs
 
-The Windows release package needs both clients and the editor, so a release run fails at the
+The Windows release package needs the x64 client and x86 editor, so a release run fails at the
 D3DX probe when neither D3DX source is usable, with an error annotation, and nothing is
 attached. The packager without `--allow-missing` refuses a missing component too, and the
-release job checks that `openbf2-windows.zip` holds all four executables, each with
-`vcruntime140.dll` and `msvcp140.dll` beside it, and no `omitted` list.
+release job checks that `openbf2-windows.zip` holds all three executables, each with
+`vcruntime140.dll` and `msvcp140.dll` beside it, no x86 client folder, and no `omitted` list.
 A server-only archive under the same name would quietly ship a different product. The D3DX
 fallback lives in the repository (`Code/RendDX9Abi`), so a release run without a D3DX source
 points to a repository or configuration fault (for example `BF2_D3DX=sdk`). Fix it and publish
@@ -190,14 +210,15 @@ file to exist and be nonempty. It uses explicit manifests rather than copying ou
 directories, so test executables, import libraries, maps, PDBs, and any locally staged
 retail companions are excluded. `--omit ROLE` (repeatable) skips one package of the
 selected platform, for example `--omit client`; every other role stays
-required. CI passes it for the client and editor only when neither D3DX source is usable.
+required. CI always omits the x86 client unless `windows_x86_client` is enabled, and
+omits requested clients and the editor when neither D3DX source is usable.
 Every Windows package also carries the app-local Visual C++ runtime beside its executable
 (below the table); the table lists the OpenBF2 files only.
 
 | ZIP filename | Runtime contents | Release package |
 | --- | --- | --- |
 | `openbf2-windows-x86-server.zip` | `bf2_w32ded.exe`, `dice_py.dll`, `AIDLL_w32ded.dll`, `BF2VoipServer_w32ded.dll` | `openbf2-windows.zip`, `server\` |
-| `openbf2-windows-x86-client.zip` | `BF2.exe`, `dice_py.dll`, `RendDX9.dll`, `SwiffPlayer.dll`, `BF2Audio.dll`, `TextureAtlasBuilder.dll`, `BF2VoipServer.dll`, `BF2OpenAL.dll` (OpenAL Soft) | `openbf2-windows.zip`, `x86\` |
+| `openbf2-windows-x86-client.zip` (opt-in only) | `BF2.exe`, `dice_py.dll`, `RendDX9.dll`, `SwiffPlayer.dll`, `BF2Audio.dll`, `TextureAtlasBuilder.dll`, `BF2VoipServer.dll`, `BF2OpenAL.dll` (OpenAL Soft) | none; legacy CI/local artifact only |
 | `openbf2-windows-x86-editor.zip` | `BF2Editor.exe`, `dice_py.dll`, editor `RendDX9.dll`, `TextureAtlasBuilder.dll`, `BF2VoipServer.dll` | `openbf2-windows.zip`, `editor\` |
 | `openbf2-windows-x64-server.zip` | `bf2_w64ded.exe`, `dice_py.dll`, `aidll.dll` | none |
 | `openbf2-windows-x64-client.zip` | `BF2.exe`, `dice_py.dll`, `RendDX9.dll`, `SwiffPlayer.dll`, `BF2Audio.dll`, `TextureAtlasBuilder.dll`, `aidll.dll`, `BF2OpenAL.dll` (OpenAL Soft); no PunkBuster, so it cannot join servers that require it | `openbf2-windows.zip`, `x64\` |
@@ -220,7 +241,7 @@ includes `FFmpeg-COPYING.LGPLv2.1.txt` alongside the other dependency notices.
 
 `[CHOSEN, not recovered]` The Windows images use the shared MSVC runtime (`/MD`): the executable,
 `dice_py.dll` and the plugins share one CRT heap, so a static runtime (`/MT`) is not an option.
-A clean Windows has no `MSVCP140.dll`, so every Windows package (both clients, both servers, the
+A clean Windows has no `MSVCP140.dll`, so every Windows package (built clients, both servers, the
 editor) carries the Visual C++ runtime app-local, beside its executable, as retail shipped
 `MSVCR71.dll` in the game folder. No Visual C++ redistributable needs to be installed.
 
@@ -247,9 +268,9 @@ editor) carries the Visual C++ runtime app-local, beside its executable, as reta
 ### OpenAL Soft in the Windows clients
 
 `[CHOSEN, not recovered]` Retail's `BF2OpenAL.dll` is Creative's 32-bit OpenAL wrapper, renamed.
-An x64 process cannot load it. Both Windows client packages, x86 and x64, therefore carry an
+An x64 process cannot load it. The Windows x64 client package (and the opt-in x86 artifact) carries an
 unmodified [OpenAL Soft](https://openal-soft.org) build under that name, beside `BF2.exe`, so
-both clients use the same provider. `BF2.exe` runs from the package folder and Windows searches
+both builds use the same provider. `BF2.exe` runs from the package folder and Windows searches
 the application folder first, so the x86 client takes the bundled DLL, not the game folder's
 retail copy. The default
 audio providers ("Software Audio", "Hardware Audio", "+ EAX") load it. OpenAL Soft maps
@@ -267,10 +288,10 @@ their legacy device names to its default device and implements the EAX extension
   the result per architecture (`out/build/ci-<arch>/openal-soft`), keyed on the script.
 - **LGPL.** Each client package contains `licenses/OpenAL-Soft-COPYING.txt` and
   `OpenAL-Soft-NOTICE.txt` (version, source URL and SHA-256, build options, how to replace the
-  DLL); in `openbf2-windows.zip` the notices are `x64\OpenAL-Soft-NOTICE.txt` and
-  `x86\OpenAL-Soft-NOTICE.txt`. The packager writes the exact source tarball and its `.sha256`
-  beside the ZIP. Both legs build from the same pinned file; the Windows package job checks that
-  the copies match and releases attach one.
+  DLL); in `openbf2-windows.zip` the notice is `x64\OpenAL-Soft-NOTICE.txt`.
+  The packager writes the exact source tarball and its `.sha256` beside the ZIP.
+  When an opt-in x86 build supplies another copy, the Windows package job checks that
+  the copies match; releases attach one.
 - **Local builds.** In the developer prompt of the target architecture, run
   `python Code/Build/build_openal_soft.py --arch <x86|x64> --stage-dir <build>/openal-soft
   --work-dir <scratch> --client-dir <build>/bin_client` before packaging that client. Packaging
@@ -341,7 +362,7 @@ platform and its folders. The procedures below are intentional packaging policy
 ### Windows: `openbf2-windows.zip`
 
 1. Extract the archive to `C:\OpenBF2`, which gives `C:\OpenBF2\openbf2-windows` with the
-   `x64\`, `x86\`, `server\` and `editor\` folders. Keep every DLL beside its EXE and do not
+   `x64\`, `server\` and `editor\` folders. Keep every DLL beside its EXE and do not
    move files between folders. Each folder carries the Visual C++ runtime of its
    architecture, so no redistributable needs to be installed. Supply the client/editor
    dependencies listed below.
@@ -358,7 +379,6 @@ platform and its folders. The procedures below are intentional packaging policy
 
    ```bat
    "C:\OpenBF2\openbf2-windows\x64\BF2.exe" +modPath mods/bf2 +fullscreen 0
-   "C:\OpenBF2\openbf2-windows\x86\BF2.exe" +modPath mods/bf2 +fullscreen 0
    "C:\OpenBF2\openbf2-windows\editor\BF2Editor.exe" +loadMod bf2
    "C:\OpenBF2\openbf2-windows\server\bf2_w32ded.exe" +modPath mods/bf2
    ```
@@ -370,16 +390,16 @@ A shortcut uses that command as **Target** and the game/server installation root
 CI does not package it. `+modPath` selects the mod; it does not relocate the root Python
 files. These steps replace no original EXE or DLL. To return to retail, launch the
 original executable or shortcut. Do not copy retail engine plugins into the package.
-For the x86 client and editor, the original game folder supplies `binkw32.dll` and
-`d3dx9_25.dll` (and the x86 client's PunkBuster `pb\` folder) through the working directory
-where required. The editor also takes `BF2OpenAL.dll` from there. The x86 client uses its
-bundled OpenAL Soft `BF2OpenAL.dll`. No package needs
+For the x86 editor, the original game folder supplies `binkw32.dll`, `d3dx9_25.dll`
+and `BF2OpenAL.dll` through the working directory where required. No package needs
 `NovintHFX.dll`: the Novint Falcon is archived (`Code/Archive/NovintFalcon`). The x64
-client uses none of the game folder's 32-bit DLLs. It needs the 64-bit `d3dx9_25.dll`
-from the DirectX End-User Runtime ([Native x64 client](building.md#native-x64-client)). Sound
+client uses none of the game folder's 32-bit DLLs. **The ZIP does not include 64-bit
+`d3dx9_25.dll`: the client will not start unless it is beside `BF2.exe` or in `System32`.**
+Use the OpenBF2 installer, which supplies it without administrator rights, or Microsoft's
+DirectX End-User Runtime ([Native x64 client](building.md#native-x64-client)). Sound
 uses the packaged `BF2OpenAL.dll` (OpenAL Soft, see above). The x64 client has no
-PunkBuster: for servers that require it, use the x86 client.
-Both clients read CD keys from the retail registry (all-users installs) or from a per-user
+PunkBuster support and cannot join servers that require it; the x86 client is no longer shipped.
+The client reads CD keys from the retail registry (all-users installs) or from a per-user
 `%LOCALAPPDATA%\OpenBF2\Registry.dat` ([client registry file](registry-file.md)).
 This setup was checked against the code, without a runtime test here.
 
@@ -468,10 +488,10 @@ The macOS client and server ZIPs are development artifacts, not release assets.
    saving a draft does not. A tag push by itself starts no workflow.
 3. The workflow rebuilds that tagged commit, then, only after every platform succeeds,
    attaches exactly the [release assets](#release-assets): `openbf2-macos.dmg`,
-   `openbf2-windows.zip`, `openbf2-linux.zip`, `openbf2-linux-x86_64-client.tar.gz`
+   `openbf2-windows-setup.exe`, `openbf2-windows.zip`, `openbf2-linux.zip`, `openbf2-linux-x86_64-client.tar.gz`
    and the OpenAL Soft source tarball, each with
    its `.sha256`. It downloads only the `release-*` artifacts, checks every checksum, refuses
-   any other file, and checks that the Windows package holds both clients, the server and the
+   any other file, and checks that the Windows package holds the x64 client, the x86 server and the
    editor ([D3DX in release runs](#d3dx-in-release-runs)). Re-running the release workflow
    replaces the same named assets on that release; it never creates or edits a release's notes.
    Assets of earlier releases under other names (per-role ZIPs, `openbf2-macos-app.dmg`) stay

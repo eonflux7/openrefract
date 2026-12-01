@@ -7,6 +7,11 @@ It should be indistinguishable from retail and provide all the features retail d
 This is an independent reconstruction in progress. Parts of the engine remain incomplete;
 successful compilation or a diagnostic executable does not establish a playable game.
 
+Windows packages ship the x64 client only, so they cannot join PunkBuster servers.
+The plain `openbf2-windows.zip` also contains the x86 server and editor, but omits
+64-bit `d3dx9_25.dll`, which the client needs to start. Use the Windows installer
+to supply it, or provide the DLL separately. See [packages and setup](docs/ci-releases.md#release-assets).
+
 ## Start here
 
 - [Getting started](docs/getting-started.md): toolchains, build targets, and runtime setup.

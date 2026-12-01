@@ -318,7 +318,9 @@ class PackageReleaseTests(unittest.TestCase):
                             self.assertNotIn("No PunkBuster", readme)
                         elif role == "client":
                             self.assertIn("cannot join servers that require PunkBuster", readme)
-                            self.assertIn("Use the x86\n   client for those", readme)
+                            self.assertIn("ships the x86 client", readme)
+                            self.assertIn("not include 64-bit d3dx9_25.dll", readme)
+                            self.assertIn("client will not start without it", readme)
                             for entry in ("64-bit d3dx9_25.dll", "bundled 64-bit BF2OpenAL.dll", "OpenAL-Soft-NOTICE.txt",
                                           "Checked against the code",
                                           "not runtime-tested here"):
@@ -385,8 +387,6 @@ class PackageReleaseTests(unittest.TestCase):
 WINDOWS_RUNTIME = {
     "x64": {"BF2.exe", "dice_py.dll", "RendDX9.dll", "SwiffPlayer.dll", "BF2Audio.dll",
             "TextureAtlasBuilder.dll", "aidll.dll", "BF2OpenAL.dll"} | VC_RUNTIME["x64"],
-    "x86": {"BF2.exe", "dice_py.dll", "RendDX9.dll", "SwiffPlayer.dll", "BF2Audio.dll",
-            "TextureAtlasBuilder.dll", "BF2VoipServer.dll", "BF2OpenAL.dll"} | VC_RUNTIME["x86"],
     "server": {"bf2_w32ded.exe", "dice_py.dll", "AIDLL_w32ded.dll", "BF2VoipServer_w32ded.dll"} | VC_RUNTIME["x86"],
     "editor": {"BF2Editor.exe", "dice_py.dll", "RendDX9.dll", "TextureAtlasBuilder.dll",
                "BF2VoipServer.dll"} | VC_RUNTIME["x86"],
@@ -484,19 +484,19 @@ class ReleasePackageTests(unittest.TestCase):
                          (hashlib.sha256(source.read_bytes()).hexdigest() + "  " + source.name + "\n").encode("ascii"))
         contents, metadata, readme = self.read("openbf2-windows")
         runtime = {folder + "/" + name for folder, names in WINDOWS_RUNTIME.items() for name in names}
-        notices = {"x64/OpenAL-Soft-NOTICE.txt", "x86/OpenAL-Soft-NOTICE.txt"}
+        notices = {"x64/OpenAL-Soft-NOTICE.txt"}
         self.assertEqual(set(contents), runtime | notices | WINDOWS_LICENCES | {"README.txt", "build-info.json"})
         # Each folder holds its own leg's binaries, byte for byte.
         self.assertEqual(contents["x64/BF2.exe"][1], b"synthetic fixture: windows-x64 BF2.exe")
-        self.assertEqual(contents["x86/BF2.exe"][1], b"synthetic fixture: windows-x86 BF2.exe")
+        self.assertFalse(any(entry.startswith("x86/") for entry in contents))
+        self.assertNotIn("x64/d3dx9_25.dll", contents)
         self.assertEqual(contents["server/dice_py.dll"][1], b"synthetic fixture: windows-x86 dice_py.dll")
         # Each folder carries the Visual C++ runtime of its architecture.
-        for folder, arch in (("x64", "x64"), ("x86", "x86"), ("server", "x86"), ("editor", "x86")):
+        for folder, arch in (("x64", "x64"), ("server", "x86"), ("editor", "x86")):
             for entry in VC_RUNTIME[arch]:
                 self.assertEqual(contents[folder + "/" + entry][1],
                                  (self.vc_redist / arch / "Microsoft.VC143.CRT" / entry).read_bytes())
         self.assertIn("any other\n64-bit OpenAL Soft build", contents["x64/OpenAL-Soft-NOTICE.txt"][1].decode())
-        self.assertIn("any other\n32-bit OpenAL Soft build", contents["x86/OpenAL-Soft-NOTICE.txt"][1].decode())
         for notice in notices:
             self.assertIn("OpenAL-Soft-COPYING.txt in the package's licenses folder", contents[notice][1].decode())
         self.assertEqual(metadata["package"], "openbf2-windows")
@@ -508,36 +508,34 @@ class ReleasePackageTests(unittest.TestCase):
         for entry, digest in metadata["runtime_files"].items():
             self.assertEqual(hashlib.sha256(contents[entry][1]).hexdigest(), digest)
         self.assertEqual([(c["folder"], c["package"], c["link_contract"]) for c in metadata["components"]], [
-            ("x64", "openbf2-windows-x64-client", "strict"), ("x86", "openbf2-windows-x86-client", "strict"),
+            ("x64", "openbf2-windows-x64-client", "strict"),
             ("server", "openbf2-windows-x86-server", "strict"), ("editor", "openbf2-windows-x86-editor", "strict"),
         ])
         self.assertEqual([c["vc_runtime"] for c in metadata["components"]],
-                         ["14.44.35112/{}/Microsoft.VC143.CRT".format(arch) for arch in ("x64", "x86", "x86", "x86")])
-        # The facts of the four per-role READMEs, merged.
+                         ["14.44.35112/{}/Microsoft.VC143.CRT".format(arch) for arch in ("x64", "x86", "x86")])
+        # The facts of the three per-role READMEs, merged.
         for text in (
             "OpenBF2: openbf2-windows", "Source revision: " + "a" * 40, "does not contain a\nBattlefield 2 installation",
             "Do not mix rebuilt client/editor engine plugins with retail engine plugins",
-            "x64\\", "x86\\", "server\\", "editor\\", "licenses\\", "build-info.json",
+            "x64\\", "server\\", "editor\\", "licenses\\", "build-info.json",
             "Microsoft Visual C++ runtime is included", "vcruntime140*.dll and msvcp140*.dll",
-            "x64 in x64\\", "x86 in x86\\, server\\ and editor\\", "no Visual C++ redistributable",
+            "x64 in x64\\", "x86 in server\\ and editor\\", "no Visual C++ redistributable",
             "The UCRT (api-ms-win-crt-*.dll) is part of\n  Windows 10/11",
             "licenses\\Microsoft-VC-Runtime.txt", "Microsoft Visual C++ runtime DLLs in every folder",
-            "not code-signed", "PunkBuster works only with the x86 client",
+            "not code-signed", "Only the x64 client ships; it cannot join servers that require PunkBuster",
+            "This ZIP does not include 64-bit d3dx9_25.dll: the client will not start",
+            "The OpenBF2 installer supplies it",
             "64-bit d3dx9_25.dll", "%LOCALAPPDATA%\\OpenBF2\\Registry.dat", "docs/registry-file.md",
             "other than 16567", "do not establish loading, joining or gameplay",
             'cd /d "C:\\Games\\Battlefield 2"', 'cd /d "C:\\Games\\Battlefield 2 Server"',
             'x64 client:\n      "C:\\OpenBF2\\openbf2-windows\\x64\\BF2.exe" +modPath mods/bf2 +fullscreen 0',
-            '"C:\\OpenBF2\\openbf2-windows\\x86\\BF2.exe" +modPath mods/bf2 +fullscreen 0',
             '"C:\\OpenBF2\\openbf2-windows\\server\\bf2_w32ded.exe" +modPath mods/bf2',
             '"C:\\OpenBF2\\openbf2-windows\\editor\\BF2Editor.exe" +loadMod bf2',
             "+tutorialMessages 0", "Start in", "No original EXE or DLL is replaced", "+modPath selects a mod",
             "pylib-2.3.4.zip",
             # x64 client
             "does not use the game folder's 32-bit DLLs", "bundled 64-bit BF2OpenAL.dll",
-            "x64\\OpenAL-Soft-NOTICE.txt", "cannot join servers that require PunkBuster", "Use the x86\n   client for those",
-            # x86 client
-            "binkw32.dll, d3dx9_25.dll and PunkBuster's\n   pb\\ folder", "x86\\OpenAL-Soft-NOTICE.txt",
-            "application folder first", "the x86 folder",
+            "x64\\OpenAL-Soft-NOTICE.txt", "cannot join servers that require PunkBuster", "ships the x86 client",
             "Checked against the code; not runtime-tested here",
             # server
             "stock mods/bf2/Settings/ServerSettings.con", "mods/bf2/Settings/maplist.con",
@@ -545,7 +543,7 @@ class ReleasePackageTests(unittest.TestCase):
             # editor
             "Bink, d3dx9_25 and an\n   OpenAL provider", "BF2OpenAL.dll\n   through the working directory",
             # link contracts
-            "Every executable links strictly", "x86\\BF2VoipServer.dll", "server\\BF2VoipServer_w32ded.dll",
+            "Every executable links strictly", "server\\BF2VoipServer_w32ded.dll",
             "editor\\BF2VoipServer.dll", "independent diagnostic /FORCE\n   links",
             "server\\AIDLL_w32ded.dll) also retains\n   its diagnostic /FORCE link",
             "does not establish side-DLL completeness",
@@ -660,27 +658,40 @@ class ReleasePackageTests(unittest.TestCase):
         self.assertEqual({path.name for path in self.output.iterdir()},
                          {"openbf2-windows.zip", "openbf2-windows.zip.sha256"})
         contents, metadata, readme = self.read("openbf2-windows")
-        self.assertEqual(metadata["omitted"], ["x64", "x86", "editor"])
+        self.assertEqual(metadata["omitted"], ["x64", "editor"])
         self.assertEqual(set(metadata["runtime_files"]), {"server/" + name for name in WINDOWS_RUNTIME["server"]})
         self.assertEqual({entry for entry in contents if "/" in entry and not entry.startswith("licenses/")},
                          {"server/" + name for name in WINDOWS_RUNTIME["server"]})
-        self.assertIn("This CI build lacks x64\\, x86\\, editor\\", readme)
-        self.assertIn("Release packages always contain all four folders", readme)
+        self.assertIn("This CI build lacks x64\\, editor\\", readme)
+        self.assertIn("Release packages always contain all three folders", readme)
         for text in ("x64\\BF2.exe", "editor\\BF2Editor.exe", "OpenAL-Soft-NOTICE.txt", "openal-soft-"):
             self.assertNotIn(text, readme)
         self.assertNotIn("licenses/OpenAL-Soft-COPYING.txt", contents)
 
-    def test_windows_release_with_one_client_missing(self):
-        # The legs are independent runners: only the x64 one may lack D3DX.
+    def test_windows_release_without_x86_client(self):
+        # Default CI builds no x86 client; this must still be a complete release, including signing.
+        self.build("windows-x86", omit=("client",))
+        self.build("windows-x64")
+        self.assemble("windows", packages=self.sign())
+        contents, metadata, _ = self.read("openbf2-windows")
+        self.assertNotIn("omitted", metadata)
+        self.assertEqual(metadata["windows_signing"], "certum")
+        self.assertFalse(any(entry.startswith("x86/") for entry in contents))
+        self.assertIn("server/bf2_w32ded.exe", contents)
+        self.assertIn("editor/BF2Editor.exe", contents)
+
+    def test_windows_release_with_x64_client_missing(self):
+        # A legacy x86 artifact cannot substitute for the missing x64 client.
         self.build("windows-x86")
         self.build("windows-x64", omit=("client",))
+        with self.assertRaisesRegex(ValueError, "a windows release needs every component"):
+            self.assemble("windows")
         self.assemble("windows", allow_missing=True)
         contents, metadata, readme = self.read("openbf2-windows")
         self.assertEqual(metadata["omitted"], ["x64"])
-        self.assertIn("x86/OpenAL-Soft-NOTICE.txt", contents)
+        self.assertNotIn("x86/OpenAL-Soft-NOTICE.txt", contents)
         self.assertNotIn("licenses/FFmpeg-COPYING.LGPLv2.1.txt", contents)
-        # The x86 leg's copy of the OpenAL Soft source serves the release.
-        self.assertTrue((self.output / "openal-soft-0.0.0.tar.bz2").is_file())
+        self.assertFalse((self.output / "openal-soft-0.0.0.tar.bz2").exists())
 
     def test_release_inputs_are_verified(self):
         self.build("windows-x86")

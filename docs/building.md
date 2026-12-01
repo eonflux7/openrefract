@@ -31,9 +31,18 @@ Paths below are relative to the selected CMake build directory.
 | `msvc-x64` | `bf2_aidll` | `bin_client/aidll.dll`; staged into `bin_w64ded/` | Strict; native AI image, pending MSVC validation |
 | `msvc-x64` | `bf2_editor` | `bin_editor/BF2Editor.exe` | Strict; voice dependency fix awaits VM verification |
 
-The Windows release package, `openbf2-windows.zip`, ships both Windows clients (`x64\`,
-`x86\`), the x86 dedicated server (`server\`) and the x86 editor (`editor\`). An x64 editor
-package is a future goal.
+The Windows release package, `openbf2-windows.zip`, ships the x64 client (`x64\`),
+the x86 dedicated server (`server\`) and the x86 editor (`editor\`). The ZIP does not
+include 64-bit `d3dx9_25.dll`: the client needs it beside `BF2.exe` or in `System32`
+to start. The Windows installer supplies it without administrator rights.
+The shipped client cannot join PunkBuster servers. An x64 editor package is a future goal.
+
+`[CHOSEN, not recovered]` Owner decision 2026-12-01: CI defaults the x86 client off,
+and releases do not ship it. Its source, `msvc-x86` preset and explicit `bf2_client`
+target remain buildable locally. Manual CI's `windows_x86_client` input is the single
+default-off switch for its client/plugins, OpenAL Soft, checks and per-role artifact
+on non-release refs; published releases and `v*` tags always keep it off. The x86
+server, editor, AI/voice DLLs and engine/editor checks retain their existing builds.
 
 The x86 preset uses `Reconstruction` with `BUILD_TESTING=ON`. Windows x64 uses `Release`;
 Linux uses `RelWithDebInfo`; both default to `BUILD_TESTING=OFF`. The client and editor
@@ -384,7 +393,7 @@ build tree, and can be mixed only with each other.
 - **PunkBuster.** Not supported. PunkBuster exists only as 32-bit DLLs (`pbcl.dll`,
   `pbsv.dll`), and an x64 process cannot load them, so the x64 client takes the
   "PunkBuster Client Not Installed" path. It **cannot join servers that require PunkBuster**;
-  use the x86 client for those.
+  the x86 client is no longer shipped.
 - **Movies.** `binkw32.dll` exists only as a 32-bit DLL, so the x64 `RendDX9.dll` has no Bink
   import. Each movie is skipped with one log line per movie name (`Video::open(...): movie
   skipped`), through the same failure return the x86 renderer uses when a `.bik` is missing.
@@ -401,6 +410,10 @@ build tree, and can be mixed only with each other.
   provider with a 64-bit `OpenAL32.dll` installed.
 - **D3DX.** The x64 renderer and atlas DLLs import the 64-bit `d3dx9_25.dll`, which the DirectX
   End-User Runtime installs in `System32`. The copy in the game directory is 32-bit.
+  The plain Windows ZIP does not include it and cannot start the client without it.
+  The OpenBF2 installer shows Microsoft's runtime licence and extracts the 64-bit DLL
+  from the June 2010 redist's `Apr2005_d3dx9_25_x64.cab` into `x64\`, without
+  administrator rights; it does not run DXSETUP or extract the DLL from the disc.
   `[CHOSEN, not recovered]` On Windows (x86 and x64), both DLLs delay-load it (`/DELAYLOAD`
   in `renddx9.cmd` and `textureatlasbuilder.cmd`). `BF2Render::init` loads it before the
   window and the renderer. If it is missing, the client shows one message box ("The DirectX 9
