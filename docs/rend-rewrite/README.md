@@ -92,6 +92,11 @@ them, the D3D9 stand-in and the texture bridge from the build (PLAN.md).
   when its description asks (`TextureDesc::srgbView`), since the view can cost a target its
   compression. A sampler made with `SamplerDesc::detailBias` adds the device's detail bias to its
   own; `Device::setDetailBias` waits for the GPU and replaces those samplers at their table indices.
+- Shadow maps (M6.6): a depth attachment writes one layer of an array (`DepthAttachment::layer`); a
+  pipeline takes a depth bias (`PipelineDesc::depthBias*`; the device needs `depthBiasClamp`); a
+  sampler made with `SamplerDesc::compare` is a comparison sampler, read through the table's binding
+  7, which holds every sampler again at the same index (`g_compareSamplers`), since Slang refuses two
+  sampler types on one binding.
 - Debug builds run with the validation layers on; the frame should stay validation-clean.
 
 ## Shaders
@@ -1886,6 +1891,53 @@ begins, at most `scene::kMaxDepthViews` (8).
   view test`, `cull depth view`, `ground select depth view`); the timing file's `gpuscene depth *`
   counts sum the views' culling results.
 
+### Sun shadows
+
+Since M6.6 (`Shadow/Shadow.{h,cpp}`, `Shadow/Blocks.h`, `Shaders/shadow.slang`; M6 decision 2) the
+sun casts through cascaded shadow maps near the camera and the receivers' baked visibility beyond.
+
+- **Cascades.** The camera's view is split along its depth out to the reach by the practical scheme
+  (a share of 0.8 logarithmic from 1 m, `BF2_REND_VK_SHADOW_SPLIT`); on Dalian Plant at high quality
+  the splits fall at 13, 31, 73 and 200 m. Each cascade is an orthographic depth view (M6.5) along the
+  sun around the bounding sphere of its slice, its radius rounded up to 12.5 cm and its centre snapped
+  to whole texels in a basis across the sun that does not turn with the camera: a cascade holds still
+  as the camera moves and turns, and changes size only with the field of view. Each reaches up the sun
+  by the camera's range (at most 1.5 km) beyond its sphere, so the hills and tall statics outside a
+  slice that shade it are drawn. Every caster goes in (statics, trees and their impostors, the
+  scattered plants, the ground, bundled and skinned meshes), every frame, into the layers of one D32F
+  array, through the depth views' passes (`shadow cascade 0` to `3`).
+- **Quality** (`shadow::Quality`; `BF2_REND_VK_SHADOWS=off|low|medium|high` until M6.11 wires the
+  video options): off (no cascades, the baked visibility everywhere, moving objects cast nothing), low
+  3 cascades of 1024² to 150 m (12 MB), medium 4 of 1536² to 175 m (36 MB), high 4 of 2048² to 200 m
+  (64 MB, the default).
+- **The shadow function.** Every receiver of the sun calls `frame.slang`'s `sunVisibility(f, world,
+  normal, pixel, baked)`, which `lighting.slang` takes as `LightInputs::shadow`: the meshes
+  (`meshShade`, with their baked shadow times the instance's sun visibility as `baked`), the ground
+  (its baked sun), the water (the instance's or the ground's), the first-person overlay (its meshes
+  sit in the world: the overlay's frame constants carry the scene's cascades) and, through
+  `sunVisibilityAt` (one comparison at the point), the particles' corners. It reads the finest
+  cascade whose layer holds the point with room for its filter, moves the point along its geometric
+  normal by 1.5 texels of that cascade, and filters with the sun's size: a blocker search (16 taps)
+  over the widest penumbra an occluder within 20 m can cast gives the occluders' mean depth, and the
+  filter radius is the penumbra at that distance (the sun's angular radius, 0.27°, times it), kept
+  within 1.5 and 12 texels; where even the widest penumbra is under two texels (the far cascades)
+  the search is skipped. Both use 16 Poisson taps turned by an interleaved-gradient noise per pixel,
+  moved each frame under temporal anti-aliasing. Across the last 6 % of a layer the next cascade takes
+  over, and over 15 m before the reach the baked visibility. The rasterised side adds a slope bias
+  (`scene::depthViewBiasSlope`, 1.5, `BF2_REND_VK_SHADOW_BIAS`) to every depth view pipeline.
+- **The far mask** is each receiver's own baked visibility: the lightmaps' (the statics' green is
+  the visibility alone, as retail's static shader applies the cosine itself), the instances' sun
+  visibility where there is none (bundled meshes, trees, scattered plants, particles). The terrain's
+  lightmaps carry the visibility times the cosine (M6.1): the retail import divides it out when it
+  stitches them (`compose::Cosine`: each texel's green over the cosine between the sun and the primary
+  heightmap's normal, at least 0.1), so the ground, its plants, the water and the particles that read
+  the stitched map all get the visibility.
+- **Checks.** `BF2_REND_VK_SHADOW_DEBUG=1` tints every surface by the cascade it reads (red, green,
+  blue, yellow; untinted past the reach), in `air`; `BF2_REND_VK_DEPTH_DEBUG=<cascade>` shows a
+  cascade's depth. `tools/rendvk/shadows.txt` holds Dalian Plant's views from the ground and the air,
+  `shadows-cascades.txt` the same tinted, `shadows-spawned.txt` the first person under a roof and in
+  the sun. A timing run of `shadows` gives the cascades' cost.
+
 ### Texture bridge
 
 Every texture the stand-in creates in the default or managed pool gets a GPU copy
@@ -2493,7 +2545,9 @@ Newest last. A decision that replaces an earlier one says so.
   every surface, the water, the particles and the overlay call (no screen-space mask, which would
   need a full depth prepass). Each cascade is fitted with a bounding sphere and snapped to whole
   texels, the splits by the practical scheme (about 0.75) with a short first cascade (about 8 m);
-  casters up-sun of a cascade are kept by depth clamping, the view's culling dropping its near plane.
+  casters up-sun of a cascade are kept by depth clamping, the view's culling dropping its near plane
+  (done instead by pulling each cascade's near plane back by the camera's range, M6.6: D32F keeps a
+  fraction of a millimetre over that depth, so no device feature is needed).
   The cascades are layers of one D32F array (D16 checked in M6.12). Bias is a normal offset scaled by
   the cascade's texel and a small slope-scaled raster bias. Filtering takes the light's size: a
   penumbra from a blocker search and the sun's 0.53°, falling back to plain PCF where the penumbra is

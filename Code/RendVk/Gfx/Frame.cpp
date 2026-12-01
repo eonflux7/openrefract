@@ -432,6 +432,8 @@ bool CommandList::beginPass(const PassDesc& desc)
             return refuse("a depth target that was not made with depthTarget");
         if (desc.depth.readOnly && (desc.depth.depthLoad != LoadOp::load || desc.depth.stencilLoad != LoadOp::load))
             return refuse("a read-only depth target that is not loaded");
+        if (desc.depth.layer >= depth->desc.layers)
+            return refuse("a depth target's layer outside the texture");
         sizes[desc.colourCount] = {depth->desc.width, depth->desc.height};
     }
     const VkExtent2D area = sizes[0];  // the first colour target's, else the depth target's
@@ -474,7 +476,7 @@ bool CommandList::beginPass(const PassDesc& desc)
     {
         const FormatInfo& fi = *formatInfo(depth->desc.format);
         stencil = fi.stencil;
-        const VkImageView view = d.attachmentView(*depth, 0, 0);
+        const VkImageView view = d.attachmentView(*depth, 0, desc.depth.layer);
         if (!view)
             return refuse("no view for a depth target");
         // A read-only target is bound in the layout a sampled depth target rests in (restLayout), so

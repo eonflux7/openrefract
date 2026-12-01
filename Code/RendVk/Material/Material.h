@@ -85,6 +85,10 @@ struct PassDesc
     gfx::CompareOp depthCompare = gfx::CompareOp::greaterEqual;
     bool colourWrites = true;  // false: the shaded targets are bound but never written
     bool depthWrites = true;   // false: depth is tested, never written
+    // The pipelines' depth bias (gfx::PipelineDesc; M6.6: the shadow maps').
+    float depthBiasConstant = 0.0f;
+    float depthBiasSlope = 0.0f;
+    float depthBiasClamp = 0.0f;
     // A pass that blends its own way (since M5.11: the water's dual-source blend) sets `ownBlend`:
     // `blend` then applies to every shaded target in place of the alpha mode's, and depth is
     // written only as depthWrites says.

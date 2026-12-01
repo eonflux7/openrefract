@@ -14,6 +14,8 @@
 //   4  SamplerState[]
 //   5  ByteAddressBuffer[]
 //   6  RWTexture2D[]     one mip of a storage texture (M4.2), written without a declared format
+//   7  SamplerComparisonState[]  binding 4's samplers again, index for index (M6.6): a shader
+//      samples with a comparison sampler (SamplerDesc::compare) through this one
 // The four texture bindings share one index space; the storage binding has its own. Index 0 of
 // each binding is a placeholder, and a freed index points back at it before it is reused, so a
 // stale index reads defined data.
@@ -93,13 +95,14 @@ bool Device::Impl::createTable()
                               p12.maxPerStageDescriptorUpdateAfterBindSampledImages / kTextureBindings});
     tableBuffers = std::min({kWantedBuffers, p12.maxDescriptorSetUpdateAfterBindStorageBuffers,
                              p12.maxPerStageDescriptorUpdateAfterBindStorageBuffers});
-    tableSamplers = std::min({kWantedSamplers, p12.maxDescriptorSetUpdateAfterBindSamplers,
-                              p12.maxPerStageDescriptorUpdateAfterBindSamplers,
+    // Two sampler bindings of this size (4 and 7) hold the same samplers.
+    tableSamplers = std::min({kWantedSamplers, p12.maxDescriptorSetUpdateAfterBindSamplers / 2,
+                              p12.maxPerStageDescriptorUpdateAfterBindSamplers / 2,
                               props.properties.limits.maxSamplerAllocationCount});
     tableStorage = std::min({kWantedStorage, p12.maxDescriptorSetUpdateAfterBindStorageImages,
                              p12.maxPerStageDescriptorUpdateAfterBindStorageImages});
     const uint64_t resources =
-        uint64_t(tableTextures) * kTextureBindings + tableBuffers + tableSamplers + tableStorage;
+        uint64_t(tableTextures) * kTextureBindings + tableBuffers + 2 * uint64_t(tableSamplers) + tableStorage;
     if (tableTextures < kMinTextures || tableBuffers < kMinBuffers || tableSamplers < kMinSamplers ||
         tableStorage < kMinStorage || resources > p12.maxPerStageUpdateAfterBindResources)
     {
@@ -124,6 +127,8 @@ bool Device::Impl::createTable()
     }
     bindings[kBindingSamplers].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
     bindings[kBindingSamplers].descriptorCount = tableSamplers;
+    bindings[kBindingCompareSamplers].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+    bindings[kBindingCompareSamplers].descriptorCount = tableSamplers;
     bindings[kBindingBuffers].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     bindings[kBindingBuffers].descriptorCount = tableBuffers;
     bindings[kBindingStorage].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
@@ -142,7 +147,7 @@ bool Device::Impl::createTable()
 
     const VkDescriptorPoolSize sizes[] = {
         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, tableTextures * kTextureBindings},
-        {VK_DESCRIPTOR_TYPE_SAMPLER, tableSamplers},
+        {VK_DESCRIPTOR_TYPE_SAMPLER, 2 * tableSamplers},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, tableBuffers},
         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, tableStorage},
     };
@@ -535,6 +540,11 @@ VkSampler Device::Impl::makeSampler(const SamplerDesc& desc)
     // Mip 0 only: the Vulkan equivalent of D3D9's mip filter "none".
     info.maxLod = desc.mipFilter == MipFilter::none ? desc.minLod : VK_LOD_CLAMP_NONE;
     info.borderColor = vkBorder(desc.border);
+    if (desc.compare)
+    {
+        info.compareEnable = VK_TRUE;
+        info.compareOp = static_cast<VkCompareOp>(desc.compareOp);  // CompareOp lists Vulkan's order
+    }
     VkSampler sampler = VK_NULL_HANDLE;
     if (!check(vkCreateSampler(device, &info, nullptr, &sampler), "vkCreateSampler"))
         return VK_NULL_HANDLE;
@@ -544,14 +554,19 @@ VkSampler Device::Impl::makeSampler(const SamplerDesc& desc)
 void Device::Impl::writeSampler(uint32_t index, VkSampler sampler)
 {
     VkDescriptorImageInfo image{sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
-    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    write.dstSet = table;
-    write.dstBinding = kBindingSamplers;
-    write.dstArrayElement = index;
-    write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-    write.pImageInfo = &image;
-    vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+    VkWriteDescriptorSet writes[2];
+    for (uint32_t i = 0; i < 2; ++i)
+    {
+        VkWriteDescriptorSet& write = writes[i];
+        write = VkWriteDescriptorSet{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        write.dstSet = table;
+        write.dstBinding = i == 0 ? kBindingSamplers : kBindingCompareSamplers;
+        write.dstArrayElement = index;
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+        write.pImageInfo = &image;
+    }
+    vkUpdateDescriptorSets(device, 2, writes, 0, nullptr);
 }
 
 void Device::setDetailBias(float bias)

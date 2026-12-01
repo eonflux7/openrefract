@@ -24,6 +24,9 @@ struct Push
     float texelX;  // a texel's size in metres (orthographic)
     float texelY;
     float zoom;  // the inset shows the view's middle 1 / zoom
+    uint layer;  // the view's layer of an array target (M6.6)
+    uint array;  // 1: the target is read as an array (g_textures2DArray)
+    uint pad[2];
 };
 
 [[vk::push_constant]] ConstantBuffer<Push> push;
@@ -58,6 +61,8 @@ float viewDistance(float d)
 float depthAt(int2 texel)
 {
     const int2 at = clamp(texel, int2(0, 0), int2(int(push.width) - 1, int(push.height) - 1));
+    if (push.array != 0)
+        return g_textures2DArray[push.depth].Load(int4(at, push.layer, 0)).r;
     return g_textures2D[push.depth].Load(int3(at, 0)).r;
 }
 

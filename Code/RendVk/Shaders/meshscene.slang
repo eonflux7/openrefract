@@ -473,8 +473,10 @@ public MeshBaked meshBaked(FrameConstants f, MeshDraw d, bool present, float2 uv
 // when its part's material takes them, lit by the frame's light with
 // the baked inputs and the instance's visibility, alpha
 // times the draw's opacity, premultiplied (what the blended pipelines expect; the others ignore
-// alpha), through the air (frame.slang).
-public float4 meshShade(FrameConstants f, MeshDraw d, SurfaceInputs s, float3 world, MeshBaked b)
+// alpha), through the air (frame.slang). The sun's share comes from the shadow function (M6.6,
+// frame.slang's sunVisibility) at `pixel` (SV_Position's xy), with the baked shadow times the
+// instance's sun visibility beyond the cascades.
+public float4 meshShade(FrameConstants f, MeshDraw d, SurfaceInputs s, float3 world, float2 pixel, MeshBaked b)
 {
     SurfaceInputs lit = s;
     lit.occlusion *= b.occlusion * d.skyVisibility;
@@ -486,7 +488,7 @@ public float4 meshShade(FrameConstants f, MeshDraw d, SurfaceInputs s, float3 wo
     if ((d.partFlags & kPartDecals) != 0)
         applyDecals(f, world, d.instance, (d.instanceFlags & kInstanceWorldDecals) != 0, lit);
     LightInputs li;
-    li.shadow = b.shadow * d.sunVisibility;
+    li.shadow = sunVisibility(f, world, s.geometricNormal, pixel, b.shadow * d.sunVisibility);
     li.irradiance = b.irradiance;
     const float alpha = saturate(s.alpha * d.opacity);
     return air(f, world, float4(shade(f.light, lit, world, f.cameraPosition.xyz, li) * alpha, alpha));

@@ -93,6 +93,8 @@ WaterTargets psMain(VsOut i)
     const bool baked = meshHasBaked(d, g);
     float sun = baked ? meshBaked(f, d, true, i.bakedUv).shadow : waterGroundSunVisibility(f, i.world);
     sun *= d.sunVisibility;
+    // Near the camera the sun's cascades (M6.6); the surface is flat and horizontal.
+    sun = sunVisibility(f, i.world, float3(0.0, 1.0, 0.0), i.position.xy, sun);
     const WaterShade s = shadeWater(f, m, i.world, i.position.xy, sun);
     WaterTargets o;
     o.colour = float4(s.radiance, 0.0);
@@ -158,7 +160,8 @@ WaterTargets psSea(SeaOut i)
 {
     const FrameConstants f = loadFrame(seaPush.frameBuffer, seaPush.frameOffset);
     const WaterSurface m = loadWaterSurface(seaPush.materialBuffer, seaPush.material);
-    const WaterShade s = shadeWater(f, m, i.world, i.position.xy, waterGroundSunVisibility(f, i.world));
+    const float sun = sunVisibility(f, i.world, float3(0.0, 1.0, 0.0), i.position.xy, waterGroundSunVisibility(f, i.world));
+    const WaterShade s = shadeWater(f, m, i.world, i.position.xy, sun);
     WaterTargets o;
     o.colour = float4(s.radiance, 0.0);
     o.transmittance = float4(s.transmittance, 1.0);

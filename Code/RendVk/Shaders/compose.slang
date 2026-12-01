@@ -35,8 +35,12 @@ struct Push
     uint layerCount; // weights
     uint layerTable; // weights: per layer 4 bits, its source (bit 3) and channel (bits 0-1)
     uint sampler;    // bilinear, clamped (bindless sampler)
-    uint pad[2];
+    uint normals;    // the cosine's normals (bindless 2D: the unit normal's x and z); 0: no division
+    uint channel;    // the channel divided by the cosine
     float4 absent;   // colour: the value of a cell without a source
+    float4 place;    // the cosine: this mip's texel (0, 0) world x and z, and the texels' spacing
+    float4 normalMap;  // the cosine: the normals' u = x * [0] + [1], v = z * [2] + [3]
+    float4 direction;  // the cosine: xyz towards the light; w the smallest cosine divided by
 };
 
 [[vk::push_constant]] ConstantBuffer<Push> push;
@@ -263,6 +267,18 @@ void csCompose(uint3 id : SV_DispatchThreadID)
         const float2 local = float2(firstTexel + uint2(i & 3, i >> 2)) + 0.5;
         c[i] = value(cell, local / float(push.cellSize), id.z);
     }
+    // The cosine's division (M6.6): the channel over the cosine at each texel's world point.
+    if (push.kind == kColour && push.normals != 0)
+        for (uint i = 0; i < 16; ++i)
+        {
+            const float2 t = float2(id.xy * 4 + uint2(i & 3, i >> 2));
+            const float2 xz = push.place.xy + t * push.place.zw;
+            const float2 uv = float2(xz.x * push.normalMap.x + push.normalMap.y, xz.y * push.normalMap.z + push.normalMap.w);
+            const float2 nxz = g_textures2D[push.normals].SampleLevel(g_samplers[push.sampler], uv, 0.0).rg;
+            const float3 n = float3(nxz.x, sqrt(saturate(1.0 - dot(nxz, nxz))), nxz.y);
+            const float cosine = max(dot(n, push.direction.xyz), push.direction.w);
+            c[i][push.channel] = saturate(c[i][push.channel] / cosine);
+        }
     const uint block = (id.z * blocksY + id.y) * blocksX + id.x;
     g_rw[push.output].Store2(block * 8, encode(c));
 }

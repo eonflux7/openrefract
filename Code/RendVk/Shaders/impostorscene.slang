@@ -262,7 +262,7 @@ SceneOut psMain(VsOut i, out float depth : SV_Depth)
     const MeshTransform before = loadMeshPreviousTransform(push, d.instance);
     const float3 previous = float3(dot(float4(local, 1.0), before.column[0]), dot(float4(local, 1.0), before.column[1]),
                                    dot(float4(local, 1.0), before.column[2]));
-    return sceneOut(meshShade(f, d, s, world, b), sceneMotion(f, i.position, worldToPreviousClip(f, previous)));
+    return sceneOut(meshShade(f, d, s, world, i.position.xy, b), sceneMotion(f, i.position, worldToPreviousClip(f, previous)));
 }
 
 // The depth views (M6.5, Scene.h kDepthViewPass): the views' coverage and the depth of the point

@@ -1,0 +1,16 @@
+# rend-rewrite sun shadows (M6.6): shadows.txt's views with every surface tinted by the cascade it
+# reads (BF2_REND_VK_SHADOW_DEBUG: red, green, blue, yellow; untinted where the baked visibility is
+# read), and the first cascade's depth as an inset. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ suite features
+#@ env BF2_REND_VK_SHADOW_DEBUG=1
+#@ env BF2_REND_VK_DEPTH_DEBUG=0
+#@ expect shadows: 4 cascades of 2048 squared to 200 m
+#@ reject has no depth view entry
+#@ show shadows:|baked sun
+timeout 360
+include join
+include feature/shadows
+include quit

@@ -1,0 +1,56 @@
+# The body of shadows.txt and shadows-cascades.txt: held views of Dalian Plant's sun shadows (its
+# sun 22 degrees up), from the ground and from the air, HUD off. Leaves the HUD off.
+exec renderer.drawHud 0
+camera-fov 60
+
+phase plant
+camera -205 158 -20 190 10
+wait-frames 60
+capture plant
+wait-frames 2
+camera -160 160 -60 250 -5
+wait-frames 60
+capture plant-2
+wait-frames 2
+
+phase vehicle
+camera -95 160 -270 300 -15
+wait-frames 60
+capture vehicle
+wait-frames 2
+camera -105 158 -300 0 -10
+wait-frames 60
+capture vehicle-2
+wait-frames 2
+
+phase grass
+camera -103 191 -495 0 -8
+wait-frames 60
+capture grass
+wait-frames 2
+
+phase stand
+camera -470 188 -232 90 0
+wait-frames 60
+capture stand
+wait-frames 2
+camera -430 190 -232 270 -10
+wait-frames 60
+capture stand-2
+wait-frames 2
+
+phase far
+camera -60 175 -420 330 -3
+wait-frames 60
+capture far
+wait-frames 2
+
+phase air
+camera -150 320 -250 20 -35
+wait-frames 60
+capture air
+wait-frames 2
+camera -300 520 -400 40 -50
+wait-frames 60
+capture air-2
+wait-frames 2

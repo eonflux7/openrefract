@@ -5,7 +5,10 @@
 #include "../../BF2/RendDX9/Texture.h"
 
 #include "TerrainFile.h"
+#include "TerrainHeights.h"
 #include "TerrainMaps.h"
+#include "../Heightfield/Heightfield.h"
+#include "../Scene/Scene.h"
 
 #include "../Texture/Compose.h"
 #include "../Texture/Texture.h"
@@ -247,6 +250,36 @@ void stitchTerrainMaps(const geom::Terrain& t, TerrainMaps& maps)
     compose::Desc lightmap = colour;
     lightmap.name = "terrain baked light";
     lightmap.cellSize = cellSizeOf(lightmaps, 512);
+    // The lightmaps' green is the sun's visibility times its cosine on the ground (M6.1): the native
+    // terrain's baked shadow is the visibility alone, so the cosine against the primary heightmap's
+    // normals is divided out (M6.6).
+    lightmap.cosine.channel = 1;
+    const heightfield::Region* const heights = heightfield::region(kPrimaryRegion);
+    const scene::Light sun = scene::readLighting().light;
+    float towards[3] = {-sun.sunDirection[0], -sun.sunDirection[1], -sun.sunDirection[2]};
+    const float length = std::sqrt(towards[0] * towards[0] + towards[1] * towards[1] + towards[2] * towards[2]);
+    if (heights && heights->normals && length > 1e-6f)
+    {
+        compose::Cosine& c = lightmap.cosine;
+        c.normals = heights->normals;
+        c.normalsOriginX = heights->desc.originX;
+        c.normalsOriginZ = heights->desc.originZ;
+        c.normalsSpacingX = heights->desc.spacingX;
+        c.normalsSpacingZ = heights->desc.spacingZ;
+        c.normalsColumns = heights->desc.columns;
+        c.normalsRows = heights->desc.rows;
+        c.originX = g.minX;
+        c.originZ = g.minZ;
+        c.spacingX = c.spacingZ = span / static_cast<float>(static_cast<uint32_t>(n) * lightmap.cellSize);
+        for (int i = 0; i < 3; ++i)
+            c.direction[i] = towards[i] / length;
+        std::fprintf(stderr, "[rend-vk] import: terrain maps: the baked sun's cosine divided out (sun towards %.2f %.2f %.2f)\n",
+                     c.direction[0], c.direction[1], c.direction[2]);
+    }
+    else
+        std::fprintf(stderr, "[rend-vk] import: terrain maps: no %s; the baked sun keeps its cosine\n",
+                     heights && heights->normals ? "sun" : "primary heightmap");
+    std::fflush(stderr);
     compose::Desc weight = colour;
     weight.name = "terrain weights";
     weight.kind = compose::Kind::weights;

@@ -69,6 +69,11 @@ constexpr const char* kDepthViewPass = "depth view";
 // The most depth views a frame has.
 constexpr uint32_t kMaxDepthViews = 8;
 constexpr gfx::Format kDepthViewFormat = gfx::Format::d32Float;
+// The depth views' raster bias (M6.6), for the pipelines that draw into them: a slope-scaled bias
+// away from the view (reverse-Z: negative), clamped to about half a metre of a shadow cascade's
+// depth range. Receivers add a normal offset of their own (Shaders/shadow.slang).
+float depthViewBiasSlope();
+constexpr float kDepthViewBiasClamp = -0.0005f;
 
 // The camera of one frame. Matrices are D3D9's: a row vector times the matrix, 16 floats row by
 // row, and clip space with y up.

@@ -52,10 +52,14 @@ struct Push
     uint32_t layerCount;
     uint32_t layerTable;
     uint32_t sampler;
-    uint32_t pad[2];
+    uint32_t normals;  // the cosine's normals (bindless 2D); 0: no division
+    uint32_t channel;  // the channel divided
     float absent[4];
+    float place[4];      // the cosine: this mip's texel (0, 0) world x and z, and its spacing
+    float normalMap[4];  // the cosine: normal texture u = x * [0] + [1], v = z * [2] + [3]
+    float direction[4];  // the cosine: towards the light
 };
-static_assert(sizeof(Push) == 64, "Push matches compose.slang");
+static_assert(sizeof(Push) == 112, "Push matches compose.slang");
 
 struct Work
 {
@@ -142,6 +146,20 @@ void run(gfx::Device& device, gfx::CommandList& cmd, const Work& w)
     push.absent[0] = d.absent[0];
     push.absent[1] = d.absent[1];
     push.absent[2] = d.absent[2];
+    const Cosine& cos = d.cosine;
+    if (d.kind == Kind::colour && cos.normals)
+    {
+        push.normals = device.descriptor(cos.normals);
+        push.channel = cos.channel;
+        push.normalMap[0] = 1.0f / (cos.normalsSpacingX * float(cos.normalsColumns));
+        push.normalMap[1] = (0.5f - cos.normalsOriginX / cos.normalsSpacingX) / float(cos.normalsColumns);
+        push.normalMap[2] = 1.0f / (cos.normalsSpacingZ * float(cos.normalsRows));
+        push.normalMap[3] = (0.5f - cos.normalsOriginZ / cos.normalsSpacingZ) / float(cos.normalsRows);
+        push.direction[0] = cos.direction[0];
+        push.direction[1] = cos.direction[1];
+        push.direction[2] = cos.direction[2];
+        push.direction[3] = kMinCosine;
+    }
 
     const uint32_t mips = mipLevels(d.cellSize);
     for (uint32_t mip = 0; mip < mips; ++mip)
@@ -161,6 +179,12 @@ void run(gfx::Device& device, gfx::CommandList& cmd, const Work& w)
         }
         push.output = device.descriptor(out);
         push.cellSize = cellSize;
+        // The cosine's texel centres at this mip: a texel covers 2^mip of mip 0's.
+        const float step = float(1u << mip);
+        push.place[0] = cos.originX + (0.5f * step - 0.5f) * cos.spacingX;
+        push.place[1] = cos.originZ + (0.5f * step - 0.5f) * cos.spacingZ;
+        push.place[2] = cos.spacingX * step;
+        push.place[3] = cos.spacingZ * step;
         cmd.dispatch(s.pipeline, &push, sizeof(push), (blocksX + 7) / 8, (blocksY + 7) / 8, push.slices, "compose");
         for (uint32_t slice = 0; slice < push.slices; ++slice)
             cmd.copyToTexture(out, slice * sliceBytes, w.texture, mip, slice);

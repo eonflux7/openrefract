@@ -1,0 +1,19 @@
+# rend-rewrite sun shadows (M6.6): Dalian Plant's cascades at high quality (4 of 2048 squared to
+# 200 m) from the ground and the air: the plant's long shadows from the 22 degree sun, the vehicles,
+# the grass, the tree stand, the far mask's take-over beyond 200 m. shadows-cascades.txt holds the
+# same views tinted by the cascade each surface reads. Run through tools/rendvk/run.py; with --timing
+# it gives the cascades' cost (the passes "shadow cascade 0" to "3", the culling's "cull depth view",
+# the ground's "ground select depth view"). Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ suite features
+#@ expect shadows: 4 cascades of 2048 squared to 200 m
+#@ expect shadows: splits
+#@ expect terrain maps: the baked sun's cosine divided out
+#@ reject has no depth view entry
+#@ show shadows:|baked sun|depth view entry
+timeout 360
+include join
+include feature/shadows
+include quit

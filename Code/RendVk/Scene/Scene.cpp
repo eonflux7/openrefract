@@ -19,6 +19,7 @@
 #include "../Texture/Coverage.h"
 #include "../Water/Water.h"
 #include "../Wind/Wind.h"
+#include "../Shadow/Shadow.h"
 #include "../Sky/Sky.h"
 #include "ParticleTest.h"
 #include "Spheres.h"
@@ -53,8 +54,9 @@ struct FrameConstants
     decal::gpu::DecalFrame decals;
     particle::gpu::ParticleFrame particles;
     water::gpu::WaterFrame water;
+    shadow::gpu::ShadowFrame shadow;
 };
-static_assert(sizeof(FrameConstants) == 640, "FrameConstants matches frame.slang");
+static_assert(sizeof(FrameConstants) == 640 + sizeof(shadow::gpu::ShadowFrame), "FrameConstants matches frame.slang");
 static_assert(offsetof(FrameConstants, temporal) == 240, "frame.slang, kFrameTemporalOffset");
 
 // Shaders/scene.slang, Push.
@@ -108,6 +110,7 @@ struct State
     water::gpu::WaterFrame water{};            // likewise (M5.11)
     PreviousDepth previous;      // what the depth target holds from the last frame (M5.9)
     light::gpu::LightFrame light{};
+    shadow::gpu::ShadowFrame shadow{};          // the frame's cascades (M6.6), for the overlay
     wind::gpu::WindState wind{};          // this frame's (M5.4), for the overlay's constants
     wind::gpu::WindState previousWind{};
     float ev100 = 15.0f;
@@ -578,6 +581,9 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     lf.exposure = {exposure, 1.0f / exposure, l.environmentIntensity, 0.0f};
     light::describe(lf);
     s.light = lf;
+    // The sun's cascades (M6.6), fitted to the camera and handed to the depth views.
+    shadow::beginFrame(view, l.sunDirection, f.shadow);
+    s.shadow = f.shadow;
     // The wind (M5.4): this frame's and the last frame's.
     wind::frame(f.wind, f.previousWind);
     s.wind = f.wind;
@@ -747,6 +753,8 @@ bool overlay(const View& view, FrameRef& out)
     f.light = s.light;
     f.wind = s.wind;
     f.previousWind = s.previousWind;
+    // The overlay's meshes sit in the world (the main view's matrix): they read the world's shadows.
+    f.shadow = s.shadow;
     std::memcpy(constants.data, &f, sizeof(f));
     out.buffer = device->descriptor(constants.buffer);
     out.offset = static_cast<uint32_t>(constants.offset);
@@ -1007,6 +1015,8 @@ void prepare()
         depthView.name = kDepthViewPass;
         depthView.depthFormat = kDepthViewFormat;
         depthView.depthCompare = kDepthCompare;
+        depthView.depthBiasSlope = depthViewBiasSlope();
+        depthView.depthBiasClamp = kDepthViewBiasClamp;
         material::registerPass(depthView);
     }
     coverage::prepare();
@@ -1025,6 +1035,15 @@ void prepare()
     overlay::prepare();
     compose::prepare();
     sky::prepare();
+}
+
+float depthViewBiasSlope()
+{
+    static const float slope = [] {
+        const char* v = std::getenv("BF2_REND_VK_SHADOW_BIAS");
+        return v ? -std::fabs(static_cast<float>(std::atof(v))) : -1.5f;
+    }();
+    return slope;
 }
 
 void addCpuTime(const char* name, double ms)
@@ -1055,6 +1074,7 @@ void release()
     gfx::Device* const device = bridge::device();
     aa::release();
     depthview::release();
+    shadow::release();
     if (device)
     {
         device->destroy(s.colour);

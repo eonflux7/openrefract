@@ -576,11 +576,12 @@ void OverGrowth::collectCell(OverGrowthCell*, OverGrowthInstanceVector*) { notNa
 void OverGrowth::updateCell(OverGrowthCell*, OverGrowthInstanceVector*, bool) { notNative("updateCell"); }
 void OverGrowth::placeInstance(OverGrowthType*, Vec3*, OverGrowthInstance*) { notNative("placeInstance"); }
 void OverGrowth::populatePatch(OverGrowthPatch*) { notNative("populatePatch"); }
-// The light manager's shadow-map pass, which the Vulkan build skips (M6's cascades).
+// Only the light manager's shadow-map pass calls it, which the Vulkan build does not run: the trees
+// cast into the sun's native cascades as scene instances (M6.6, Shadow/Shadow.h).
 void OverGrowth::collectShadowGeometry(const std::vector<LightShadowRecord>*, const Frustum*, Frustum*,
                                        std::vector<void*>*)
 {
-    notNative("collectShadowGeometry (M6)");
+    notNative("collectShadowGeometry (replaced by the native cascades, M6.6)");
 }
 
 // The geometry table stays empty in the adapter; its records' destructor is retail's.

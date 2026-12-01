@@ -4,13 +4,15 @@
 // push constants. Since M5.2 it holds the air hook too (air); since M5.4 the wind; since M5.8 the
 // view's froxel grid and the decals the surfaces apply (decal.slang); since M5.9 what the particles
 // draw with (particledraw.slang); since M5.11 what the water draws with (water.slang) and the air's
-// form for it (airWater); since M6.4 what the motion vectors need (sceneMotion).
+// form for it (airWater); since M6.4 what the motion vectors need (sceneMotion); since M6.6 the sun's
+// cascades and the shadow function's entry (sunVisibility).
 module frame;
 
 import bindless;
 import lighting;
 import wind;
 import froxel;
+import shadow;
 
 #include "Decal/Blocks.h"
 #include "Particle/Blocks.h"
@@ -52,6 +54,9 @@ public struct FrameConstants
     // The water (M5.11, Water/Blocks.h): the wave cascades, the scene's depth while the water reads
     // it in place, and the sun's visibility over the ground.
     public WaterFrame water;
+
+    // The sun's cascades (M6.6, Shadow/Blocks.h); none in the depth views' and the bakes' frames.
+    public ShadowFrame shadow;
 };
 
 public FrameConstants loadFrame(uint buffer, uint offset)
@@ -98,6 +103,27 @@ public float frameDitherOffset(uint buffer, uint offset)
     return g_buffers[buffer].Load<float>(offset + kFrameTemporalOffset + 8);
 }
 
+// The depth of `world` along the view (worldToView's z), metres.
+public float viewDepth(FrameConstants f, float3 world)
+{
+    return dot(float4(world, 1.0), f.worldToView[2]);
+}
+
+// The share of the sun's light reaching a surface point `world` with geometric normal `normal`, drawn
+// at `pixel` (SV_Position's xy): the shadow function (M6.6, shadow.slang) over the sun's cascades near
+// the camera, `baked` (the surface's own baked visibility: its lightmap's, its instance's) beyond
+// their reach. What lighting.slang's LightInputs::shadow takes.
+public float sunVisibility(FrameConstants f, float3 world, float3 normal, float2 pixel, float baked)
+{
+    return sunShadow(f.shadow, world, normal, viewDepth(f, world), shadowNoise(pixel, f.temporal.z), baked);
+}
+
+// sunVisibility for a point without a surface or a pixel (a particle's corner): one comparison.
+public float sunVisibilityAt(FrameConstants f, float3 world, float baked)
+{
+    return sunShadowPoint(f.shadow, world, viewDepth(f, world), baked);
+}
+
 // What an opaque surface writes into the scene's targets (M6.4): its lit colour and its motion
 // (sceneMotion). The scene's third target, the mask, is the blended draws'.
 public struct SceneOut
@@ -122,6 +148,9 @@ public SceneOut sceneOut(float4 colour, float2 motion)
 // the fog and the haze.
 public float4 air(FrameConstants f, float3 world, float4 premultiplied)
 {
+    // The cascades' debug tint (M6.6, BF2_REND_VK_SHADOW_DEBUG).
+    if ((f.shadow.refs.w & kShadowDebugCascades) != 0)
+        premultiplied.rgb *= shadowDebugTint(f.shadow, world, viewDepth(f, world));
     return premultiplied;
 }
 

@@ -36,6 +36,7 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Scene/Scene.cpp"
         "${BF2_REND_VK_DIR}/Scene/AntiAliasing.cpp"
         "${BF2_REND_VK_DIR}/Scene/DepthViews.cpp"
+        "${BF2_REND_VK_DIR}/Shadow/Shadow.cpp"
         "${BF2_REND_VK_DIR}/Scene/SceneLight.cpp"
         "${BF2_REND_VK_DIR}/Texture/Texture.cpp"
         "${BF2_REND_VK_DIR}/Texture/Compose.cpp"

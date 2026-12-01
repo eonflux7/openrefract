@@ -129,5 +129,5 @@ BlendedOut psMain(VsOut i, bool front : SV_IsFrontFace)
     if (s.clipped)
         discard;
     const MeshBaked b = meshBaked(f, d, meshHasBaked(d, g), i.bakedUv);
-    return blendedOut(meshShade(f, d, s, i.world, b), false);
+    return blendedOut(meshShade(f, d, s, i.world, i.position.xy, b), false);
 }

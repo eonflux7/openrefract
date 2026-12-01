@@ -187,6 +187,9 @@ void makePipelines(ModelId model, const PassEntry& entry)
                 pd.depthStencil.depthTest = true;
                 pd.depthStencil.depthWrite = p.depthWrites && (p.ownBlend || state.alpha != AlphaMode::blended);
                 pd.depthStencil.depthCompare = p.depthCompare;
+                pd.depthBiasConstant = p.depthBiasConstant;
+                pd.depthBiasSlope = p.depthBiasSlope;
+                pd.depthBiasClamp = p.depthBiasClamp;
             }
             const gfx::Pipeline made = device->createPipeline(pd);
             if (made)

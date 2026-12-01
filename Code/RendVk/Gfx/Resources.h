@@ -231,6 +231,19 @@ enum class BorderColour : uint8_t
     opaqueWhite,
 };
 
+// A depth, stencil or sampler comparison (the reference against the stored value).
+enum class CompareOp : uint8_t
+{
+    never,
+    less,
+    equal,
+    lessEqual,
+    greater,
+    notEqual,
+    greaterEqual,
+    always,
+};
+
 // How a shader samples a texture. Samplers live in the bindless table (Device::sampler); the
 // default value is the table's sampler 0.
 struct SamplerDesc
@@ -248,6 +261,11 @@ struct SamplerDesc
     // Adds the device's detail bias (Device::setDetailBias) to mipBias (M6.4): for the samplers of
     // surface textures, which temporal anti-aliasing sharpens by sampling finer mips.
     bool detailBias = false;
+    // A comparison sampler (M6.6, depth textures): a sample compares the reference value with each
+    // texel by `compareOp` and filters the results. Shaders read it from the table's comparison view
+    // (Shaders/bindless.slang, g_compareSamplers) at the same index.
+    bool compare = false;
+    CompareOp compareOp = CompareOp::lessEqual;
 };
 
 inline bool operator==(const SamplerDesc& a, const SamplerDesc& b)
@@ -255,7 +273,8 @@ inline bool operator==(const SamplerDesc& a, const SamplerDesc& b)
     return a.magFilter == b.magFilter && a.minFilter == b.minFilter && a.mipFilter == b.mipFilter &&
            a.addressU == b.addressU && a.addressV == b.addressV && a.addressW == b.addressW &&
            a.border == b.border && a.maxAnisotropy == b.maxAnisotropy && a.mipBias == b.mipBias &&
-           a.minLod == b.minLod && a.detailBias == b.detailBias;
+           a.minLod == b.minLod && a.detailBias == b.detailBias && a.compare == b.compare &&
+           (!a.compare || a.compareOp == b.compareOp);
 }
 
 // A range of the device's geometry pool (Device::allocate): vertices or indices that live as long

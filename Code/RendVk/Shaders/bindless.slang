@@ -15,6 +15,9 @@ module bindless;
 [[vk::binding(2, 0)]] public TextureCube g_texturesCube[];
 [[vk::binding(3, 0)]] public Texture3D g_textures3D[];
 [[vk::binding(4, 0)]] public SamplerState g_samplers[];
+// The same samplers again, index for index, as comparison samplers (M6.6): an index whose
+// SamplerDesc sets `compare` is read through this binding, with SampleCmp.
+[[vk::binding(7, 0)]] public SamplerComparisonState g_compareSamplers[];
 [[vk::binding(5, 0)]] public ByteAddressBuffer g_buffers[];
 [[vk::binding(6, 0)]] public WTexture2D<float4> g_storage[];
 

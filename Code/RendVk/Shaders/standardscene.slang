@@ -81,7 +81,7 @@ SceneOut shadeStandard(VsOut i, bool front, bool clip)
     if (clip && s.clipped)
         discard;
     const MeshBaked b = meshBaked(f, d, meshHasBaked(d, g), i.bakedUv);
-    return sceneOut(meshShade(f, d, s, i.world, b), sceneMotion(f, i.position, i.previousClip));
+    return sceneOut(meshShade(f, d, s, i.world, i.position.xy, b), sceneMotion(f, i.position, i.previousClip));
 }
 
 [shader("fragment")]

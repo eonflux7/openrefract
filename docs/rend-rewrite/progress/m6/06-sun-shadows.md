@@ -44,3 +44,65 @@ included, its long shadows from casters outside the cascades too; the first pers
 under cover; the cost per quality at 1080p in the notes; validation-clean.
 
 ## Notes
+
+### 2026-12-01 — done
+
+**What landed** (README, Sun shadows): `Shadow/Shadow.{h,cpp}` fits the cascades (practical splits
+from 1 m, bounding spheres snapped to whole texels in a basis across the sun) and hands them to the
+depth views as the layers of one D32F array; `Shadow/Blocks.h` is their block in the frame
+constants; `Shaders/shadow.slang` the one shadow function, reached through `frame.slang`'s
+`sunVisibility` (and `sunVisibilityAt` for the particles' corners). Every receiver takes it: the
+meshes (`meshShade`), the ground, the water, the particles and the first-person overlay, whose frame
+constants carry the scene's cascades. The graphics layer gained a depth attachment's layer, a
+pipeline depth bias (`depthBiasClamp` required) and comparison samplers, read through a second
+sampler binding (7) of the bindless table, since Slang refuses two sampler types on one binding.
+The terrain's import divides the lightmaps' cosine out while it stitches them (`compose::Cosine`,
+against the primary heightmap's normals); the statics' lightmaps needed no fix: retail's static
+shader (`StaticMesh_dx9.dfx`, `getDiffusePixelLighting`) multiplies green by its own N·L, so their
+green is the visibility alone. `LightManager::renderShadowMaps` is no longer logged as a skip; the
+overgrowth's `collectShadowGeometry` keeps its stop, unreachable since nothing calls it.
+
+**Choices made here.**
+- Casters up-sun of a cascade are kept by pulling its near plane back by the camera's range (at most
+  1.5 km), not by depth clamping: D32F over that depth keeps a fraction of a millimetre, so the device
+  needs no extra feature (README decision amended).
+- The local soldier's body casts nothing: in first person the engine never calls the third-person
+  skinned mesh's draw, so no instance of it reaches the scene; looking down in the sun shows the
+  crane's lattice over the ground and the sleeve, and no soldier.
+- The search reaches occluders 20 m away (a widest penumbra of about 19 cm); the filter keeps
+  between 1.5 and 12 texels; the edge band is 6 % of a layer, the far band 15 m.
+- The cascades are picked with constant indices (`held`): the first form indexed the cascade array
+  with a run-time index, which put it in scratch memory and made the ground pass cost 7 ms even with
+  shadows off. Two other attempts gave nothing and were dropped: leaving the cascade array attached
+  between its passes, and sampling the cascades before the ground's surface.
+
+**Checks.** `tools/rendvk/shadows.txt` (Dalian Plant's plant, vehicles, grass, tree stand, the far
+take-over and two views from the air), `shadows-cascades.txt` (the same tinted by cascade, with the
+first cascade's depth inset) and `shadows-spawned.txt` (first person under a roof and in the sun);
+the depth-view scripts now run with `BF2_REND_VK_SHADOWS=off`, since their test view appears only
+when no owner sets views. Runs `20261201-212731-shadows+shadows-cascades+depth-views` (final code),
+`20261201-210651-maps+shadows-spawned+dalian` (first person, the four maps' held views, Dalian's
+regression run), RelWithDebInfo with validation: validation 0/0 in every run. Long soft shadows from
+the crane, pylons and trees, no acne, no visible seam at the splits or at the far take-over; the
+ground lit through the stitched map is brighter now that the cosine is not applied twice. From the
+air at 170 m and more the whole ground is past the reach and reads the baked visibility, as decided.
+Swimming is ruled out by construction (whole-texel centres, radii fixed by the field of view) but was
+not watched in motion: every script holds its views. The spawn's clicks missed once more in a later
+Dalian run (the known HUD-pointer issue, M6.5).
+
+**Cost at 1080p**, Release, RTX 2060, `--timing shadows` per quality (runs
+`20261201-2129*-final-{off,low,medium,high}`), GPU ms per frame at the median and p95 of the held
+views:
+
+| Quality | Cascades (sum of p50) | Ground draw p50 / p95 | Scene p50 / p95 | Plant view p50 / p95 | Stand view p50 / p95 | Air view p50 / p95 |
+| ------- | --------------------- | --------------------- | --------------- | -------------------- | -------------------- | ------------------ |
+| off     | —                     | 3.65 / 4.33           | 4.92 / 6.84     | 6.30 / 7.73          | 5.71 / 6.03          | 6.03 / 6.30        |
+| low     | 0.56                  | 3.71 / 4.90           | 5.33 / 7.86     | 8.03 / 10.12         | 7.85 / 8.10          | 6.49 / 7.18        |
+| medium  | 0.98                  | 3.58 / 5.13           | 5.38 / 8.20     | 8.82 / 10.88         | 8.64 / 8.86          | 6.30 / 7.56        |
+| high    | 1.26                  | 3.70 / 5.25           | 5.57 / 8.41     | 10.37 / 11.43        | 9.18 / 9.42          | 6.59 / 8.12        |
+
+Culling the four views costs 0.1 ms, their ground selection 0.03 ms. The rest of the difference is
+the shading. Left for M6.12: high exceeds the 10 ms p95 at the plant; the shadow code costs the
+ground about 0.7 ms even with shadows off (with the call removed the ground drew in 2.84 ms; the
+registers it reserves, not its taps), which pipelines without it for the off setting would recover;
+the far cascade (0.6 to 1.1 ms) could take a larger `sizeScale` or be redrawn less often.

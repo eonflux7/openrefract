@@ -15,6 +15,11 @@
 //   nothing is left). Layer i is channel i % 3 (red, green, blue) of array slice i / 3, so the
 //   texture is a 2D array of ceil(layers / 3) slices, and the mips average normalised weights.
 //
+// Either kind can divide a channel by a cosine (Desc::cosine, M6.6): for a baked map that stores a
+// value times the cosine between a direction and a normal field over the world (a baked light term),
+// the value alone is kept. Each output texel's world point gives the normal, from a texture of the
+// unit normals' x and z (y positive); where the cosine is under kMinCosine it is taken as that.
+//
 // The texture is made at once, so its bindless index can be handed out, and filled by the next
 // update, before the scene pass that first samples it; the work runs in the order it was queued, so a
 // composed texture can be a source of a later one. Native (README, Rules): any content can use it.
@@ -61,6 +66,29 @@ struct LayerSource
     uint8_t channel = 0;
 };
 
+// The smallest cosine a channel is divided by (Cosine).
+constexpr float kMinCosine = 0.1f;
+
+// A channel to divide by a cosine (see above). Output texel (i, j) of mip 0 lies at world x =
+// originX + i * spacingX, z = originZ + j * spacingZ; normal texel (c, r) at normalsOriginX + c *
+// normalsSpacingX and likewise along z, `normalsColumns` by `normalsRows` of them.
+struct Cosine
+{
+    gfx::Texture normals;  // rg: the unit normal's x and z, y positive; null: no division
+    float normalsOriginX = 0.0f;
+    float normalsOriginZ = 0.0f;
+    float normalsSpacingX = 1.0f;
+    float normalsSpacingZ = 1.0f;
+    uint32_t normalsColumns = 1;
+    uint32_t normalsRows = 1;
+    float originX = 0.0f;
+    float originZ = 0.0f;
+    float spacingX = 1.0f;
+    float spacingZ = 1.0f;
+    float direction[3] = {0.0f, 1.0f, 0.0f};  // towards the light, unit length
+    uint8_t channel = 0;                      // 0 red to 2 blue
+};
+
 struct Desc
 {
     Kind kind = Kind::colour;
@@ -70,6 +98,7 @@ struct Desc
     uint32_t layerCount = 0;  // weights: at most kMaxLayers
     LayerSource layers[kMaxLayers];
     float absent[3] = {1.0f, 1.0f, 1.0f};  // colour: a cell without a source
+    Cosine cosine;                          // colour: a channel divided by a cosine (M6.6)
     const char* name = nullptr;  // for logs and the texture's name
 };
 

@@ -1059,6 +1059,8 @@ void prepare()
     depth.depthStencil.depthTest = true;
     depth.depthStencil.depthWrite = true;
     depth.depthStencil.depthCompare = scene::kDepthCompare;
+    depth.depthBiasSlope = scene::depthViewBiasSlope();
+    depth.depthBiasClamp = scene::kDepthViewBiasClamp;
     s.depthPipeline = device->createPipeline(depth);
     gfx::SamplerDesc normals;
     normals.addressU = normals.addressV = normals.addressW = gfx::AddressMode::clamp;

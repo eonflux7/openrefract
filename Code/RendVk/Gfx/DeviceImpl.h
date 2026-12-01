@@ -43,8 +43,9 @@ enum TableBinding : uint32_t
     kBindingSamplers = 4,
     kBindingBuffers = 5,
     kBindingStorage = 6,  // storage textures, one entry per mip (M4.2)
+    kBindingCompareSamplers = 7,  // the samplers again, for comparison sampling (M6.6)
     kTextureBindings = 4,
-    kTableBindings = 7,
+    kTableBindings = 8,
 };
 
 // Every pipeline uses one layout: the table as set 0 and this many bytes of push constants,

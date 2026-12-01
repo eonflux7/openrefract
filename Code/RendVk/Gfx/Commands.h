@@ -70,6 +70,7 @@ struct ColourAttachment
 struct DepthAttachment
 {
     Texture texture;
+    uint32_t layer = 0;  // the array layer drawn into (since M6.6: one shadow cascade of an array)
     LoadOp depthLoad = LoadOp::load;
     LoadOp stencilLoad = LoadOp::load;
     float clearDepth = 1.0f;
@@ -227,18 +228,6 @@ struct BlendState
     uint8_t writeMask = kWriteAll;
 };
 
-enum class CompareOp : uint8_t
-{
-    never,
-    less,
-    equal,
-    lessEqual,
-    greater,
-    notEqual,
-    greaterEqual,
-    always,
-};
-
 enum class StencilOp : uint8_t
 {
     keep,
@@ -290,6 +279,13 @@ struct PipelineDesc
     Topology topology = Topology::triangleList;
     CullMode cull = CullMode::none;
     FrontFace frontFace = FrontFace::clockwise;
+    // A depth bias (M6.6: the shadow maps'), added to each fragment's depth: `depthBiasConstant` in
+    // units of the depth format's smallest step, plus `depthBiasSlope` times the triangle's largest
+    // depth slope, the sum kept within `depthBiasClamp` (0: unclamped). Reverse-Z moves a fragment
+    // away from the view with negative values. All 0: no bias.
+    float depthBiasConstant = 0.0f;
+    float depthBiasSlope = 0.0f;
+    float depthBiasClamp = 0.0f;
     BlendState blend[kMaxColourTargets];  // one per colour target
     DepthStencilState depthStencil;
 

@@ -85,7 +85,7 @@ SceneOut psGround(VsOut i)
     // The world decals over the overlay (M5.8).
     applyDecals(f, i.world, kDecalGround, true, s);
     LightInputs li;
-    li.shadow = shadow;
+    li.shadow = sunVisibility(f, i.world, t.normal, i.position.xy, shadow);
     li.irradiance = float3(0.0, 0.0, 0.0);
     // The ground does not move: its motion is the camera's (M6.4).
     return sceneOut(air(f, i.world, float4(shade(f.light, s, i.world, f.cameraPosition.xyz, li), 1.0)),

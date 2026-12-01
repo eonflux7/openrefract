@@ -1,0 +1,35 @@
+# rend-rewrite sun shadows (M6.6) in first person: a spawned soldier at Construction Site with the
+# HUD off. The first-person weapon takes the world's shadows at its place in the world (the overlay's
+# meshes read the scene's cascades), so it darkens when the soldier turns into a shadow; looking down
+# shows whether anything of the soldier itself casts. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ suite features
+#@ expect shadows: 4 cascades of 2048 squared to 200 m
+#@ show shadows:
+timeout 360
+include join
+include spawn
+phase spawned
+exec renderer.drawHud 0
+wait-ms 500
+capture rifle
+move-rel 600 0
+wait-ms 1000
+capture rifle-turned
+move-rel 600 0
+wait-ms 1000
+capture rifle-turned-2
+phase outside
+key w 4000
+wait-ms 1000
+capture outside
+move-rel 0 1200
+wait-ms 1000
+capture down
+move-rel 300 0
+wait-ms 1000
+capture down-turned
+exec renderer.drawHud 1
+include quit

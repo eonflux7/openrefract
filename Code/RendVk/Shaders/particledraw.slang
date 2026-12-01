@@ -177,7 +177,9 @@ public ParticleCorner particleCorner(FrameConstants f, uint values, uint records
     {
         if (L.sunDirection.w > 0.0)
         {
-            const float visibility = particleSunVisibility(pf.refs.z, pf.refs.w, pf.refs.y, pf.shade, centre);
+            // Near the camera the sun's cascades at the centre (M6.6), the ground's map beyond.
+            const float visibility =
+                sunVisibilityAt(f, centre, particleSunVisibility(pf.refs.z, pf.refs.w, pf.refs.y, pf.shade, centre));
             light += L.sunIlluminance.rgb * (saturate(dot(normal, -L.sunDirection.xyz)) * visibility / 3.14159265);
         }
         if (L.params.y == kEnvironmentReady)

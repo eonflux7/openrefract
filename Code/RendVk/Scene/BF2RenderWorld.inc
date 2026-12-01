@@ -34,7 +34,8 @@
             geom::prepareLightFrame(time);
             postProductionModeSelectorFrameStart(g_renderTargetSystem);
 
-            ::rendvk::scene::skip("LightManager::renderShadowMaps", "M6");
+            // LightManager::renderShadowMaps is not called: the sun's native cascades replace retail's
+            // shadow map (M6.6, Shadow/Shadow.h), drawn when the scene begins.
 
             // Retail's particle renderers are not built (M5.13), so their frame begin is not called;
             // the native particles' clock (M5.9) advances here, and their simulation runs when the

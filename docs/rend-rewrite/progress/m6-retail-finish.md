@@ -16,7 +16,7 @@ task can move as long as those come first.
 | M6.3  | [HUD and name tags](m6/03-hud.md)                          | done   | M6.2               |
 | M6.4  | [Motion vectors and anti-aliasing](m6/04-anti-aliasing.md) | done   | M6.2               |
 | M6.5  | [Shadow views](m6/05-shadow-views.md)                      | done   | M6.1               |
-| M6.6  | [Sun shadows](m6/06-sun-shadows.md)                        | todo   | M6.5               |
+| M6.6  | [Sun shadows](m6/06-sun-shadows.md)                        | done   | M6.5               |
 | M6.7  | [Point lights](m6/07-point-lights.md)                      | todo   | M6.6               |
 | M6.8  | [Fog and the draw range](m6/08-fog.md)                     | todo   | M6.1               |
 | M6.9  | [The flare and the glows](m6/09-flare-glows.md)            | todo   | M6.8               |

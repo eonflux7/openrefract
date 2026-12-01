@@ -10,7 +10,7 @@
 // direction (Scatter/Scatter.h), so a view near the camera finds them.
 //
 // The views are their owner's: it sets them each frame (set) with targets it made, and samples the
-// targets after the scene has begun. The sun's cascades are the owner to come (M6.6).
+// targets after the scene has begun. The sun's cascades (Shadow/Shadow.h, M6.6) are one owner.
 //
 // Two checks, both off unless asked for:
 // - BF2_REND_VK_DEPTH_TEST=<metres>[:down] adds a test view when no owner set any: orthographic,
@@ -40,9 +40,10 @@ struct ViewDesc
     // The view's camera and what it draws (GpuScene.h): its frustum, its cull size and level scales,
     // and whether it draws only what casts shadows.
     gpuscene::DepthView scene;
-    // A 2D depth texture of Scene.h's kDepthViewFormat made with depthTarget and sampled; the pass
-    // covers it whole and clears it to the far plane (0) first.
+    // A 2D depth texture of Scene.h's kDepthViewFormat made with depthTarget and sampled, or (M6.6)
+    // one layer of such an array; the pass covers it whole and clears it to the far plane (0) first.
     gfx::Texture target;
+    uint32_t layer = 0;
     const char* name = "depth view";  // the pass's name in the timings; a string literal
 };
 

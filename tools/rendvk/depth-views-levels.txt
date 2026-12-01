@@ -9,6 +9,7 @@
 # tools/rendvk/run.py reads these:
 #@ map Dalian_plant
 #@ suite features
+#@ env BF2_REND_VK_SHADOWS=off
 #@ env BF2_REND_VK_DEPTH_TEST=100:down
 #@ env BF2_REND_VK_DEPTH_DEBUG=0:3
 #@ env BF2_REND_VK_LEVEL_PIXELS=3000

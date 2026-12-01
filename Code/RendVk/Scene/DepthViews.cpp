@@ -48,8 +48,11 @@ struct Push
     float texelX;  // a texel's width and height in metres (orthographic)
     float texelY;
     float zoom;  // the inset shows the view's middle 1 / zoom
+    uint32_t layer;  // the view's layer (M6.6)
+    uint32_t array;  // 1: an array target
+    uint32_t pad[2];
 };
-static_assert(sizeof(Push) == 64, "Push matches depthview.slang");
+static_assert(sizeof(Push) == 80, "Push matches depthview.slang");
 
 struct State
 {
@@ -248,6 +251,7 @@ void draw(gfx::CommandList& cmd)
         gfx::PassDesc pass;
         pass.name = d.name;
         pass.depth.texture = d.target;
+        pass.depth.layer = d.layer;
         pass.depth.depthLoad = gfx::LoadOp::clear;
         pass.depth.clearDepth = 0.0f;  // reverse-Z: the far plane
         if (!cmd.beginPass(pass))
@@ -290,6 +294,8 @@ void endFrame(gfx::CommandList& cmd)
         push.window = kInsetWindow;
         push.orthographic = orthographic ? 1u : 0u;
         push.zoom = s.debugZoom;
+        push.layer = d.layer;
+        push.array = td.layers > 1 || td.array ? 1u : 0u;
         if (orthographic && v.projection[0] != 0.0f && v.projection[5] != 0.0f)
         {
             push.texelX = 2.0f / std::fabs(v.projection[0]) / float(td.width);
