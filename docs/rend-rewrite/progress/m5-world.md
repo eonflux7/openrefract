@@ -83,6 +83,11 @@ same day; decision 13 before M5.4; decision 14 before M5.6; decision 15 before M
    captured sky cube, refraction and depth-based absorption and scattering from a copy of the opaque
    scene's colour (the depth is read in place, bound read-only while water tests against it), shore
    depth from the heightfield; with an optional infinite plane (a sea level) for M6's draw distance.
+   Water draws in its own pass between the opaque scene and the sorted blended draws (decision 10),
+   not in the sort: it composites its refraction itself, so it needs no blending. After shading,
+   the same displaced geometry is drawn again writing depth only, so particles and transparent
+   meshes test against the water like an opaque surface. Until M6's screen-space reflections the
+   water reflects the sky cube only (a lake does not show its hills); no planar reflection.
    The retail import converts the water statics and the terrain object's water settings; `Water.con`
    has no spectrum, so its scroll becomes the wind and its colours the absorption, and the tuning
    is new.
@@ -256,3 +261,9 @@ Displacement stays small and cosmetic because swimming, boats and the 34 particl
 the surface all use the flat plane; full-height waves would put boats through crests and foam in
 the air. Normal filtering into roughness and depth-based colour come with it. The FFT is about
 0.1 ms of compute at two or three 128² cascades by estimate; M5.11 measures it.
+
+Also settled: water draws in its own pass before the sorted blended draws, then stamps its depth in
+a depth-only draw of the same displaced geometry, since a sea covering half the screen cannot be
+sorted against particles by its centre. Transparent meshes under the water do not show in its
+refraction, which is rare in the content. Reflections stay sky-cube only until M6; a planar
+reflection of the ground would be a second ground pass per view for a few lakes.

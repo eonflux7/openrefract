@@ -25,6 +25,15 @@ Water as a native surface (decision 8).
   frame before the transparent draws, only when water is visible, at half resolution unless that
   shows; the depth is read in place, bound read-only while the water tests against it. The water's
   height is published for emitters held to the surface (M5.9).
+- **The pass.** Water draws in its own pass after the opaque scene and before the sorted blended
+  draws (decision 10), never in the sort. In order: the colour copy (only when water is visible);
+  the water shading, testing against the depth bound read-only and writing colour without blending,
+  since it composites its refraction itself; then a depth-only draw of the same displaced geometry
+  (the same grid and displacement, so the two agree), after which particles and transparent meshes
+  test against the water like an opaque surface. Transparent meshes below the surface are missing
+  from the refraction; recorded, not handled.
+- **Reflection.** The captured sky cube only, until M6's screen-space reflections: the hills round
+  a lake do not show in it. No planar reflection; the spectrum's roughness softens the mismatch.
 - **Bodies.** Any mesh can carry the surface; an optional infinite plane at a height draws the open
   sea out to the view's far plane.
 - **The import.** The water statics' materials become the water surface, with the terrain object's
