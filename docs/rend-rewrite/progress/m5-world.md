@@ -30,7 +30,7 @@ task can move as long as those come first.
 
 Owner decisions of 2026-11-30 (decision 10 and the changes to 2, 4 and 7 from the plan's review the
 same day; decision 11 and the changes to 6, 7, 8 and 10 from the review of M5.1's census; decision 12 the
-same day; decision 13 before M5.4; decision 14 before M5.6; decision 15 before M5.7; decisions 16 and 17 before M5.8; decisions 18 to 20 on 2026-12-01 before M5.10). The full entries, dated, are in the
+same day; decision 13 before M5.4; decision 14 before M5.6; decision 15 before M5.7; decisions 16 and 17 before M5.8; decisions 18 to 20 on 2026-12-01 before M5.10; the changes to 8 the same day, before M5.11). The full entries, dated, are in the
 [README's decisions](../README.md#decisions); tasks cite them by number.
 
 1. **Trees are placed, not generated.** Every vanilla tree is a placed object (`Object.isOvergrowth
@@ -75,22 +75,30 @@ same day; decision 13 before M5.4; decision 14 before M5.6; decision 15 before M
    state, never by reading the GPU back. The retail import converts the templates; an adapter
    implements `IParticleSystemManager`.
 8. **Water is a surface material.** Its waves come from an FFT ocean spectrum in compute (a few
-   small cascades), which gives the normals, the roughness and the foam; one simulation per level,
-   its wind from `Water.con`, with each body scaling only the normal strength (the sea choppy, a pool
-   calm). No wind, fetch or flow per body. The surface stays flat, as the game's is (swimming, boats,
-   particles held to the surface); moving it waits for a hull mask under vehicles. Normal detail
-   lost to filtering becomes roughness, so distant water does not sparkle. Fresnel against the
-   captured sky cube, depth-based absorption and scattering as the water's colour and opacity,
-   blended over the opaque scene with no copy of its colour and no refraction distortion (the depth
-   is read in place, bound read-only while water tests against it), shore depth from the heightfield; with an optional infinite plane (a sea level) for M6's draw distance.
+   small cascades), which gives the slopes, the roughness and the foam; one simulation per level,
+   its wind from `Water.con`, with each body weighting the cascades (the sea all of them, a pool
+   only the smallest, so it never shows the sea's long waves). No wind, fetch or flow per body. The
+   surface stays flat, as the game's is (swimming, boats, particles held to the surface), and
+   horizontal; moving it waits for a hull mask under vehicles. Slope variance lost to filtering
+   becomes roughness, so distant water does not sparkle. It is shaded by the shared light model:
+   the sun's highlight from the same BRDF, Fresnel from water's index (no highlight strength of its
+   own), with the sun's visibility; Fresnel against the captured sky cube; absorption and scattering
+   per colour channel by the length of water the view crosses, blended over the opaque scene by
+   dual-source blending (the scene multiplied by a per-channel transmittance), with no copy of its
+   colour and no refraction distortion (the depth is read in place, bound read-only while water
+   tests against it). The shore's depth is the surface's height minus the bed's, rebuilt from that
+   depth, so any bed counts, not only the terrain. The air hook has a transmittance form for it, so
+   M6's fog changes no interface. An optional infinite plane (a sea level) is drawn out to the view's range, ending there as
+   the terrain does.
    Water draws in its own pass between the opaque scene and the sorted blended draws (decision 10),
-   not in the sort, since a sea covering half the screen cannot be sorted by its centre. After shading,
-   the same geometry is drawn again writing depth only, so particles and transparent
-   meshes test against the water like an opaque surface. Until M6's screen-space reflections the
-   water reflects the sky cube only (a lake does not show its hills); no planar reflection.
-   The retail import converts the water statics and the terrain object's water settings; `Water.con`
-   has no spectrum, so its scroll becomes the wind and its colours the absorption, and the tuning
-   is new.
+   not in the sort, since a sea covering half the screen cannot be sorted by its centre; it is a
+   bin of the GPU scene that only this pass draws. After shading, the same geometry is drawn again
+   writing depth only, so particles and transparent meshes test against the water like an opaque
+   surface; particle depth collisions ignore points at the published water heights. Until M6's screen-space
+   reflections the water reflects the sky cube only (a lake does not show its hills); no planar
+   reflection. The retail import converts the water statics and the terrain object's water
+   settings; `Water.con` has no spectrum, so its scroll becomes the wind and its colours the
+   absorption and scattering, its specular is dropped, and the tuning is new.
 9. **Weather is out of scope.** Storms, lightning and rain are not ported; their pass stays logged
    and skipped. Rain cannot be reached in 1.50 anyway (`Rain/RainManager.h`).
 10. **The scene is GPU-resident.** The CPU hands the scene changes only: instances added, removed,
@@ -285,3 +293,29 @@ depth-based colour and opacity over the scene, reading the depth in place; that 
 clear shallows and dark deep water without the 12 to 44 MB copy (census budget) or its pass, and
 the bending is hard to see at the game's camera heights. M6 adds refraction if the water looks flat.
 Transparent meshes under the water fail its depth stamp and do not show through; rare in the content.
+
+### 2026-12-01 — water review
+
+Decision 8 amended after a review of M5.11 against the native approach:
+
+- Absorption is per colour channel: one opacity cannot make shallows clear and deep water blue, so
+  the water blends by dual-source blending, the scene multiplied by a per-channel transmittance,
+  still with no colour copy. The air hook gets a transmittance form now so M6's fog changes no
+  interface.
+- The highlight is the shared BRDF's, its strength from Fresnel; retail's specular colour and power
+  are not imported. The water takes the sun's visibility, so a lake in a hill's shadow has no
+  highlight.
+- The shore's depth is rebuilt from the scene depth the shading reads (the surface's height minus
+  the bed's), not from the heightfield, which misses pools, piers, rocks and hulls.
+- Particle depth collisions read the world's final depth of the frame before, water stamp
+  included; they ignore points at the published water heights, so debris does not bounce on the
+  water (no stencil: the depth is D32F).
+- Bodies weight the cascades rather than scale one normal strength, so a pool does not show the
+  sea's long waves; still one simulation.
+- The sea plane ends at the view's range as the terrain does; the abrupt end is accepted (owner's
+  ruling), not drawn to the horizon.
+- Water is a bin of the GPU scene drawn only by its pass; surfaces are horizontal, which is what
+  makes the unsorted, depth-less shading correct; from below the surface is not drawn.
+
+The water's memory target becomes about 1 MB (the cascades), replacing the census's 48 MB for the
+copies; with the overlay's 64 MB (decision 15), M5's targets come to about 160 MB.

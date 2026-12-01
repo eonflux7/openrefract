@@ -2046,3 +2046,14 @@ Newest last. A decision that replaces an earlier one says so.
   instance; the native particles gain quadratic drag, prewarm, a speed curve over the emitter's
   duration, an instance time scale, an owner-given velocity, ellipsoid, ring and outward shapes and
   a quad pivot (owner decision, before M5.10).
+- 2026-12-01: Water (progress/m5-world.md, decision 8 as amended; progress/m5/11-water.md). Its
+  waves come from one FFT spectrum per level in compute, its wind from `Water.con`, each body
+  weighting the cascades; the surface stays flat and horizontal until a hull mask allows
+  displacement. It is shaded by the shared light model (Fresnel from water's index, the sun's
+  visibility; retail's specular is not imported) and blends over the opaque scene by dual-source
+  blending with a per-channel transmittance, reading the depth in place: no colour copy and no
+  refraction, which replaces the colour copy of the earlier entries. The shore's depth is rebuilt
+  from the scene depth, not the heightfield. Water is a bin of the GPU scene drawn in its own pass
+  before the blended sort, then stamped into the depth; particle depth collisions ignore points at
+  the water's heights. The sea plane ends at the view's range, as the terrain does. Reflections stay the sky cube's until M6 (owner
+  decision, before M5.11).
