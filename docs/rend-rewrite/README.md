@@ -2489,6 +2489,20 @@ Newest last. A decision that replaces an earlier one says so.
   shadow task; beyond them the lightmaps' baked sun is the far shadow mask. Retail's green channel is
   the sun's visibility times its cosine (M6.1), so the cosine is divided out for the mask, and the
   terrain's import, which applies it twice today, is fixed with it (owner decision, M6.1).
+  Settled before M6.6: the shadow is evaluated in the forward shading by one shadow function that
+  every surface, the water, the particles and the overlay call (no screen-space mask, which would
+  need a full depth prepass). Each cascade is fitted with a bounding sphere and snapped to whole
+  texels, the splits by the practical scheme (about 0.75) with a short first cascade (about 8 m);
+  casters up-sun of a cascade are kept by depth clamping, the view's culling dropping its near plane.
+  The cascades are layers of one D32F array (D16 checked in M6.12). Bias is a normal offset scaled by
+  the cascade's texel and a small slope-scaled raster bias. Filtering takes the light's size: a
+  penumbra from a blocker search and the sun's 0.53°, falling back to plain PCF where the penumbra is
+  under a texel; M6.7's lights reuse the function. Cascades blend over a band at each split, the
+  last into the far mask over about 15 m. The overlay's meshes receive the shadow at their world
+  position, and the local soldier's third-person body casts as a shadow-only caster where the
+  engine keeps it. Per shadow quality: off (the far mask everywhere), low 3 cascades of 1024² to
+  150 m, medium 4 of 1536² to 175 m, high 4 of 2048² to 200 m; every cascade redrawn every frame,
+  with less frequent far cascades or cached static casters left to M6.12 (owner decision).
 - 2026-12-01: Point lights (M6). Every light carries whether it lights lightmapped surfaces. The
   lamps the glow bundles carry are already baked into the lightmaps' red channel, so they light only
   what has no lightmap (vehicles, soldiers, particles), as retail's `affectLightmappedObjects`

@@ -35,7 +35,10 @@ Owner decisions of 2026-12-01, after M6.1's census. The full entries, dated, are
 1. **Anti-aliasing**: off, SMAA and temporal anti-aliasing; no MSAA. Amended after M6.4: SMAA T2x
    as a fourth setting, and a sharpening after the two temporal ones.
 2. **Sun shadows**: cascades over every caster out to about 150 to 200 m, the lightmaps' baked sun
-   (its cosine divided out) beyond; the terrain's double cosine fixed with them.
+   (its cosine divided out) beyond; the terrain's double cosine fixed with them. Settled before
+   M6.6: forward shadow function, sphere-fitted texel-snapped cascades with depth clamping, a
+   penumbra from the light's size (reused by M6.7), the local soldier's body casting, and the
+   cascades per quality (off; 3 × 1024² to 150 m; 4 × 1536² to 175 m; 4 × 2048² to 200 m).
 3. **Point lights**: every light lights every surface at runtime and may cast a cube shadow (128²
    faces in an atlas, 64² allowed for muzzle flashes), static faces cached, one per-frame budget of
    redrawn faces in priority order (own muzzle flash, explosions, nearest muzzle flashes, lamps);
