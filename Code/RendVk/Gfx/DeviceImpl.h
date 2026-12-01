@@ -344,6 +344,7 @@ struct Device::Impl
         VkSampler sampler = VK_NULL_HANDLE;
     };
     std::vector<SamplerEntry> samplers;  // index = table index; 0 is SamplerDesc()
+    float detailBias = 0.0f;             // Device::setDetailBias
     float maxAnisotropy = 1.0f;
     // What index 0 and freed entries point at: a 1x1 opaque black texture of each view type and a
     // zeroed 256-byte buffer.
@@ -455,6 +456,8 @@ struct Device::Impl
     void removeBuffer(uint32_t index);
     void removeStorage(uint32_t index);
     int addSampler(const SamplerDesc& desc);  // the table index, or -1 after logging why
+    VkSampler makeSampler(const SamplerDesc& desc);  // null after logging why
+    void writeSampler(uint32_t index, VkSampler sampler);
     void bindTable(VkCommandBuffer cmd, VkPipelineBindPoint point) const;
 };
 

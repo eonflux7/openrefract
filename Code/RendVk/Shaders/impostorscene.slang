@@ -166,14 +166,14 @@ void addView(ImpostorSurface m, uint2 view, float weight, float3 camera, float3 
 }
 
 [shader("fragment")]
-float4 psMain(VsOut i, out float depth : SV_Depth) : SV_Target0
+SceneOut psMain(VsOut i, out float depth : SV_Depth)
 {
     // The quad maps onto a view about one to one: its corners' gradients in atlas units.
     const MeshDraw d = loadMeshDraw(push, i.draw);
     const ImpostorSurface m = loadImpostor(push.materialBuffer, d.material);
     const float2 gradX = ddx(i.corner) * (0.5 * m.atlas.x / max(m.atlas.y, 1.0));
     const float2 gradY = ddy(i.corner) * (0.5 * m.atlas.x / max(m.atlas.y, 1.0));
-    if (meshDithered(d, i.position) || m.grid.w == 0.0)
+    if (meshDithered(push, d, i.position) || m.grid.w == 0.0)
         discard;
     const FrameConstants f = loadFrame(push.frameBuffer, push.frameOffset);
     const bool hemisphere = m.grid.y > 0.0;
@@ -239,5 +239,9 @@ float4 psMain(VsOut i, out float depth : SV_Depth) : SV_Target0
     b.irradiance = float3(0.0, 0.0, 0.0);
     const float4 clip = worldToClip(f, world);
     depth = saturate(clip.z / clip.w);
-    return meshShade(f, d, s, world, b);
+    // The motion (M6.4): the point the views gave, placed by the instance's previous transform.
+    const MeshTransform before = loadMeshPreviousTransform(push, d.instance);
+    const float3 previous = float3(dot(float4(local, 1.0), before.column[0]), dot(float4(local, 1.0), before.column[1]),
+                                   dot(float4(local, 1.0), before.column[2]));
+    return sceneOut(meshShade(f, d, s, world, b), sceneMotion(f, i.position, worldToPreviousClip(f, previous)));
 }

@@ -2645,8 +2645,8 @@ void prepare()
         pd.topology = gfx::Topology::triangleList;
         pd.cull = gfx::CullMode::none;
         pd.frontFace = gfx::FrontFace::clockwise;
-        pd.colourCount = 1;
-        pd.colourFormats[0] = scene::kColourFormat;
+        // Since M6.4 it writes its coverage into the scene's mask too, keeping the largest.
+        scene::describeTargets(pd, scene::kWritesMask);
         gfx::BlendState& b = pd.blend[0];
         b.enable = true;
         b.srcColour = b.srcAlpha = gfx::BlendFactor::one;
@@ -2662,14 +2662,17 @@ void prepare()
     if (added)
         return;
     added = true;
+    // The cut-out prepass needs no motion (M6.4): vsDepth.
     material::PassEntry entry;
     entry.pass = scene::kMaterialPass;
     entry.module = "standardscene";
     material::addEntry(material::standard::model(), entry);
     entry.pass = scene::kCutoutDepthPass;
+    entry.vertexEntry = "vsDepth";
     entry.fragmentEntry = "psDepth";
     material::addEntry(material::standard::model(), entry);
     entry.pass = scene::kCutoutShadePass;
+    entry.vertexEntry = "vsMain";
     entry.fragmentEntry = "psShade";
     material::addEntry(material::standard::model(), entry);
     addBlendedModel(material::standard::model(), "standardblended");
@@ -2679,9 +2682,11 @@ void prepare()
     entry.fragmentEntry = "psMain";
     material::addEntry(material::foliage::model(), entry);
     entry.pass = scene::kCutoutDepthPass;
+    entry.vertexEntry = "vsDepth";
     entry.fragmentEntry = "psDepth";
     material::addEntry(material::foliage::model(), entry);
     entry.pass = scene::kCutoutShadePass;
+    entry.vertexEntry = "vsMain";
     entry.fragmentEntry = "psShade";
     material::addEntry(material::foliage::model(), entry);
     addBlendedModel(material::foliage::model(), "foliageblended");

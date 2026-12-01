@@ -549,7 +549,7 @@ void drawSea(gfx::CommandList& cmd, gfx::Pipeline pipeline)
 void draw(gfx::CommandList& cmd)
 {
     State& s = state();
-    if (!s.drawing || !scene::readDepth())
+    if (!s.drawing || !scene::shadeWater())
         return;
     cmd.beginTiming("water surface");
     gpuscene::draw(cmd, gpuscene::Bucket::water);
@@ -612,10 +612,13 @@ void prepare()
         pd.depthStencil.depthWrite = false;
         pd.depthStencil.depthCompare = scene::kDepthCompare;
         s.sea = device->createPipeline(pd);
+        // Its depth, with its motion and its share of the mask (M6.4), the colour not written.
         pd.name = "water sea depth";
-        pd.fragmentEntry = nullptr;
+        pd.fragmentEntry = "psSeaDepth";
+        scene::describeTargets(pd, scene::kWritesMotion | scene::kWritesMask);
         pd.blend[0] = gfx::BlendState();
         pd.blend[0].writeMask = 0;
+        pd.blend[scene::kMaskTarget] = gfx::BlendState();  // replaced, not kept at its largest
         pd.depthStencil.depthWrite = true;
         s.seaDepth = device->createPipeline(pd);
     }
@@ -629,7 +632,8 @@ void prepare()
     entry.module = "waterscene";
     material::addEntry(model(), entry);
     entry.pass = scene::kWaterDepthPass;
-    entry.fragmentEntry = nullptr;
+    entry.vertexEntry = "vsDepth";
+    entry.fragmentEntry = "psDepth";
     material::addEntry(model(), entry);
 }
 

@@ -22,8 +22,12 @@
 #include "../Geom/BundledMeshStateManager.h"
 #include "../GeomMisc/FSQuadDrawer.h"
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Scene/AntiAliasing.h"   // rend-rewrite M6.4: renderer.antiAliasing
+#endif
 
 namespace dice {
 namespace hfe {
@@ -1207,6 +1211,26 @@ BF2_CONSOLE_PROPERTY_FN(watermarkScale, float, g_Renderer != 0,
 // PE 0x1005D5D0, 0x1005D6C0, 0x1005D750
 BF2_CONSOLE_PROPERTY_FN(watermarkPos, Vec2, g_Renderer != 0,
                         getWatermarkPos(), setWatermarkPos, kRendererConsoleTag)
+
+#if defined(BF2_REND_VK)
+// rend-rewrite M6.4: the Vulkan renderer's anti-aliasing (RendVk/Scene/AntiAliasing.h): off, smaa or
+// temporal. Not a retail row; the D3D9 build does not have it.
+std::string rendererGetAntiAliasing() { return ::rendvk::aa::name(::rendvk::aa::mode()); }
+void rendererSetAntiAliasing(const std::string& value)
+{
+    ::rendvk::aa::Mode mode;
+    if (::rendvk::aa::parse(value.c_str(), mode))
+        ::rendvk::aa::setMode(mode);
+    else
+    {
+        std::fprintf(stderr, "[rend-vk] renderer.antiAliasing: '%s' is not off, smaa or temporal; not set\n",
+                     value.c_str());
+        std::fflush(stderr);
+    }
+}
+BF2_CONSOLE_PROPERTY_FN(antiAliasing, std::string, g_Renderer != 0,
+                        rendererGetAntiAliasing(), rendererSetAntiAliasing, kRendererConsoleTag)
+#endif
 
 // shadermanager - SetConsoleClassDefaults("shadermanager", 2, 0) between drawFps and texturemanager
 // in the shipped initialiser. Every binding is active while the shader manager exists (0x1005E850).

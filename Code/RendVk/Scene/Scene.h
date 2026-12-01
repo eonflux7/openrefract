@@ -1,9 +1,15 @@
-// rend-rewrite M2.3, M2.8, M2.9, M2.10, M3.4: the 3D scene's frame.
+// rend-rewrite M2.3, M2.8, M2.9, M2.10, M3.4, M6.4: the 3D scene's frame.
 //
 // The world draws into a linear RGBA16F colour target with a D32F reverse-Z depth target (cleared
-// to 0, tested with greaterEqual), both the size of the swapchain. When the world is done, a
-// tonemap pass writes the scene into the UNORM swapchain in gamma space, and the menu and HUD draw
-// over it through the D3D9 stand-in as before. Since M3.4 every value in the scene target is
+// to 0, tested with greaterEqual), both the size of the swapchain. Since M6.4 two more targets go
+// with the colour in every pass of the scene but the water's shading: the motion vectors (RG16F,
+// written by every opaque surface: frame.slang, sceneMotion) and a mask (R8, where the blended draws
+// and the water cover the scene). When the world is done, the anti-aliasing setting's work runs
+// (Scene/AntiAliasing.h: the temporal resolve before the tonemap, SMAA after it), a tonemap pass
+// writes the scene into the UNORM swapchain in gamma space, and the menu and HUD draw over it
+// through the D3D9 stand-in as before. While temporal anti-aliasing is on, the scene's projection is
+// jittered by a sub-pixel offset each frame (the frame constants' viewProjection; applyJitter for a
+// pass that builds its own). Since M3.4 every value in the scene target is
 // pre-exposed luminance (Light/Blocks.h); the exposure is EV100 15 unless BF2_REND_VK_EV100 sets it. Shaders/frame.slang reads the frame's constants;
 // Shaders/scene.slang holds the tonemap. No D3D or engine type appears here: the world half
 // (Scene/BF2RenderWorld.inc) reads the camera from IRenderView and hands its matrices over.
@@ -23,6 +29,24 @@ namespace scene {
 // The scene targets' formats, for the pipelines of the passes that draw into them.
 constexpr gfx::Format kColourFormat = gfx::Format::rgba16Float;
 constexpr gfx::Format kDepthFormat = gfx::Format::d32Float;
+// The colour targets every scene pass binds but the water's shading (M6.4), in order: the colour,
+// the motion (frame.slang, sceneMotion: this frame's place less the last frame's, in texture
+// coordinates, without the jitter) and the mask (how far the temporal resolve should trust this
+// frame over its history: the blended draws' coverage, kept at its largest, and the water's share).
+// Both are cleared to 0 when the scene begins.
+constexpr gfx::Format kMotionFormat = gfx::Format::rg16Float;
+constexpr gfx::Format kMaskFormat = gfx::Format::r8Unorm;
+constexpr uint32_t kTargetCount = 3;
+constexpr uint32_t kMotionTarget = 1;
+constexpr uint32_t kMaskTarget = 2;
+// What a pipeline writes besides the colour (describeTargets).
+constexpr uint32_t kWritesMotion = 1u << kMotionTarget;
+constexpr uint32_t kWritesMask = 1u << kMaskTarget;
+
+// Gives a pipeline of a scene pass the scene's colour targets: their count and formats, the motion
+// written as it is when `writes` has kWritesMotion, the mask kept at its largest when it has
+// kWritesMask, and neither written otherwise. The colour's blend (blend[0]) is left as it is.
+void describeTargets(gfx::PipelineDesc& pd, uint32_t writes);
 // Reverse-Z: near is 1, far is 0; nearer fragments pass with greater depth.
 constexpr gfx::CompareOp kDepthCompare = gfx::CompareOp::greaterEqual;
 // The name of the scene pass for material pipelines (Material/Material.h, registerPass).
@@ -33,8 +57,9 @@ constexpr const char* kMaterialPass = "scene";
 constexpr const char* kCutoutDepthPass = "scene cut-out depth";
 constexpr const char* kCutoutShadePass = "scene cut-out shade";
 // The water pass (M5.11, Water/Water.h): the surfaces shaded over the scene with the depth read-only
-// and their own blend (dual-source: colour plus the scene times a transmittance); then their depth
-// alone, written, with colour bound but not written.
+// and their own blend (dual-source: colour plus the scene times a transmittance), in a pass that binds
+// the colour alone (shadeWater, M6.4); then their depth, written, with colour bound but not written
+// and, since M6.4, the surfaces' motion and their share of the mask.
 constexpr const char* kWaterPass = "scene water";
 constexpr const char* kWaterDepthPass = "scene water depth";
 
@@ -143,6 +168,22 @@ bool readDepth();
 // opens it read-only again. Returns false when the scene is not open.
 bool writeDepth();
 
+// Opens the water's shading pass (M6.4, kWaterPass): the colour alone, for its dual-source blend, and
+// the world's depth read-only. writeDepth() or readDepth() then open the scene's passes again.
+// Returns false when the scene is not open.
+bool shadeWater();
+
+// Whether the scene begun last continues the last frame (M6.4): the last frame drew the scene, not
+// long ago, and the camera did not jump. When it does not, the motion is taken as none (the frame
+// constants' previous matrices are this frame's) and the temporal history is dropped; a pass that
+// keeps its own previous matrices (the sky dome) replaces them too.
+bool hasPreviousFrame();
+
+// Applies the frame's jitter (M6.4) to a world-to-clip matrix of the scene begun last, in Vulkan's clip
+// space (y down), row-vector form, 16 floats row by row: the image moves by the jitter. Does nothing
+// while temporal anti-aliasing is off.
+void applyJitter(float* matrix);
+
 // The scene's depth as the last frame left it, for passes before this frame's scene pass that read
 // it (M5.9: the particles' collisions): the depth target (bindless index, read-only depth layout),
 // that frame's camera and the world-to-clip matrix it was drawn with and its inverse (both columns,
@@ -175,9 +216,11 @@ void drawDebugViews(gfx::CommandList& cmd);
 // renderer (the terrain's world pass, M2.9); null when begin() did not open the scene this frame.
 gfx::CommandList* commands();
 
-// Ends the scene pass, captures the environment if the sky asked for it (light::update), and
-// tonemaps the scene into the swapchain, replacing everything in it: AgX after the exposure every
-// pass has already applied. Does nothing if begin() did not open the scene this frame.
+// Ends the scene pass, captures the environment if the sky asked for it (light::update), runs the
+// temporal resolve when it is on, and tonemaps the scene into the swapchain, replacing everything in
+// it: AgX after the exposure every pass has already applied; with SMAA on, into SMAA's target, which
+// SMAA then writes into the swapchain (Scene/AntiAliasing.h). Does nothing if begin() did not open
+// the scene this frame.
 void end();
 
 // Makes the scene's pipelines (the tonemap, the debug grid with BF2_REND_VK_SCENE_GRID, the

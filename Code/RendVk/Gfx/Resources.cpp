@@ -644,8 +644,10 @@ Texture Device::createTexture(const TextureDesc& desc)
     info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
     // A sampled texture of a format with an sRGB form gets a second view in that form
-    // (TextureView::srgb). Targets do not, so their compression is never limited by it.
-    const Format srgb = has(desc.usage, TextureUsage::sampled) && !has(desc.usage, TextureUsage::colorTarget) &&
+    // (TextureView::srgb). Targets do not unless they ask (TextureDesc::srgbView), so their
+    // compression is not limited by it.
+    const Format srgb = has(desc.usage, TextureUsage::sampled) &&
+                                (!has(desc.usage, TextureUsage::colorTarget) || desc.srgbView) &&
                                 !has(desc.usage, TextureUsage::storage)
                             ? srgbForm(desc.format)
                             : Format::undefined;

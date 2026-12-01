@@ -39,15 +39,17 @@ struct SkyRecord
     uint32_t textures[4];       // sky, cloud, cloud 2
     uint32_t samplers[4];       // clamp, wrap
     float output[4];            // the factor on the output colour
+    float previousToClip[4][4]; // the last frame's toClip without its jitter, for the motion (M6.4)
 };
-static_assert(sizeof(SkyRecord) == 256, "SkyRecord matches sky.slang");
+static_assert(sizeof(SkyRecord) == 320, "SkyRecord matches sky.slang");
 
 // Shaders/sky.slang, Push.
 struct Push
 {
     uint32_t tableBuffer;
     uint32_t recordOffset;
-    uint32_t pad[2];
+    uint32_t frameBuffer;  // the scene's frame constants (M6.4); 0 for a capture
+    uint32_t frameOffset;
 };
 
 struct State
@@ -58,6 +60,8 @@ struct State
     gfx::Pipeline captureList;   // the environment's capture: its format, no depth
     gfx::Pipeline captureStrip;
     uint32_t clampSampler = 0;
+    float previousToClip[16] = {};  // the last scene frame's dome-to-clip matrix, unjittered (M6.4)
+    bool hasPrevious = false;
     uint32_t wrapSampler = 0;
     Frame captured;  // the frame offered to the environment, valid until light::update has run
 };
@@ -111,8 +115,10 @@ void multiply(const float* a, const float* b, float* out)
 
 // Records the dome with `toClip` (a row-vector matrix into Vulkan clip space, y down) and the
 // output factor `output`, in a pass open on `cmd` whose pipelines `list` and `strip` fit.
-void record(gfx::CommandList& cmd, const Frame& f, const float* toClipMatrix, float output, gfx::Pipeline list,
-            gfx::Pipeline strip)
+// `previousMatrix` is where the dome was the frame before (the motion, M6.4); for a capture
+// (`capture`), `toClipMatrix` again.
+void record(gfx::CommandList& cmd, const Frame& f, const float* toClipMatrix, const float* previousMatrix,
+            float output, gfx::Pipeline list, gfx::Pipeline strip, bool capture)
 {
     State& s = state();
     gfx::Device* const device = bridge::device();
@@ -121,7 +127,10 @@ void record(gfx::CommandList& cmd, const Frame& f, const float* toClipMatrix, fl
     SkyRecord r{};
     for (int column = 0; column < 4; ++column)
         for (int row = 0; row < 4; ++row)
+        {
             r.toClip[column][row] = toClipMatrix[row * 4 + column];
+            r.previousToClip[column][row] = previousMatrix[row * 4 + column];
+        }
 
     r.texOffset[0] = f.texOffset[0];
     r.texOffset[1] = f.texOffset[1];
@@ -165,7 +174,8 @@ void record(gfx::CommandList& cmd, const Frame& f, const float* toClipMatrix, fl
         return;  // logged by the graphics layer
     std::memcpy(table.data, &r, sizeof(r));
 
-    Push push{device->descriptor(table.buffer), static_cast<uint32_t>(table.offset), {0, 0}};
+    const scene::FrameRef frame = capture ? scene::FrameRef() : scene::frame();
+    Push push{device->descriptor(table.buffer), static_cast<uint32_t>(table.offset), frame.buffer, frame.offset};
     cmd.setPipeline(f.strip ? strip : list);
     cmd.setIndexBuffer(g.indices.buffer, g.indices.offset, gfx::IndexType::uint16);
     cmd.pushConstants(&push, sizeof(push));
@@ -180,7 +190,7 @@ void drawCapture(gfx::CommandList& cmd, const float* worldToClip, void* user)
     float toClip[16];
     multiply(f.domeToWorld, worldToClip, toClip);
     toClip[15] = 1.0f;  // as in the scene (draw)
-    record(cmd, f, toClip, 1.0f, s.captureList, s.captureStrip);
+    record(cmd, f, toClip, toClip, 1.0f, s.captureList, s.captureStrip, true);
 }
 
 // What the dome draws, for the environment: its geometry, mode, textures and lighting blend.
@@ -233,8 +243,16 @@ void draw(gfx::CommandList& cmd, const Frame& f)
     toClip[15] = 1.0f;
     for (int row = 0; row < 4; ++row)
         toClip[row * 4 + 1] = -toClip[row * 4 + 1];
+    // The motion (M6.4): the last frame's matrix, or this one's after a cut; drawn with the jitter.
+    if (!s.hasPrevious || !scene::hasPreviousFrame())
+        std::memcpy(s.previousToClip, toClip, sizeof(toClip));
+    float jittered[16];
+    std::memcpy(jittered, toClip, sizeof(toClip));
+    scene::applyJitter(jittered);
     const light::gpu::float4& exposure = scene::light().exposure;
-    record(cmd, f, toClip, exposure.x * exposure.z, s.list, s.strip);
+    record(cmd, f, jittered, s.previousToClip, exposure.x * exposure.z, s.list, s.strip, false);
+    std::memcpy(s.previousToClip, toClip, sizeof(toClip));
+    s.hasPrevious = true;
 
     s.captured = f;
     light::CaptureSource source;
@@ -277,7 +295,8 @@ void prepare()
             (strip ? s.captureStrip : s.captureList) = device->createPipeline(pd);
             continue;
         }
-        pd.colourFormats[0] = scene::kColourFormat;
+        pd.fragmentEntry = "psSkyScene";
+        scene::describeTargets(pd, scene::kWritesMotion);
         pd.depthFormat = scene::kDepthFormat;
         pd.depthStencil.depthTest = true;
         pd.depthStencil.depthWrite = false;

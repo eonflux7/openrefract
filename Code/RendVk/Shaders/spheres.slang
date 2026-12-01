@@ -69,7 +69,7 @@ VsOut vsMain(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanInstanceI
 }
 
 [shader("fragment")]
-float4 psMain(VsOut i) : SV_Target0
+SceneOut psMain(VsOut i)
 {
     const FrameConstants f = loadFrame(push.frameBuffer, push.frameOffset);
     SurfacePoint p;
@@ -83,5 +83,6 @@ float4 psMain(VsOut i) : SV_Target0
     LightInputs li;
     li.shadow = 1.0;
     li.irradiance = float3(0.0, 0.0, 0.0);
-    return float4(shade(f.light, s, i.world, f.cameraPosition.xyz, li), 1.0);
+    return sceneOut(float4(shade(f.light, s, i.world, f.cameraPosition.xyz, li), 1.0),
+                    sceneMotion(f, i.position, worldToPreviousClip(f, i.world)));
 }

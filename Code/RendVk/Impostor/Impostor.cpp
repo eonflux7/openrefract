@@ -533,6 +533,7 @@ void prepare()
     entry.module = "impostorscene";
     material::addEntry(model(), entry);
     entry.pass = kBakePass;
+    entry.vertexEntry = "vsDepth";  // no motion (M6.4)
     entry.fragmentEntry = "psBake";
     entry.module = "standardscene";
     material::addEntry(material::standard::model(), entry);

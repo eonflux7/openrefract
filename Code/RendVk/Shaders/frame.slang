@@ -4,7 +4,7 @@
 // push constants. Since M5.2 it holds the air hook too (air); since M5.4 the wind; since M5.8 the
 // view's froxel grid and the decals the surfaces apply (decal.slang); since M5.9 what the particles
 // draw with (particledraw.slang); since M5.11 what the water draws with (water.slang) and the air's
-// form for it (airWater).
+// form for it (airWater); since M6.4 what the motion vectors need (sceneMotion).
 module frame;
 
 import bindless;
@@ -25,6 +25,13 @@ public struct FrameConstants
     public float4 cameraPosition;   // world space; w is 1
     public float4 depth;            // near and far distance, the view's range (Scene.h, View)
     public float4 target;           // the scene target's width, height and their reciprocals
+
+    // Motion (M6.4). The last frame's world-to-clip matrix as viewProjection holds it, without its
+    // jitter (this frame's, for a view with no last frame); and xy: this frame's jitter, the offset
+    // of viewProjection's image from the unjittered one in texture coordinates; z: the dither's
+    // offset this frame (meshDithered), 0 unless temporal anti-aliasing is on.
+    public float4 previousViewProjection[4];
+    public float4 temporal;
 
     // The native light (M3.4, Light/Blocks.h): sun, exposure, environment.
     public LightFrame light;
@@ -57,6 +64,54 @@ public float4 worldToClip(FrameConstants f, float3 world)
     const float4 p = float4(world, 1.0);
     return float4(dot(p, f.viewProjection[0]), dot(p, f.viewProjection[1]), dot(p, f.viewProjection[2]),
                   dot(p, f.viewProjection[3]));
+}
+
+// `world` in the last frame's clip space, without its jitter (M6.4).
+public float4 worldToPreviousClip(FrameConstants f, float3 world)
+{
+    const float4 p = float4(world, 1.0);
+    return float4(dot(p, f.previousViewProjection[0]), dot(p, f.previousViewProjection[1]),
+                  dot(p, f.previousViewProjection[2]), dot(p, f.previousViewProjection[3]));
+}
+
+// The motion a surface point drawn at `position` (SV_Position) made since the last frame, as the
+// scene's motion target holds it (M6.4, Scene.h): its place in this frame's image less its place in
+// the last frame's, both without their jitter, in texture coordinates. `previousClip` is the point
+// in the last frame's clip space (worldToPreviousClip). A point that was behind the last frame's
+// camera gets a motion that leaves the image, so nothing is taken from the last frame there.
+public float2 sceneMotion(FrameConstants f, float4 position, float4 previousClip)
+{
+    if (previousClip.w <= 1e-6)
+        return float2(2.0, 2.0);
+    const float2 now = position.xy * f.target.zw - f.temporal.xy;
+    const float2 before = previousClip.xy / previousClip.w * 0.5 + 0.5;
+    return now - before;
+}
+
+// The byte offset of FrameConstants::temporal.
+static const uint kFrameTemporalOffset = 240;
+
+// The dither's offset this frame alone (FrameConstants::temporal.z), read without the rest of the
+// constants, for the passes that only discard.
+public float frameDitherOffset(uint buffer, uint offset)
+{
+    return g_buffers[buffer].Load<float>(offset + kFrameTemporalOffset + 8);
+}
+
+// What an opaque surface writes into the scene's targets (M6.4): its lit colour and its motion
+// (sceneMotion). The scene's third target, the mask, is the blended draws'.
+public struct SceneOut
+{
+    public float4 colour : SV_Target0;
+    public float2 motion : SV_Target1;
+};
+
+public SceneOut sceneOut(float4 colour, float2 motion)
+{
+    SceneOut o;
+    o.colour = colour;
+    o.motion = motion;
+    return o;
 }
 
 // The air between the viewer and a surface (decision 12): every native forward surface hands its lit

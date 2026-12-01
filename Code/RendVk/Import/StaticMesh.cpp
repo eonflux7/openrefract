@@ -175,14 +175,18 @@ material::ModelId layersModel()
             entry.pass = scene::kMaterialPass;
             entry.module = "staticlayersscene";
             material::addEntry(id, entry);
+            // The cut-out prepass and the impostors' bake need no motion (M6.4): vsDepth.
             entry.pass = scene::kCutoutDepthPass;
+            entry.vertexEntry = "vsDepth";
             entry.fragmentEntry = "psDepth";
             material::addEntry(id, entry);
             entry.pass = scene::kCutoutShadePass;
+            entry.vertexEntry = "vsMain";
             entry.fragmentEntry = "psShade";
             material::addEntry(id, entry);
             // M5.12: a tree's bark may be drawn with the layers into its impostor.
             entry.pass = impostor::kBakePass;
+            entry.vertexEntry = "vsDepth";
             entry.fragmentEntry = "psBake";
             material::addEntry(id, entry);
             gpuscene::addBlendedModel(id, "staticlayersblended");

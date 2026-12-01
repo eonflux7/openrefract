@@ -87,6 +87,11 @@ them, the D3D9 stand-in and the texture bridge from the build (PLAN.md).
 - Dual-source blending (M5.11): `BlendFactor::src1Colour` and its kin name the fragment entry's second
   output of colour target 0 (`[[vk::location(0)]] [[vk::index(1)]]`), for a pipeline with one colour
   target; the device needs `dualSrcBlend`. The water multiplies the scene by it.
+- Several targets (M6.4): the device needs `independentBlend`, since a pipeline's colour targets
+  blend differently (the scene's colour, motion and mask). A colour target gets an sRGB view only
+  when its description asks (`TextureDesc::srgbView`), since the view can cost a target its
+  compression. A sampler made with `SamplerDesc::detailBias` adds the device's detail bias to its
+  own; `Device::setDetailBias` waits for the GPU and replaces those samplers at their table indices.
 - Debug builds run with the validation layers on; the frame should stay validation-clean.
 
 ## Shaders
@@ -1708,6 +1713,64 @@ material spheres show it, and static meshes draw through it since M3.5.
   `<strength>,<degrees>,<gusts>,<sway>` overrides the settings; `BF2_REND_VK_WIND_TIME=<s>` holds the
   time still, for captures that must repeat.
 
+### Motion vectors and anti-aliasing
+
+Since M6.4 (`Scene/AntiAliasing.{h,cpp}`, `Shaders/temporal.slang`, `Shaders/smaa.slang`; M6
+decision 1). The setting is the console row `renderer.antiAliasing`: `off` (the default),
+`smaa` or `temporal`; `BF2_REND_VK_ANTI_ALIASING` sets the one a run starts with. It is applied
+when the next scene begins. The video options map onto it in M6.11.
+
+- **The scene's targets.** Every scene pass binds three colour targets (`Scene.h`): the colour, the
+  motion (RG16F) and the mask (R8), both cleared to 0 when the scene begins. Only the water's
+  shading binds the colour alone (`scene::shadeWater`), since its dual-source blend writes one
+  target. A pipeline gets the three from `scene::describeTargets`. A material pass names each
+  target's use (`material::TargetUse`: shaded by the alpha mode, written plain, or not written).
+  The motion is written plain by every opaque surface in the shading pass but not by the cut-out
+  prepass. The mask is kept at its largest by the blended pipeline and written by the water's depth
+  pass. The device needs `independentBlend`.
+- **Motion.** The frame constants carry the last frame's world-to-clip matrix without its jitter
+  (`previousViewProjection`) and, in `temporal`, the jitter in texture coordinates and the dither's
+  offset (`frame.slang`). `sceneMotion` gives the motion an opaque surface writes: its place in
+  this frame's image less its place in the last frame's, both without their jitter, in texture
+  coordinates. A point that was behind the last frame's camera gets a motion that leaves the image.
+  Meshes place each vertex again with the instance's previous transform (instance record byte 48),
+  its joints' (data rows 3 to 5 of each joint) and the last frame's wind (`meshPreviousClip`). The
+  scatter's and particles' stream instances carry their own previous transforms. A model's
+  `vsDepth` leaves this out, for the cut-out prepass and the impostors' bake. Impostors place their
+  per-pixel point with the previous transform. The ground, the water and the debug grid do not
+  move, so their motion is the camera's. The sky dome keeps its last matrix (`Sky.cpp`). The
+  first-person overlay takes its own last view.
+- **Continuity.** A frame continues the last one (`scene::hasPreviousFrame`) when the last frame
+  drew the scene no more than 0.25 s before and the camera moved less than 50 m. Otherwise its
+  previous matrices are its own and the history is dropped. So it is after a menu, a load, a resize
+  or a jump of the scripted camera.
+- **Mask.** A blended draw writes its coverage (premultiplied alpha). An additive particle, which
+  covers nothing, writes its brightest channel instead. The water's depth pass writes 0.5, for its
+  waves and for what is seen through it.
+- **Temporal.** The scene's projection moves by a sub-pixel jitter each frame (the Halton (2, 3)
+  sequence's first 8 points). It is applied to the frame constants' matrix of the scene and the
+  overlay, and by `scene::applyJitter` to the sky dome's own; shadow views (M6.5) get none. After
+  the scene, one fullscreen pass resolves into one of two RGBA16F histories, and the tonemap reads
+  it. It works in YCoCg on colours compressed by c / (1 + luma) and writes linear HDR. The current
+  frame is filtered onto the unjittered pixel centre (a Gaussian over the 3x3 neighbourhood's
+  unjittered places). The motion is taken from the neighbourhood's longest. The history is read
+  with a five-tap Catmull-Rom filter at the pixel less the motion, then clipped towards the centre
+  of the neighbourhood's variance box (one standard deviation, inside its bounds). This frame's
+  weight is 0.1, rising to 0.7 where the mask is full. While it is on, the dithered fades move
+  their pattern each frame, so the history blends them. Surface textures sample with a mip bias of
+  -0.5: samplers made with `SamplerDesc::detailBias` (the standard, foliage and terrain layer
+  samplers and the decals') take the device's detail bias, and `Device::setDetailBias` waits for the
+  GPU and replaces them in place.
+- **SMAA.** The reference implementation (`External/smaa`, MIT, vendored unmodified with its area
+  and search textures), with the bindless table as its porting functions and the high preset. The
+  tonemap writes into a target in the swapchain's format. Luma edge detection reads it gamma-encoded and the blend
+  weights come from the precomputed textures. The neighbourhood blending reads the target through
+  its sRGB view, blends in linear and writes the swapchain encoded again. Edges and weights are
+  cleared; the stencil mask of the reference's sample is not used.
+
+`tools/rendvk/antialiasing.txt` captures each setting on the plant's edges, a crane, the tree stand,
+the long shallow view's fades, a walk and a turn captured while moving, and a cut.
+
 ### Texture bridge
 
 Every texture the stand-in creates in the default or managed pool gets a GPU copy
@@ -1757,7 +1820,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   draw half (M2.7) keeps its walk's CPU work and adds draws to our queue instead of render queue
   entries; no effect, state manager or D3D9 resource takes part.
 - `Code/RendVk/Scene/` is the 3D scene's frame (M2.3). `Scene.h` owns the scene targets (linear
-  RGBA16F colour, D32F reverse-Z depth: cleared to 0, tested with `greaterEqual`), builds the
+  RGBA16F colour, D32F reverse-Z depth: cleared to 0, tested with `greaterEqual`; since M6.4 the
+  motion and the mask, and `AntiAliasing.{h,cpp}` the temporal history and SMAA's targets), builds the
   frame's camera from `IRenderView` (`makeView`: its world-to-view matrix, and its projection
   rebuilt as reverse-Z from the near and far distances), writes the frame constants
   (`Shaders/frame.slang`, read through the bindless table) and tonemaps the scene into the

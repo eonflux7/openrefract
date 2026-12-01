@@ -65,7 +65,7 @@ struct Desc
     uint8_t texcoordSet = 0;
     float uvTransform[4] = {1.0f, 1.0f, 0.0f, 0.0f};
 
-    // Linear filtering, wrapping, anisotropic.
+    // Linear filtering, wrapping, anisotropic, with the detail bias (M6.4).
     gfx::SamplerDesc sampler = defaultSampler();
     State state = defaultState();
 
@@ -73,6 +73,7 @@ struct Desc
     {
         gfx::SamplerDesc s;
         s.maxAnisotropy = 8;
+        s.detailBias = true;
         return s;
     }
     // Cut out and two-sided.

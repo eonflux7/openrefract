@@ -6,7 +6,8 @@
 // geometry. A draw's index arrives as its first instance (SV_VulkanInstanceID in the vertex stage;
 // entries hand it to the fragment stage). It pulls a vertex through the bindless table and places
 // it in the world (by the instance's transform, or by its joints for a jointed geometry, M3.11,
-// and bent by the wind for a geometry with wind weights, M5.4),
+// and bent by the wind for a geometry with wind weights, M5.4), and where it was the frame before
+// for the motion vectors (meshPreviousClip, M6.4),
 // reads the instance's baked inputs and texture transforms, keeps the pixels of the draw's dither
 // window (meshDithered, M5.2: the fade by size on screen and the crossfade between levels), and
 // lights and blends a surface the model has evaluated (meshShade). A model's entry does the rest: it reads its own block, picks the texture
@@ -210,12 +211,15 @@ public uint meshIndexedVertex(MeshDraw d, MeshGeometry g, uint corner)
 
 // Whether the pixel at `position` (SV_Position) is outside the draw's dither window, so the entry
 // discards it. The dither value is interleaved gradient noise over the pixel grid (Jimenez 2014):
-// two draws with neighbouring windows cover each pixel once between them.
-public bool meshDithered(MeshDraw d, float4 position)
+// two draws with neighbouring windows cover each pixel once between them. Since M6.4 the pattern
+// moves each frame while temporal anti-aliasing is on (the frame's dither offset, frame.slang), so
+// the history averages a fade instead of keeping its pattern.
+public bool meshDithered(MeshPush p, MeshDraw d, float4 position)
 {
     if (d.ditherLo <= 0.0 && d.ditherHi >= 1.0)
         return false;
-    const float v = frac(52.9829189 * frac(dot(floor(position.xy), float2(0.06711056, 0.00583715))));
+    const float2 at = floor(position.xy) + frameDitherOffset(p.frameBuffer, p.frameOffset);
+    const float v = frac(52.9829189 * frac(dot(at, float2(0.06711056, 0.00583715))));
     return v < d.ditherLo || v >= d.ditherHi;
 }
 
@@ -224,10 +228,16 @@ public MeshGeometry loadMeshGeometry(MeshPush p, uint mesh)
     return g_buffers[p.meshBuffer].Load<MeshGeometry>(mesh * kMeshBytes);
 }
 
-// The instance's world transform; its previous one is at byte 48 (motion vectors, M6).
+// The instance's world transform.
 public MeshTransform loadMeshTransform(MeshPush p, uint instance)
 {
     return g_buffers[p.instanceBuffer].Load<MeshTransform>(instance * kInstanceBytes);
+}
+
+// The instance's world transform the frame before (M6.4).
+public MeshTransform loadMeshPreviousTransform(MeshPush p, uint instance)
+{
+    return g_buffers[p.instanceBuffer].Load<MeshTransform>(instance * kInstanceBytes + 48);
 }
 
 float4 loadAttribute(uint buffer, MeshAttribute a, uint vertex)
@@ -260,27 +270,30 @@ public struct MeshVertex
     public float occlusion;  // the geometry's per-vertex occlusion (M5.4), 1 for none
 };
 
-// Joint `j` of the draw's instance; its transform when the instance has no such joint.
-MeshTransform loadJoint(MeshPush p, MeshDraw d, MeshTransform t, uint j)
+// Joint `j` of the draw's instance, or its transform the frame before when `previous` is set; `t`
+// when the instance has no such joint.
+MeshTransform loadJoint(MeshPush p, MeshDraw d, MeshTransform t, uint j, bool previous)
 {
     if (j >= d.jointCount)
         return t;
-    return g_buffers[p.dataBuffer].Load<MeshTransform>((d.firstJoint + j * kJointRows) * 16);
+    return g_buffers[p.dataBuffer].Load<MeshTransform>((d.firstJoint + j * kJointRows) * 16 + (previous ? 48 : 0));
 }
 
 // The transform that places `vertex`: the instance's, or for a jointed geometry the sum of its
-// joints' transforms by their weights (an affine blend, normalised by the weights' sum).
-MeshTransform vertexTransform(MeshPush p, MeshDraw d, MeshGeometry g, MeshTransform t, uint vertex)
+// joints' transforms by their weights (an affine blend, normalised by the weights' sum). With
+// `previous` the joints' transforms of the frame before, `t` then being the instance's.
+MeshTransform vertexTransform(MeshPush p, MeshDraw d, MeshGeometry g, MeshTransform t, uint vertex,
+                              bool previous = false)
 {
     if (g.joints.stride == 0)
         return t;
     const uint4 joints = uint4(loadAttribute(g.header.x, g.joints, vertex));
     if (g.jointWeights.stride == 0)
-        return loadJoint(p, d, t, joints.x);
+        return loadJoint(p, d, t, joints.x, previous);
     const float4 w = loadAttribute(g.header.x, g.jointWeights, vertex);
     const float total = w.x + w.y + w.z + w.w;
     if (total <= 0.0)
-        return loadJoint(p, d, t, joints.x);
+        return loadJoint(p, d, t, joints.x, previous);
     MeshTransform blended;
     blended.column[0] = float4(0.0, 0.0, 0.0, 0.0);
     blended.column[1] = float4(0.0, 0.0, 0.0, 0.0);
@@ -290,7 +303,7 @@ MeshTransform vertexTransform(MeshPush p, MeshDraw d, MeshGeometry g, MeshTransf
         const float weight = w[i] / total;
         if (weight <= 0.0)
             continue;
-        const MeshTransform j = loadJoint(p, d, t, joints[i]);
+        const MeshTransform j = loadJoint(p, d, t, joints[i], previous);
         blended.column[0] += j.column[0] * weight;
         blended.column[1] += j.column[1] * weight;
         blended.column[2] += j.column[2] * weight;
@@ -332,6 +345,32 @@ public MeshVertex meshVertex(MeshPush push, MeshDraw d, MeshGeometry g, MeshTran
         v.world = windDisplace(w, v.world, origin, v.normal, foliage.x, foliage.y, windPhase(origin));
     }
     return v;
+}
+
+// Where `vertex` was the frame before, in the last frame's clip space (M6.4, worldToPreviousClip):
+// placed by the instance's and its joints' previous transforms and bent by the last frame's wind, as
+// meshVertex placed it then. An entry hands it to its fragment stage for sceneMotion.
+public float4 meshPreviousClip(MeshPush push, MeshDraw d, MeshGeometry g, uint vertex)
+{
+    const FrameConstants f = loadFrame(push.frameBuffer, push.frameOffset);
+    const MeshTransform instance = loadMeshPreviousTransform(push, d.instance);
+    const MeshTransform t = vertexTransform(push, d, g, instance, vertex, true);
+    const float4 p = float4(loadAttribute(g.header.x, g.position, vertex).xyz * g.scale.xyz, 1.0);
+    float3 world = float3(dot(p, t.column[0]), dot(p, t.column[1]), dot(p, t.column[2]));
+    if (g.foliage.stride != 0)
+    {
+        float3 normal = float3(0.0, 1.0, 0.0);
+        if (g.normal.stride != 0)
+        {
+            const float3 n = rotate(t, direction(g.normal, loadAttribute(g.header.x, g.normal, vertex)));
+            if (dot(n, n) > 0.0)
+                normal = normalize(n);
+        }
+        const float4 foliage = loadAttribute(g.header.x, g.foliage, vertex);
+        const float3 origin = float3(instance.column[0].w, instance.column[1].w, instance.column[2].w);
+        world = windDisplace(f.previousWind, world, origin, normal, foliage.x, foliage.y, windPhase(origin));
+    }
+    return worldToPreviousClip(f, world);
 }
 
 // An interpolated MeshVertex tangent as SurfacePoint takes it: w back to a sign, 0 (no tangent)

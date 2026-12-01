@@ -509,7 +509,17 @@ int Device::Impl::addSampler(const SamplerDesc& desc)
         logf("the bindless table's %u samplers are used up; using sampler 0", d.tableSamplers);
         return -1;
     }
+    const VkSampler sampler = makeSampler(desc);
+    if (!sampler)
+        return -1;
+    const uint32_t index = static_cast<uint32_t>(d.samplers.size());
+    d.samplers.push_back(Impl::SamplerEntry{desc, sampler});
+    writeSampler(index, sampler);
+    return static_cast<int>(index);
+}
 
+VkSampler Device::Impl::makeSampler(const SamplerDesc& desc)
+{
     VkSamplerCreateInfo info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     info.magFilter = vkFilter(desc.magFilter);
     info.minFilter = vkFilter(desc.minFilter);
@@ -517,8 +527,8 @@ int Device::Impl::addSampler(const SamplerDesc& desc)
     info.addressModeU = vkAddress(desc.addressU);
     info.addressModeV = vkAddress(desc.addressV);
     info.addressModeW = vkAddress(desc.addressW);
-    info.mipLodBias = desc.mipBias;
-    const float anisotropy = std::min(static_cast<float>(std::max<uint8_t>(desc.maxAnisotropy, 1)), d.maxAnisotropy);
+    info.mipLodBias = desc.mipBias + (desc.detailBias ? detailBias : 0.0f);
+    const float anisotropy = std::min(static_cast<float>(std::max<uint8_t>(desc.maxAnisotropy, 1)), maxAnisotropy);
     info.anisotropyEnable = anisotropy > 1.0f ? VK_TRUE : VK_FALSE;
     info.maxAnisotropy = anisotropy;
     info.minLod = desc.minLod;
@@ -526,21 +536,48 @@ int Device::Impl::addSampler(const SamplerDesc& desc)
     info.maxLod = desc.mipFilter == MipFilter::none ? desc.minLod : VK_LOD_CLAMP_NONE;
     info.borderColor = vkBorder(desc.border);
     VkSampler sampler = VK_NULL_HANDLE;
-    if (!check(vkCreateSampler(d.device, &info, nullptr, &sampler), "vkCreateSampler"))
-        return -1;
+    if (!check(vkCreateSampler(device, &info, nullptr, &sampler), "vkCreateSampler"))
+        return VK_NULL_HANDLE;
+    return sampler;
+}
 
-    const uint32_t index = static_cast<uint32_t>(d.samplers.size());
-    d.samplers.push_back(Impl::SamplerEntry{desc, sampler});
+void Device::Impl::writeSampler(uint32_t index, VkSampler sampler)
+{
     VkDescriptorImageInfo image{sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    write.dstSet = d.table;
+    write.dstSet = table;
     write.dstBinding = kBindingSamplers;
     write.dstArrayElement = index;
     write.descriptorCount = 1;
     write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
     write.pImageInfo = &image;
-    vkUpdateDescriptorSets(d.device, 1, &write, 0, nullptr);
-    return static_cast<int>(index);
+    vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+}
+
+void Device::setDetailBias(float bias)
+{
+    Impl& d = *impl_;
+    if (bias == d.detailBias)
+        return;
+    // The samplers are replaced in place: once no submitted frame can read the old ones, the table
+    // (update-after-bind) takes the new ones for the frame being recorded too.
+    waitIdle();
+    d.detailBias = bias;
+    uint32_t replaced = 0;
+    for (size_t i = 0; i < d.samplers.size(); ++i)
+    {
+        Impl::SamplerEntry& e = d.samplers[i];
+        if (!e.desc.detailBias)
+            continue;
+        const VkSampler sampler = d.makeSampler(e.desc);
+        if (!sampler)
+            continue;  // logged; the old one stays
+        d.writeSampler(static_cast<uint32_t>(i), sampler);
+        vkDestroySampler(d.device, e.sampler, nullptr);
+        e.sampler = sampler;
+        ++replaced;
+    }
+    logf("detail mip bias %.2f (%u samplers)", bias, replaced);
 }
 
 } // namespace gfx

@@ -177,6 +177,11 @@ public:
     // are used up.
     uint32_t sampler(const SamplerDesc& desc);
 
+    // The mip bias added to every sampler made with SamplerDesc::detailBias (M6.4), 0 at first. A
+    // change waits for the GPU (waitIdle) and replaces those samplers at their table indices, so it is
+    // for a setting that changes, not for every frame.
+    void setDetailBias(float bias);
+
     // Copies `size` bytes into a gpu buffer at `offset` through staging memory. The copy is
     // recorded now and runs before the next frame, or at flushUploads; `data` can be reused at
     // once. Returns false, after logging why, for a stale handle, a range outside the buffer, or a

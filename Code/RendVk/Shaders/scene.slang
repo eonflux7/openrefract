@@ -92,7 +92,7 @@ GridOut gridVs(uint id : SV_VertexID)
 
 // Lines every 10 m (thin) and 100 m (bright), x axis red and z axis blue, fading with distance.
 [shader("fragment")]
-float4 gridPs(GridOut i) : SV_Target0
+SceneOut gridPs(GridOut i)
 {
     const FrameConstants f = loadFrame(push.frameBuffer, push.frameOffset);
     const float2 p = i.world.xz;
@@ -110,5 +110,5 @@ float4 gridPs(GridOut i) : SV_Target0
     const float alpha = max(lineMinor * 0.35, lineMajor) * fade;
     if (alpha <= 0.0)
         discard;
-    return float4(colour, alpha);
+    return sceneOut(float4(colour, alpha), sceneMotion(f, i.position, worldToPreviousClip(f, i.world)));
 }

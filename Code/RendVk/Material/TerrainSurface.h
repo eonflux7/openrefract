@@ -149,10 +149,12 @@ struct Desc
     gfx::SamplerDesc layerSampler = wrapSampler();
     gfx::SamplerDesc mapSampler = clampSampler();
 
+    // The layers' sampler takes the detail bias (M6.4); the whole-terrain maps' does not.
     static gfx::SamplerDesc wrapSampler()
     {
         gfx::SamplerDesc s;
         s.maxAnisotropy = 8;
+        s.detailBias = true;
         return s;
     }
     static gfx::SamplerDesc clampSampler()

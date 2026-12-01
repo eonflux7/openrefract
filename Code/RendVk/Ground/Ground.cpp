@@ -1030,8 +1030,7 @@ void prepare()
     draw.topology = gfx::Topology::triangleList;
     draw.cull = gfx::CullMode::back;
     draw.frontFace = gfx::FrontFace::counterClockwise;
-    draw.colourCount = 1;
-    draw.colourFormats[0] = scene::kColourFormat;
+    scene::describeTargets(draw, scene::kWritesMotion);
     draw.depthFormat = scene::kDepthFormat;
     draw.depthStencil.depthTest = true;
     draw.depthStencil.depthWrite = true;
@@ -1063,8 +1062,7 @@ void prepare()
         pd.vertexEntry = "debugVs";
         pd.fragmentEntry = "debugPs";
         pd.topology = gfx::Topology::lineList;
-        pd.colourCount = 1;
-        pd.colourFormats[0] = scene::kColourFormat;
+        scene::describeTargets(pd, 0);
         pd.depthFormat = scene::kDepthFormat;
         pd.depthStencil.depthTest = false;
         pd.depthStencil.depthWrite = false;

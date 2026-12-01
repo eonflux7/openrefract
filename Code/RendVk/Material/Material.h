@@ -64,6 +64,18 @@ struct ModelDesc
 // A pass that material pipelines draw in: its targets' formats and its depth test. Blending, depth
 // writes and culling come from the material's state, unless the pass turns colour or depth writes
 // off for all of them (a depth prepass, and the shading pass that tests against it).
+//
+// How a pass's colour target is written (M6.4). `shaded`: as the first target, by the material's
+// alpha mode, the pass's own blend or not at all (colourWrites). `plain`: as the entry writes it,
+// without blending (the scene's motion vectors), and not by a pipeline of the blended alpha mode.
+// `none`: bound, never written.
+enum class TargetUse : uint8_t
+{
+    shaded,
+    plain,
+    none,
+};
+
 struct PassDesc
 {
     const char* name = nullptr;  // unique; a string literal
@@ -71,13 +83,14 @@ struct PassDesc
     uint32_t colourCount = 0;
     gfx::Format depthFormat = gfx::Format::undefined;
     gfx::CompareOp depthCompare = gfx::CompareOp::greaterEqual;
-    bool colourWrites = true;  // false: the targets are bound but never written
+    bool colourWrites = true;  // false: the shaded targets are bound but never written
     bool depthWrites = true;   // false: depth is tested, never written
     // A pass that blends its own way (since M5.11: the water's dual-source blend) sets `ownBlend`:
-    // `blend` then applies to every colour target in place of the alpha mode's, and depth is
+    // `blend` then applies to every shaded target in place of the alpha mode's, and depth is
     // written only as depthWrites says.
     bool ownBlend = false;
     gfx::BlendState blend;
+    TargetUse targets[gfx::kMaxColourTargets] = {};  // each target's use; all shaded by default
 };
 
 // Registers a model, or returns the one registered under the same name if its block size agrees.

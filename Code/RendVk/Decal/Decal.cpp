@@ -193,6 +193,7 @@ bool makeBuffers()
     sd.addressV = gfx::AddressMode::clamp;
     sd.addressW = gfx::AddressMode::clamp;
     sd.maxAnisotropy = 8;
+    sd.detailBias = true;
     s.sampler = device->sampler(sd);
     s.uploadAll = true;
     s.ready = bool(s.pipeline);

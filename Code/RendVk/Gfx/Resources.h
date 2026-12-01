@@ -196,6 +196,10 @@ struct TextureDesc
     // a variable number of layers (M4.3). A tex2D of more than one layer is always an array.
     bool array = false;
     Swizzle swizzle;         // for a sampled colour texture; identity otherwise
+    // A sampled colour target of a format with an sRGB form gets the sRGB view too (M6.4: SMAA's
+    // input), at the cost of the compression a target of one format may get. Sampled textures that
+    // are not targets always have it.
+    bool srgbView = false;
     const char* name = nullptr;
 };
 
@@ -241,6 +245,9 @@ struct SamplerDesc
     uint8_t maxAnisotropy = 1;  // 1 is off; clamped to what the GPU offers
     float mipBias = 0.0f;
     float minLod = 0.0f;        // the most detailed level sampled
+    // Adds the device's detail bias (Device::setDetailBias) to mipBias (M6.4): for the samplers of
+    // surface textures, which temporal anti-aliasing sharpens by sampling finer mips.
+    bool detailBias = false;
 };
 
 inline bool operator==(const SamplerDesc& a, const SamplerDesc& b)
@@ -248,7 +255,7 @@ inline bool operator==(const SamplerDesc& a, const SamplerDesc& b)
     return a.magFilter == b.magFilter && a.minFilter == b.minFilter && a.mipFilter == b.mipFilter &&
            a.addressU == b.addressU && a.addressV == b.addressV && a.addressW == b.addressW &&
            a.border == b.border && a.maxAnisotropy == b.maxAnisotropy && a.mipBias == b.mipBias &&
-           a.minLod == b.minLod;
+           a.minLod == b.minLod && a.detailBias == b.detailBias;
 }
 
 // A range of the device's geometry pool (Device::allocate): vertices or indices that live as long

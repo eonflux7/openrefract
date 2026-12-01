@@ -64,7 +64,7 @@ VsOut vsGround(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanInstanc
 }
 
 [shader("fragment")]
-float4 psGround(VsOut i) : SV_Target0
+SceneOut psGround(VsOut i)
 {
     const DrawPush p = push;
     const FrameConstants f = loadFrame(p.frameBuffer, p.frameOffset);
@@ -87,7 +87,9 @@ float4 psGround(VsOut i) : SV_Target0
     LightInputs li;
     li.shadow = shadow;
     li.irradiance = float3(0.0, 0.0, 0.0);
-    return air(f, i.world, float4(shade(f.light, s, i.world, f.cameraPosition.xyz, li), 1.0));
+    // The ground does not move: its motion is the camera's (M6.4).
+    return sceneOut(air(f, i.world, float4(shade(f.light, s, i.world, f.cameraPosition.xyz, li), 1.0)),
+                    sceneMotion(f, i.position, worldToPreviousClip(f, i.world)));
 }
 
 // The check: every vertex of the first checkItems items of each kind, placed as vsGround places

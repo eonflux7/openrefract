@@ -3,6 +3,7 @@
 
 #include "../D3D9Off/Bridge.h"
 #include "../Light/Light.h"
+#include "AntiAliasing.h"
 #include "../Decal/Decal.h"
 #include "../Froxel/Froxel.h"
 #include "../Material/Material.h"
@@ -22,6 +23,7 @@
 #include "Spheres.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -41,6 +43,8 @@ struct FrameConstants
     float cameraPosition[4];
     float depth[4];              // near, far
     float target[4];             // width, height, 1 / width, 1 / height
+    float previousViewProjection[4][4];  // the last frame's, unjittered (M6.4)
+    float temporal[4];           // jitter in texture coordinates, the dither's offset
     light::gpu::LightFrame light;
     wind::gpu::WindState wind;
     wind::gpu::WindState previousWind;
@@ -49,7 +53,8 @@ struct FrameConstants
     particle::gpu::ParticleFrame particles;
     water::gpu::WaterFrame water;
 };
-static_assert(sizeof(FrameConstants) == 560, "FrameConstants matches frame.slang");
+static_assert(sizeof(FrameConstants) == 640, "FrameConstants matches frame.slang");
+static_assert(offsetof(FrameConstants, temporal) == 240, "frame.slang, kFrameTemporalOffset");
 
 // Shaders/scene.slang, Push.
 struct Push
@@ -60,6 +65,22 @@ struct Push
     float height;
 };
 
+// A camera that moved further than this in a frame cut to another view (M6.4): the motion and the
+// temporal history are not carried over. So is a frame that follows the last scene by more than
+// kCutSeconds (a menu, a load).
+constexpr float kCutDistance = 50.0f;
+constexpr double kCutSeconds = 0.25;
+
+// The scene's passes (M6.4): which is open, for the calls that open another.
+enum class Pass : uint8_t
+{
+    main,        // begin(): depth written
+    blended,     // readDepth(): depth read-only
+    water,       // shadeWater(): the colour alone, depth read-only
+    waterDepth,  // writeDepth(): depth written again
+    overlay,     // overlay(): the overlay's own depth
+};
+
 // The scene's clear colour (a display value, scaled when the scene begins): what shows where nothing is drawn, the sky dome included
 // (a map without one, or a frame before it loads).
 const gfx::Colour kClearColour{0.10f, 0.13f, 0.18f, 1.0f};
@@ -67,6 +88,8 @@ const gfx::Colour kClearColour{0.10f, 0.13f, 0.18f, 1.0f};
 struct State
 {
     gfx::Texture colour;
+    gfx::Texture motion;  // M6.4 (kMotionFormat)
+    gfx::Texture mask;    // M6.4 (kMaskFormat)
     gfx::Texture depth;
     gfx::Texture overlayDepth;  // the overlay's own (M5.9), so the world's depth outlives the frame
     uint32_t width = 0;
@@ -76,7 +99,7 @@ struct State
     bool gridOn = false;
     float gridHeight = 0.0f;
     bool open = false;  // begin() opened the scene pass this frame
-    bool depthReadOnly = false;  // readDepth() opened it again with its depth read-only (M5.9)
+    Pass pass = Pass::main;  // the scene's pass open now (M6.4)
     FrameRef frame;
     View view;
     float viewProjection[4][4];  // the frame's, as the frame constants hold it
@@ -87,6 +110,20 @@ struct State
     wind::gpu::WindState wind{};          // this frame's (M5.4), for the overlay's constants
     wind::gpu::WindState previousWind{};
     float ev100 = 15.0f;
+
+    // Motion (M6.4): this frame's world-to-clip matrices without the jitter (columns, as the frame
+    // constants hold them), the last frame's, and the overlay's likewise.
+    float unjittered[4][4];
+    float previousViewProjection[4][4];
+    float overlayUnjittered[4][4];
+    float overlayPrevious[4][4];
+    uint32_t overlayFrame = 0;  // `frames` when the overlay last drew; 0: never
+    bool continues = false;  // hasPreviousFrame()
+    bool drawn = false;      // a scene was drawn before (end())
+    std::chrono::steady_clock::time_point lastEnd;
+    float lastPosition[3] = {0.0f, 0.0f, 0.0f};
+    float jitter[2] = {0.0f, 0.0f};  // this frame's, in pixels (aa::jitter)
+    uint32_t frames = 0;
 };
 
 // The inverse of the 4 by 4 matrix `m` (columns as FrameConstants holds them, or rows: the inverse of
@@ -157,6 +194,71 @@ void writeCamera(FrameConstants& f, const View& view, uint32_t width, uint32_t h
     f.target[3] = 1.0f / float(height);
 }
 
+// Moves the frame constants' image by the frame's jitter (M6.4), after writeCamera: the matrix's x
+// and y gain the jitter in clip units times w, and `temporal` records it in texture coordinates with
+// the dither's offset.
+void writeJitter(FrameConstants& f, const State& s, uint32_t width, uint32_t height)
+{
+    const float x = 2.0f * s.jitter[0] / float(width);
+    const float y = 2.0f * s.jitter[1] / float(height);
+    for (int i = 0; i < 4; ++i)
+    {
+        f.viewProjection[0][i] += x * f.viewProjection[3][i];
+        f.viewProjection[1][i] += y * f.viewProjection[3][i];
+    }
+    const bool temporal = aa::mode() == aa::Mode::temporal;
+    f.temporal[0] = s.jitter[0] / float(width);
+    f.temporal[1] = s.jitter[1] / float(height);
+    // Interleaved gradient noise moved by this much a frame stays well spread (Jimenez 2014).
+    f.temporal[2] = temporal ? 5.588238f * float(s.frames % 16) : 0.0f;
+    f.temporal[3] = 0.0f;
+}
+
+// The colour attachments of a scene pass (M6.4): the colour, the motion and the mask, loaded, or
+// cleared when `clear` (the colour to `clearColour`, the others to 0).
+void bindTargets(gfx::PassDesc& pass, bool clear, const gfx::Colour& clearColour)
+{
+    const State& s = state();
+    pass.colourCount = kTargetCount;
+    pass.colour[0].texture = s.colour;
+    pass.colour[kMotionTarget].texture = s.motion;
+    pass.colour[kMaskTarget].texture = s.mask;
+    for (uint32_t i = 0; i < kTargetCount; ++i)
+        pass.colour[i].load = clear ? gfx::LoadOp::clear : gfx::LoadOp::load;
+    pass.colour[0].clear = clearColour;
+}
+
+// Ends the open scene pass and opens `next` over the scene's targets: the world's depth, read-only
+// unless `writeDepth`, the colour alone for the water's shading. False, the scene closed, when the
+// pass is refused.
+bool reopen(gfx::CommandList& cmd, Pass next, const char* name, bool writeDepth)
+{
+    State& s = state();
+    cmd.endPass();
+    gfx::PassDesc pass;
+    pass.name = name;
+    if (next == Pass::water)
+    {
+        pass.colourCount = 1;
+        pass.colour[0].texture = s.colour;
+        pass.colour[0].load = gfx::LoadOp::load;
+    }
+    else
+        bindTargets(pass, false, gfx::Colour{});
+    pass.depth.texture = s.depth;
+    pass.depth.depthLoad = gfx::LoadOp::load;
+    pass.depth.stencilLoad = gfx::LoadOp::load;
+    pass.depth.readOnly = !writeDepth;
+    if (!cmd.beginPass(pass))
+    {
+        cmd.endPass();  // logged by the graphics layer
+        s.open = false;
+        return false;
+    }
+    s.pass = next;
+    return true;
+}
+
 void logOnce(bool& logged, const char* what)
 {
     if (logged)
@@ -221,8 +323,7 @@ bool preparePipelines()
         pd.module = "scene";
         pd.vertexEntry = "gridVs";
         pd.fragmentEntry = "gridPs";
-        pd.colourCount = 1;
-        pd.colourFormats[0] = kColourFormat;
+        describeTargets(pd, kWritesMotion);
         pd.depthFormat = kDepthFormat;
         pd.depthStencil.depthTest = true;
         pd.depthStencil.depthWrite = true;
@@ -241,14 +342,19 @@ bool preparePipelines()
 bool prepareTargets(gfx::Device& device, uint32_t width, uint32_t height)
 {
     State& s = state();
-    if (s.colour && s.depth && s.overlayDepth && s.width == width && s.height == height)
+    if (s.colour && s.motion && s.mask && s.depth && s.overlayDepth && s.width == width && s.height == height)
         return true;
     device.destroy(s.colour);
+    device.destroy(s.motion);
+    device.destroy(s.mask);
     device.destroy(s.depth);
     device.destroy(s.overlayDepth);
     s.colour = gfx::Texture();
+    s.motion = gfx::Texture();
+    s.mask = gfx::Texture();
     s.depth = gfx::Texture();
     s.overlayDepth = gfx::Texture();
+    s.drawn = false;  // nothing to carry over (M6.4)
 
     gfx::TextureDesc colour;
     colour.format = kColourFormat;
@@ -266,14 +372,23 @@ bool prepareTargets(gfx::Device& device, uint32_t width, uint32_t height)
     gfx::TextureDesc overlayDepth = depth;
     overlayDepth.usage = gfx::TextureUsage::depthTarget;
     overlayDepth.name = "scene overlay depth";
+    gfx::TextureDesc motion = colour;
+    motion.format = kMotionFormat;
+    motion.name = "scene motion";
+    gfx::TextureDesc mask = colour;
+    mask.format = kMaskFormat;
+    mask.name = "scene mask";
     s.colour = device.createTexture(colour);
+    s.motion = device.createTexture(motion);
+    s.mask = device.createTexture(mask);
     s.depth = device.createTexture(depth);
     s.overlayDepth = device.createTexture(overlayDepth);
-    if (!s.colour || !s.depth || !s.overlayDepth)
+    if (!s.colour || !s.motion || !s.mask || !s.depth || !s.overlayDepth)
         return false;  // logged by the graphics layer
     s.width = width;
     s.height = height;
-    std::fprintf(stderr, "[rend-vk] scene: targets %ux%u (RGBA16F colour, D32F reverse-Z depth)\n", width, height);
+    std::fprintf(stderr, "[rend-vk] scene: targets %ux%u (RGBA16F colour, RG16F motion, R8 mask, D32F reverse-Z "
+                 "depth)\n", width, height);
     std::fflush(stderr);
     return true;
 }
@@ -393,7 +508,7 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
 {
     State& s = state();
     s.open = false;
-    s.depthReadOnly = false;
+    s.pass = Pass::main;
     gfx::Device* device = bridge::device();
     if (!device || !preparePipelines())
     {
@@ -420,8 +535,25 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     const gfx::TransientAllocation constants = device->transient(sizeof(FrameConstants), 256);
     if (!constants)
         return nullptr;  // logged by the graphics layer
+    // The motion (M6.4): this frame continues the last one unless the scene was not drawn lately or
+    // the camera jumped; the anti-aliasing's setting is applied and its jitter advanced first.
+    aa::beginFrame();
+    aa::jitter(s.jitter[0], s.jitter[1]);
+    ++s.frames;
+    const auto now = std::chrono::steady_clock::now();
+    const float dx = view.position[0] - s.lastPosition[0];
+    const float dy = view.position[1] - s.lastPosition[1];
+    const float dz = view.position[2] - s.lastPosition[2];
+    s.continues = s.drawn && std::chrono::duration<double>(now - s.lastEnd).count() <= kCutSeconds &&
+                  dx * dx + dy * dy + dz * dz <= kCutDistance * kCutDistance;
+    std::memcpy(s.lastPosition, view.position, sizeof(s.lastPosition));
+
     FrameConstants f;
     writeCamera(f, view, width, height);
+    std::memcpy(s.unjittered, f.viewProjection, sizeof(s.unjittered));
+    std::memcpy(f.previousViewProjection, s.continues ? s.previousViewProjection : s.unjittered,
+                sizeof(f.previousViewProjection));
+    writeJitter(f, s, width, height);
     // The view's froxel grid and the decals its surfaces apply (M5.8).
     f.froxel = froxel::grid(view, width, height);
     f.decals = decal::frame();
@@ -510,12 +642,9 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
 
     gfx::PassDesc pass;
     pass.name = "scene";
-    pass.colourCount = 1;
-    pass.colour[0].texture = s.colour;
-    pass.colour[0].load = gfx::LoadOp::clear;
     const float clearScale = displayScale > 0.0f ? displayScale : 1.0f;
-    pass.colour[0].clear = gfx::Colour{kClearColour.r * clearScale, kClearColour.g * clearScale,
-                                       kClearColour.b * clearScale, 1.0f};
+    bindTargets(pass, true, gfx::Colour{kClearColour.r * clearScale, kClearColour.g * clearScale,
+                                        kClearColour.b * clearScale, 1.0f});
     pass.depth.texture = s.depth;
     pass.depth.depthLoad = gfx::LoadOp::clear;
     pass.depth.clearDepth = 0.0f;  // reverse-Z: the far plane
@@ -547,6 +676,7 @@ FrameRef bakeFrame(const View& view, uint32_t width, uint32_t height)
         return out;  // logged by the graphics layer
     FrameConstants f{};
     writeCamera(f, view, width, height);
+    std::memcpy(f.previousViewProjection, f.viewProjection, sizeof(f.previousViewProjection));
     f.light = s.light;
     std::memcpy(constants.data, &f, sizeof(f));
     out.buffer = device->descriptor(constants.buffer);
@@ -566,6 +696,15 @@ bool overlay(const View& view, FrameRef& out)
         return false;  // logged by the graphics layer
     FrameConstants f;
     writeCamera(f, view, s.width, s.height);
+    // Its motion from its own last view (M6.4), and the scene's jitter.
+    std::memcpy(s.overlayUnjittered, f.viewProjection, sizeof(s.overlayUnjittered));
+    // The last view counts only if the overlay drew in the last frame.
+    const bool overlayContinues = s.continues && s.overlayFrame != 0 && s.overlayFrame + 1 == s.frames;
+    std::memcpy(f.previousViewProjection, overlayContinues ? s.overlayPrevious : s.overlayUnjittered,
+                sizeof(f.previousViewProjection));
+    std::memcpy(s.overlayPrevious, s.overlayUnjittered, sizeof(s.overlayPrevious));
+    s.overlayFrame = s.frames;
+    writeJitter(f, s, s.width, s.height);
     // The overlay has no grid: decals are the camera's. Its particles are not softened: its depth is
     // being written.
     f.froxel = froxel::gpu::FroxelGrid{};
@@ -583,12 +722,9 @@ bool overlay(const View& view, FrameRef& out)
     // Since M5.9 the overlay draws over a depth of its own, cleared to the far plane (reverse-Z), in a
     // pass of its own: the world's depth stays as the world left it.
     cmd->endPass();
-    s.depthReadOnly = false;
     gfx::PassDesc pass;
     pass.name = "scene overlay";
-    pass.colourCount = 1;
-    pass.colour[0].texture = s.colour;
-    pass.colour[0].load = gfx::LoadOp::load;
+    bindTargets(pass, false, gfx::Colour{});
     pass.depth.texture = s.overlayDepth;
     pass.depth.depthLoad = gfx::LoadOp::clear;
     pass.depth.clearDepth = 0.0f;
@@ -598,6 +734,7 @@ bool overlay(const View& view, FrameRef& out)
         s.open = false;
         return false;
     }
+    s.pass = Pass::overlay;
     return true;
 }
 
@@ -608,26 +745,9 @@ bool readDepth()
     gfx::CommandList* const cmd = s.open && device ? device->beginFrame() : nullptr;
     if (!cmd)
         return false;
-    if (s.depthReadOnly)
+    if (s.pass == Pass::blended)
         return true;
-    cmd->endPass();
-    gfx::PassDesc pass;
-    pass.name = "scene blended";
-    pass.colourCount = 1;
-    pass.colour[0].texture = s.colour;
-    pass.colour[0].load = gfx::LoadOp::load;
-    pass.depth.texture = s.depth;
-    pass.depth.depthLoad = gfx::LoadOp::load;
-    pass.depth.stencilLoad = gfx::LoadOp::load;
-    pass.depth.readOnly = true;
-    if (!cmd->beginPass(pass))
-    {
-        cmd->endPass();  // logged by the graphics layer
-        s.open = false;
-        return false;
-    }
-    s.depthReadOnly = true;
-    return true;
+    return reopen(*cmd, Pass::blended, "scene blended", false);
 }
 
 bool writeDepth()
@@ -637,25 +757,61 @@ bool writeDepth()
     gfx::CommandList* const cmd = s.open && device ? device->beginFrame() : nullptr;
     if (!cmd)
         return false;
-    if (!s.depthReadOnly)
+    if (s.pass == Pass::main || s.pass == Pass::waterDepth)
         return true;
-    cmd->endPass();
-    s.depthReadOnly = false;
-    gfx::PassDesc pass;
-    pass.name = "scene water depth";
-    pass.colourCount = 1;
-    pass.colour[0].texture = s.colour;
-    pass.colour[0].load = gfx::LoadOp::load;
-    pass.depth.texture = s.depth;
-    pass.depth.depthLoad = gfx::LoadOp::load;
-    pass.depth.stencilLoad = gfx::LoadOp::load;
-    if (!cmd->beginPass(pass))
-    {
-        cmd->endPass();  // logged by the graphics layer
-        s.open = false;
+    return reopen(*cmd, Pass::waterDepth, "scene water depth", true);
+}
+
+bool shadeWater()
+{
+    State& s = state();
+    gfx::Device* const device = bridge::device();
+    gfx::CommandList* const cmd = s.open && device ? device->beginFrame() : nullptr;
+    if (!cmd)
         return false;
+    if (s.pass == Pass::water)
+        return true;
+    return reopen(*cmd, Pass::water, "scene water", false);
+}
+
+bool hasPreviousFrame()
+{
+    return state().continues;
+}
+
+void applyJitter(float* m)
+{
+    const State& s = state();
+    if (s.width == 0 || s.height == 0)
+        return;
+    const float x = 2.0f * s.jitter[0] / float(s.width);
+    const float y = 2.0f * s.jitter[1] / float(s.height);
+    for (int row = 0; row < 4; ++row)
+    {
+        m[row * 4 + 0] += x * m[row * 4 + 3];
+        m[row * 4 + 1] += y * m[row * 4 + 3];
     }
-    return true;
+}
+
+void describeTargets(gfx::PipelineDesc& pd, uint32_t writes)
+{
+    pd.colourCount = kTargetCount;
+    pd.colourFormats[0] = kColourFormat;
+    pd.colourFormats[kMotionTarget] = kMotionFormat;
+    pd.colourFormats[kMaskTarget] = kMaskFormat;
+    pd.blend[kMotionTarget] = gfx::BlendState();
+    if ((writes & kWritesMotion) == 0)
+        pd.blend[kMotionTarget].writeMask = 0;
+    gfx::BlendState& mask = pd.blend[kMaskTarget];
+    mask = gfx::BlendState();
+    if ((writes & kWritesMask) != 0)
+    {
+        mask.enable = true;
+        mask.srcColour = mask.dstColour = mask.srcAlpha = mask.dstAlpha = gfx::BlendFactor::one;
+        mask.colourOp = mask.alphaOp = gfx::BlendOp::max;
+    }
+    else
+        mask.writeMask = 0;
 }
 
 const PreviousDepth& previousDepth()
@@ -696,7 +852,6 @@ void end()
     if (!cmd)
         return;
     cmd->endPass();
-    s.depthReadOnly = false;
     // What the depth target now holds, the world's (the overlay has its own), for the next frame's
     // passes before its scene (M5.9).
     PreviousDepth& p = s.previous;
@@ -709,21 +864,45 @@ void end()
     invert(s.viewProjection, p.clipToWorld);
     light::update(*cmd);
 
+    // The motion's last frame is this one (M6.4).
+    std::memcpy(s.previousViewProjection, s.unjittered, sizeof(s.previousViewProjection));
+    s.drawn = true;
+    s.lastEnd = std::chrono::steady_clock::now();
+
+    // The anti-aliasing (M6.4): the temporal resolve gives the tonemap its history to read; SMAA takes
+    // the tonemap's output.
+    aa::ResolveInputs in;
+    in.colour = s.colour;
+    in.motion = s.motion;
+    in.mask = s.mask;
+    in.width = s.width;
+    in.height = s.height;
+    in.jitter[0] = s.jitter[0];
+    in.jitter[1] = s.jitter[1];
+    in.reset = !s.continues;
+    const gfx::Texture source = aa::resolve(*cmd, in);
+    const gfx::Texture smaaTarget = aa::smaaInput(s.width, s.height);
+
     gfx::PassDesc pass;
     pass.name = "tonemap";
     pass.colourCount = 1;
-    pass.colour[0].swapchain = true;
+    if (smaaTarget)
+        pass.colour[0].texture = smaaTarget;
+    else
+        pass.colour[0].swapchain = true;
     pass.colour[0].load = gfx::LoadOp::discard;
     if (!cmd->beginPass(pass))
     {
         cmd->endPass();  // the window has no area, or logged by the graphics layer
         return;
     }
-    Push push{device->descriptor(s.colour), 0, 0, 0.0f};
+    Push push{device->descriptor(source), 0, 0, 0.0f};
     cmd->setPipeline(s.tonemap);
     cmd->pushConstants(&push, sizeof(push));
     cmd->draw(3);
     cmd->endPass();
+    if (smaaTarget)
+        aa::smaa(*cmd);
 }
 
 void skip(const char* pass, const char* task)
@@ -738,26 +917,38 @@ void skip(const char* pass, const char* task)
 void prepare()
 {
     preparePipelines();
+    aa::prepare();
     // The scene pass of material pipelines (Material/Material.h), registered before they are made.
+    // Since M6.4 the scene's passes bind the motion and the mask too; the opaque surfaces write their
+    // motion (the shading pass, not the cut-out prepass).
     {
         material::PassDesc pass;
         pass.name = kMaterialPass;
-        pass.colourCount = 1;
+        pass.colourCount = kTargetCount;
         pass.colourFormats[0] = kColourFormat;
+        pass.colourFormats[kMotionTarget] = kMotionFormat;
+        pass.colourFormats[kMaskTarget] = kMaskFormat;
+        pass.targets[kMotionTarget] = material::TargetUse::plain;
+        pass.targets[kMaskTarget] = material::TargetUse::none;
         pass.depthFormat = kDepthFormat;
         pass.depthCompare = kDepthCompare;
         material::registerPass(pass);
         pass.name = kCutoutDepthPass;
         pass.colourWrites = false;
+        pass.targets[kMotionTarget] = material::TargetUse::none;
         material::registerPass(pass);
         pass.name = kCutoutShadePass;
         pass.colourWrites = true;
+        pass.targets[kMotionTarget] = material::TargetUse::plain;
         pass.depthWrites = false;
         pass.depthCompare = gfx::CompareOp::equal;
         material::registerPass(pass);
         // The water pass (M5.11): depth tested and read in place, not written; dual-source blending,
-        // the scene multiplied by the second output (the transmittance) under the first.
+        // the scene multiplied by the second output (the transmittance) under the first. Its pass
+        // binds the colour alone (M6.4: shadeWater).
         pass.name = kWaterPass;
+        pass.colourCount = 1;
+        pass.targets[kMotionTarget] = pass.targets[kMaskTarget] = material::TargetUse::shaded;
         pass.depthCompare = kDepthCompare;
         pass.ownBlend = true;
         pass.blend.enable = true;
@@ -766,8 +957,11 @@ void prepare()
         pass.blend.srcAlpha = gfx::BlendFactor::zero;
         pass.blend.dstAlpha = gfx::BlendFactor::one;
         material::registerPass(pass);
+        // The water's depth, with its motion and its share of the mask (M6.4), the colour not written.
         pass.name = kWaterDepthPass;
+        pass.colourCount = kTargetCount;
         pass.colourWrites = false;
+        pass.targets[kMotionTarget] = pass.targets[kMaskTarget] = material::TargetUse::plain;
         pass.depthWrites = true;
         pass.ownBlend = false;
         pass.blend = gfx::BlendState();
@@ -817,14 +1011,21 @@ void release()
     light::release();
     State& s = state();
     gfx::Device* const device = bridge::device();
+    aa::release();
     if (device)
     {
         device->destroy(s.colour);
+        device->destroy(s.motion);
+        device->destroy(s.mask);
         device->destroy(s.depth);
         device->destroy(s.overlayDepth);
     }
     s.colour = gfx::Texture();
+    s.motion = gfx::Texture();
+    s.mask = gfx::Texture();
     s.depth = gfx::Texture();
+    s.drawn = false;
+    s.overlayFrame = 0;
     s.overlayDepth = gfx::Texture();
     s.previous.valid = false;
     s.width = s.height = 0;

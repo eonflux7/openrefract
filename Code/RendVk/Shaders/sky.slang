@@ -16,12 +16,14 @@
 // The dome is put on the far plane (depth 0 in reverse-Z) and its depth is not written: it fills
 // the pixels nothing else drew (Sky/Sky.h).
 import bindless;
+import frame;
 
 struct Push
 {
     uint tableBuffer;
     uint recordOffset;
-    uint2 pad;
+    uint frameBuffer;  // the scene's frame constants (M6.4: the motion); unset for a capture
+    uint frameOffset;
 };
 
 [[vk::push_constant]] ConstantBuffer<Push> push;
@@ -50,6 +52,7 @@ struct Record
     uint4 textures;     // sky, cloud, cloud 2
     uint4 samplers;     // clamp, wrap
     float4 output;      // x: the factor on the output colour
+    float4 previousToClip[4];  // the last frame's toClip, unjittered (M6.4)
 };
 
 static const uint kModeNoClouds = 0;
@@ -79,6 +82,7 @@ struct SkyOut
     float2 cloudUv : CLOUDUV;
     float2 cloudUv2 : CLOUDUV2;
     float fade : FADE;
+    float4 previousClip : PREVIOUS;  // the motion's (M6.4)
 };
 
 [shader("vertex")]
@@ -93,6 +97,7 @@ SkyOut vsSky(uint vertex : SV_VulkanVertexID)
     const float4 p = float4(position, asfloat(r.header.z));
     SkyOut o;
     o.position = float4(dot(p, r.toClip[0]), dot(p, r.toClip[1]), 0.0, dot(p, r.toClip[3]));
+    o.previousClip = float4(dot(p, r.previousToClip[0]), dot(p, r.previousToClip[1]), 0.0, dot(p, r.previousToClip[3]));
     o.uv = uv;
     o.cloudUv = uv1 + r.texOffset.xy;
     o.cloudUv2 = uv1 + r.texOffset.zw;
@@ -100,8 +105,8 @@ SkyOut vsSky(uint vertex : SV_VulkanVertexID)
     return o;
 }
 
-[shader("fragment")]
-float4 psSky(SkyOut i) : SV_Target0
+// The dome's colour.
+float4 skyColour(SkyOut i)
 {
     const Record r = loadRecord();
     const uint mode = r.header.y;
@@ -124,4 +129,29 @@ float4 psSky(SkyOut i) : SV_Target0
         colour = lerp(sky.rgb, layers.rgb, layers.a);
     }
     return float4(toLinear(saturate(colour)) * r.output.x, 1.0);
+}
+
+// The environment's capture: the colour alone.
+[shader("fragment")]
+float4 psSky(SkyOut i) : SV_Target0
+{
+    return skyColour(i);
+}
+
+// The scene (M6.4): the colour and the dome's motion (frame.slang, sceneMotion: the last frame's
+// image less this one's, the jitter left out). The dome's record carries the jitter in toClip; the
+// motion takes it out through the frame constants' copy.
+struct SkySceneOut
+{
+    float4 colour : SV_Target0;
+    float2 motion : SV_Target1;
+};
+
+[shader("fragment")]
+SkySceneOut psSkyScene(SkyOut i)
+{
+    SkySceneOut o;
+    o.colour = skyColour(i);
+    o.motion = sceneMotion(loadFrame(push.frameBuffer, push.frameOffset), i.position, i.previousClip);
+    return o;
 }

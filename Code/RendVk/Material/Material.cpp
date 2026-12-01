@@ -164,7 +164,12 @@ void makePipelines(ModelId model, const PassEntry& entry)
             for (uint32_t i = 0; i < p.colourCount; ++i)
             {
                 pd.colourFormats[i] = p.colourFormats[i];
-                if (!p.colourWrites)
+                if (p.targets[i] != TargetUse::shaded)
+                {
+                    if (p.targets[i] == TargetUse::none || state.alpha == AlphaMode::blended)
+                        pd.blend[i].writeMask = 0;
+                }
+                else if (!p.colourWrites)
                     pd.blend[i].writeMask = 0;
                 else if (p.ownBlend)
                     pd.blend[i] = p.blend;

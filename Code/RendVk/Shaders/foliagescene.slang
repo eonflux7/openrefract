@@ -21,10 +21,11 @@ struct VsOut
     float4 tangent : TANGENT;
     float3 uv : UV0;  // z: the vertex's occlusion, beside the coordinates so every entry reads it
     float2 bakedUv : UV1;
+    float4 previousClip : PREVIOUS;  // the motion vectors' (M6.4); unset in the cut-out prepass
 };
 
-[shader("vertex")]
-VsOut vsMain(uint vertex : SV_VulkanVertexID, uint draw : SV_VulkanInstanceID)
+// The vertex; with `motion`, also where it was the frame before.
+VsOut vertexOut(uint vertex, uint draw, bool motion)
 {
     const MeshDraw d = loadMeshDraw(push, draw);
     const MeshGeometry g = loadMeshGeometry(push, d.mesh);
@@ -41,15 +42,29 @@ VsOut vsMain(uint vertex : SV_VulkanVertexID, uint draw : SV_VulkanInstanceID)
     o.tangent = v.tangent;
     o.uv = float3(meshTexcoord(g, foliageTexcoordSet(m), vertex), v.occlusion);
     o.bakedUv = meshBakedUv(d, g, vertex);
+    o.previousClip = motion ? meshPreviousClip(push, d, g, vertex) : float4(0.0, 0.0, 0.0, 1.0);
     return o;
+}
+
+[shader("vertex")]
+VsOut vsMain(uint vertex : SV_VulkanVertexID, uint draw : SV_VulkanInstanceID)
+{
+    return vertexOut(vertex, draw, true);
+}
+
+// The cut-out prepass's vertex stage, without the motion.
+[shader("vertex")]
+VsOut vsDepth(uint vertex : SV_VulkanVertexID, uint draw : SV_VulkanInstanceID)
+{
+    return vertexOut(vertex, draw, false);
 }
 
 // The lit colour at `i`; `clip` discards the points the dither or the alpha test leave out (no
 // discard after the cut-out prepass, whose depth already left them out).
-float4 shadeFoliage(VsOut i, bool front, bool clip)
+SceneOut shadeFoliage(VsOut i, bool front, bool clip)
 {
     const MeshDraw d = loadMeshDraw(push, i.draw);
-    if (clip && meshDithered(d, i.position))
+    if (clip && meshDithered(push, d, i.position))
         discard;
     const MeshGeometry g = loadMeshGeometry(push, d.mesh);
     const FrameConstants f = loadFrame(push.frameBuffer, push.frameOffset);
@@ -64,11 +79,11 @@ float4 shadeFoliage(VsOut i, bool front, bool clip)
     if (clip && s.clipped)
         discard;
     const MeshBaked b = meshBaked(f, d, meshHasBaked(d, g), i.bakedUv);
-    return meshShade(f, d, s, i.world, b);
+    return sceneOut(meshShade(f, d, s, i.world, b), sceneMotion(f, i.position, i.previousClip));
 }
 
 [shader("fragment")]
-float4 psMain(VsOut i, bool front : SV_IsFrontFace) : SV_Target0
+SceneOut psMain(VsOut i, bool front : SV_IsFrontFace)
 {
     return shadeFoliage(i, front, true);
 }
@@ -78,13 +93,13 @@ float4 psMain(VsOut i, bool front : SV_IsFrontFace) : SV_Target0
 void psDepth(VsOut i)
 {
     const MeshDraw d = loadMeshDraw(push, i.draw);
-    if (meshDithered(d, i.position) || foliageClipped(loadFoliage(push.materialBuffer, d.material), i.uv.xy))
+    if (meshDithered(push, d, i.position) || foliageClipped(loadFoliage(push.materialBuffer, d.material), i.uv.xy))
         discard;
 }
 
 // The shading after the prepass (Scene.h, kCutoutShadePass): depth tested equal, nothing discarded.
 [shader("fragment")]
-float4 psShade(VsOut i, bool front : SV_IsFrontFace) : SV_Target0
+SceneOut psShade(VsOut i, bool front : SV_IsFrontFace)
 {
     return shadeFoliage(i, front, false);
 }

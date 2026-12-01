@@ -34,6 +34,25 @@ struct WaterTargets
     [[vk::location(0)]] [[vk::index(1)]] float4 transmittance : SV_Target1;
 };
 
+// What the water's depth pass writes besides depth (M6.4): the surface's motion, which is the
+// camera's (a water surface does not move), and its share in the scene's mask (Scene.h): the waves
+// change under the surface and what is seen through it moves by its own depth, so the temporal
+// resolve trusts the last frame less there.
+struct WaterDepthOut
+{
+    float2 motion : SV_Target1;
+    float4 mask : SV_Target2;
+};
+static const float kWaterMask = 0.5;
+
+WaterDepthOut waterDepthOut(FrameConstants f, float4 position, float3 world)
+{
+    WaterDepthOut o;
+    o.motion = sceneMotion(f, position, worldToPreviousClip(f, world));
+    o.mask = float4(kWaterMask, 0.0, 0.0, 0.0);
+    return o;
+}
+
 // A point outside every view, for a surface that is not drawn.
 static const float4 kHidden = float4(2.0, 2.0, 2.0, 1.0);
 
@@ -80,6 +99,29 @@ WaterTargets psMain(VsOut i)
     return o;
 }
 
+// The water depth pass (Scene.h, kWaterDepthPass): the surface's place alone.
+struct DepthOut
+{
+    float4 position : SV_Position;
+    float3 world : WORLD;
+};
+
+[shader("vertex")]
+DepthOut vsDepth(uint vertex : SV_VulkanVertexID, uint draw : SV_VulkanInstanceID)
+{
+    const VsOut v = vsMain(vertex, draw);
+    DepthOut o;
+    o.position = v.position;
+    o.world = v.world;
+    return o;
+}
+
+[shader("fragment")]
+WaterDepthOut psDepth(DepthOut i)
+{
+    return waterDepthOut(loadFrame(push.frameBuffer, push.frameOffset), i.position, i.world);
+}
+
 // The sea: a fan of triangles around the point under the camera, out past the view's range.
 struct SeaOut
 {
@@ -120,4 +162,11 @@ WaterTargets psSea(SeaOut i)
     o.colour = float4(s.radiance, 0.0);
     o.transmittance = float4(s.transmittance, 1.0);
     return o;
+}
+
+// The sea's depth (Scene.h, kWaterDepthPass).
+[shader("fragment")]
+WaterDepthOut psSeaDepth(SeaOut i)
+{
+    return waterDepthOut(loadFrame(seaPush.frameBuffer, seaPush.frameOffset), i.position, i.world);
 }

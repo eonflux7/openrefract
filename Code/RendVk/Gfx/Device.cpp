@@ -155,6 +155,7 @@ struct Features
         core.features.drawIndirectFirstInstance = VK_TRUE;  // the GPU scene's draw index (M3.9)
         core.features.shaderStorageImageWriteWithoutFormat = VK_TRUE;  // one storage binding (M4.2)
         core.features.dualSrcBlend = VK_TRUE;  // the water's per-channel transmittance (M5.11)
+        core.features.independentBlend = VK_TRUE;  // the scene's motion and mask targets (M6.4)
         v11.shaderDrawParameters = VK_TRUE;  // Slang reads SV_VertexID as VertexIndex - BaseVertex
         v12.timelineSemaphore = VK_TRUE;
         v12.descriptorIndexing = VK_TRUE;
@@ -179,6 +180,7 @@ struct Features
         if (!core.features.drawIndirectFirstInstance) return "drawIndirectFirstInstance";
         if (!core.features.shaderStorageImageWriteWithoutFormat) return "shaderStorageImageWriteWithoutFormat";
         if (!core.features.dualSrcBlend) return "dualSrcBlend";
+        if (!core.features.independentBlend) return "independentBlend";
         if (!v11.shaderDrawParameters) return "shaderDrawParameters";
         if (!v12.timelineSemaphore) return "timelineSemaphore";
         if (!v12.descriptorIndexing) return "descriptorIndexing";

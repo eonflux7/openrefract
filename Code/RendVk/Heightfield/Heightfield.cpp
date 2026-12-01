@@ -287,8 +287,7 @@ void prepare()
         pd.vertexEntry = "debugVs";
         pd.fragmentEntry = "debugPs";
         pd.topology = gfx::Topology::lineList;
-        pd.colourCount = 1;
-        pd.colourFormats[0] = scene::kColourFormat;
+        scene::describeTargets(pd, 0);
         pd.depthFormat = scene::kDepthFormat;
         pd.depthStencil.depthTest = true;
         pd.depthStencil.depthWrite = false;

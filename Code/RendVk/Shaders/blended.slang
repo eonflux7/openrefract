@@ -81,15 +81,37 @@ VsOut vsMain(uint corner : SV_VulkanVertexID, uint draw : SV_VulkanInstanceID)
     return o;
 }
 
+// What a blended draw writes (M6.4): its premultiplied colour over the scene, and its coverage into
+// the scene's mask (Scene.h), which keeps the largest: where the temporal resolve trusts the last
+// frame less, since a blended draw has no motion of its own.
+struct BlendedOut
+{
+    float4 colour : SV_Target0;
+    float4 mask : SV_Target2;
+};
+
+// `mask`: the coverage; an additive draw, which covers nothing, gives its brightest channel (the
+// scene's values are pre-exposed, so 1 is about a white surface in the sun).
+BlendedOut blendedOut(float4 premultiplied, bool additive)
+{
+    BlendedOut o;
+    o.colour = premultiplied;
+    float mask = premultiplied.a;
+    if (additive)
+        mask = max(mask, max(premultiplied.r, max(premultiplied.g, premultiplied.b)));
+    o.mask = float4(saturate(mask), 0.0, 0.0, 0.0);
+    return o;
+}
+
 [shader("fragment")]
-float4 psMain(VsOut i, bool front : SV_IsFrontFace) : SV_Target0
+BlendedOut psMain(VsOut i, bool front : SV_IsFrontFace)
 {
     const FrameConstants f = loadFrame(push.frameBuffer, push.frameOffset);
     if ((i.draw & kQuadRecord) != 0)
-        return particlePixel(f, i.position, i.world, i.particleColour, i.particleUv, i.particleParams,
-                             i.particleTexture);
+        return blendedOut(particlePixel(f, i.position, i.world, i.particleColour, i.particleUv, i.particleParams,
+                                        i.particleTexture), true);
     const MeshDraw d = loadMeshDraw(push, i.draw);
-    if (meshDithered(d, i.position) || (!front && !meshTwoSided(d)))
+    if (meshDithered(push, d, i.position) || (!front && !meshTwoSided(d)))
         discard;
     const MeshGeometry g = loadMeshGeometry(push, d.mesh);
     SurfacePoint p;
@@ -106,5 +128,5 @@ float4 psMain(VsOut i, bool front : SV_IsFrontFace) : SV_Target0
     if (s.clipped)
         discard;
     const MeshBaked b = meshBaked(f, d, meshHasBaked(d, g), i.bakedUv);
-    return meshShade(f, d, s, i.world, b);
+    return blendedOut(meshShade(f, d, s, i.world, b), false);
 }

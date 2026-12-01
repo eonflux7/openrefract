@@ -283,8 +283,7 @@ void prepare()
     gfx::PipelineDesc pd;
     pd.name = "material spheres";
     pd.module = "spheres";
-    pd.colourCount = 1;
-    pd.colourFormats[0] = kColourFormat;
+    describeTargets(pd, kWritesMotion);
     pd.depthFormat = kDepthFormat;
     pd.depthStencil.depthTest = true;
     pd.depthStencil.depthWrite = true;
