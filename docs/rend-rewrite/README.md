@@ -84,6 +84,9 @@ them, the D3D9 stand-in and the texture bridge from the build (PLAN.md).
   of a sampled texture, ordered like `copy`, for texels a compute pass wrote (texture composition
   below writes BC1 blocks this way). A 2D texture made with `TextureDesc::array` is sampled as a
   `Texture2DArray` even with one layer, for shaders that index a variable number of slices.
+- Dual-source blending (M5.11): `BlendFactor::src1Colour` and its kin name the fragment entry's second
+  output of colour target 0 (`[[vk::location(0)]] [[vk::index(1)]]`), for a pipeline with one colour
+  target; the device needs `dualSrcBlend`. The water multiplies the scene by it.
 - Debug builds run with the validation layers on; the frame should stay validation-clean.
 
 ## Shaders
@@ -491,6 +494,11 @@ and the culling pass only removed those outside the view. Occlusion culling is M
   such a draw through the particles' path (`MeshPush::blendedValues` names the sorted values).
   The writer also fills a second list for the overlay, sorted and drawn in the overlay bucket after
   its parts.
+- *Water bins (M5.11)*: a part whose material's model has an entry for the water pass is culled,
+  levelled and binned like an opaque part, but its bin (`Bin::water`, with the shading pipeline and the
+  depth stamp's in place of a prepass) is left out of the opaque bucket and drawn only by the water
+  pass, `Bucket::water` and `Bucket::waterDepth` from the camera's draws of the frame
+  (`gpuscene::drawsWater` says whether any has instances).
 The timing file's counts add `gpuscene prepass bins`, `gpuscene stream rows`, the blended draws and
 the dropped blended draws (past the list's capacity), and the walk's `scene walk roots` (synced
 this frame), `objects`, `geometries`, `shown`, `pushes` and `records` (roots known), with the check
@@ -553,8 +561,9 @@ engine chose a lod with `setLod`, which is drawn as authored. The object paramet
 the point-light gather (M6), the per-material frustum test and the statistics are gone, and so is
 the streaming preload scan (`streamTouchGeometry`, `BF2Render.cpp`): pool geometry stays resident.
 Static-mesh templates keep their technique bits but build no `RaShader` (`StaticMeshTemplate.cpp`;
-bundled and skinned templates still build theirs, unused, until M7 removes the effects). Water and road materials (M5) and
-the expansion pack's draw are logged once and not drawn.
+bundled and skinned templates still build theirs, unused, until M7 removes the effects). The
+expansion pack's draw is logged once and not drawn; water templates are instances whose materials are
+water surfaces (M5.11, Water below) and roads draw into the ground overlay (M5.7).
 
 The scene logs `[rend-vk] gpuscene: empty` when its last instance goes and its counts at the
 renderer's level-unload event; `tools/rendvk/reload.txt` waits for the first after the disconnect.
@@ -786,9 +795,9 @@ What the object keeps, with retail's console semantics: the sun and GI colours (
 and a half, clamped), the ambient and GI high and low colours, the far tiling, the draw gates and
 render style, and the water's colours, scroll, speed, normal map and specular values in its record
 and material block. The native lighting takes its sun from the light manager (`Scene/SceneLight.cpp`);
-the water statics read the terrain's until M5 (the roads no longer do since M5.7: the ground lights them). The per-patch answers (height range,
+the water's settings go to the native water each time they change (M5.11, Water below; the roads no longer read the terrain's since M5.7: the ground lights them). The per-patch answers (height range,
 colour map, lightmap, no-detail flag) that only retail's undergrowth read stop with a log line since
-M5.6, whose undergrowth reads the stitched maps instead (Scatter below). The water's setup, constants and draw are logged once and not done (M5). The slots only
+M5.6, whose undergrowth reads the stitched maps instead (Scatter below). Since M5.11 the water's setup and draw do nothing (the native water draws it) and its per-frame constants step converts Water.con's settings and places the sea (Water below). The slots only
 retail's own load and draw reach (`buildSurroundingGeometry`, `buildLegacyBaseGridVertexTable`,
 `drawTechniquePass`, `drawDepthComplexity`) and the editable terrain's factory stop with a log line.
 The culler's LOD switch distance, which the video options' terrain quality sets, is logged once and
@@ -1287,6 +1296,9 @@ of 256 and 192 bytes since M5.10). 4,096
   the air hook, an additive one with alpha 0. Mesh particles are rows of a transient stream that
   lists every mesh emitter's variant (8,192 rows), turned about an axis of their own, their colour
   the tint and their opacity the instance's (below 1 the GPU scene sorts them as blended).
+- **Pass-through heights (M5.11).** The depth collisions ignore a point of the depth within 5 cm of
+  one of up to eight heights (`setPassThroughHeights`): the water's, which stamps its depth, so
+  debris sinks through it rather than bouncing on it. Particles held to a plane keep their plane.
 - **The overlay.** An instance in the overlay layer is keyed into a second blended list, sorted and
   drawn after the overlay bucket's parts with the overlay's frame constants, not softened. Mesh
   particles draw in the world.
@@ -1345,6 +1357,91 @@ never run, and template textures load by name, not into retail's particle atlas
 The timing file adds `particles adapter instances`, `removed` (handed over, waiting for their
 particles to go) and `emitters` (converted templates); the level's unload logs what the native
 particles have left.
+
+### Water
+
+Since M5.11 water is native (`Water/Water.h`, `Shaders/water.slang`, `waterscene.slang`,
+`watersim.slang`; M5 decision 8 as amended):
+
+- **The waves.** One simulation per level: a Phillips spectrum from the wind's speed and direction,
+  scaled so its mean square slope is Cox and Munk's for that wind (0.003 + 0.00512 U), split into
+  three bands simulated on 128 x 128 grids over squares of 257, 37.3 and 5.9 m (ratios that do not
+  tile together; each band ends where the next grid's waves are six of its fundamental's wavelength).
+  The initial spectrum is made on the CPU (deterministic, `water: spectrum:` line) when the wind
+  changes. Each frame that draws water, `csRows` (a workgroup per row of every cascade) turns it into
+  the spectrum at the water's time, frequencies rounded to whole turns over 1024 s so the waves loop
+  seamlessly, as three complex fields packing six real ones (the slopes and the horizontal
+  displacement's derivatives) and runs the inverse FFT along x (Stockham radix 2 in shared memory);
+  `csColumns`, per cascade, the FFT along z and the cascade's RGBA16F texture: the slope along x and z,
+  their mean square and the foam where the displaced surface would fold (its Jacobian below 0.6, full
+  0.5 below); `csMips`, per cascade, its mips as box means, so a mip holds the mean slope and the mean
+  square slope over its area. Nothing is displaced: the surface stays at its height, which swimming,
+  boats and particles use. The waves' clock is the frame's (`water::advance`), held by
+  `BF2_REND_VK_WIND_TIME` like the wind's. The slope variance the finest grid cannot resolve is kept
+  and added at the surface.
+- **The surface** is the material model `water surface` (`gpu::WaterSurface`, `Water/Blocks.h`):
+  absorption and scattering per channel (per metre), the weight of each cascade (`weightsForSize`: a
+  cascade at most half the body's size is full, one larger than the body absent), a roughness
+  without waves, foam strength, shore fade and shore foam, foam colour and roughness. At a point
+  (`shadeWater`): the cascades sampled with their mips and weighted give the normal from the mean
+  slope; the slopes' variance in the filtered area, with the unresolved variance times the finest
+  weight, widens the lobe (GGX alpha squared grows by it), so distant water turns rough instead of
+  sparkling. The reflection is `shade()` with no diffuse colour and water's reflectance of 0.02
+  (`SurfaceInputs.reflectance`, below): the sun's highlight from the shared BRDF, the sun scaled by its
+  visibility (an instance's baked shadow, or the ground's sun map the terrain hands over, as the
+  particles take it), and the environment's prefiltered reflection. Below: the scene's point at the
+  pixel, rebuilt from the depth read in place, gives the path d through the water and the depth h
+  under the surface; the scene behind is multiplied by (1 - E) exp(-c (d + h)) per channel (E the
+  specular lobe's directional albedo, c the extinction; h for the light's way down to the bed), and
+  the water adds the sun's and the sky's light scattered isotropically back along the path, dimmed
+  on its way down. A ray that meets nothing behind crosses 10 km. Foam where the waves fold and
+  within the shore foam's depth is a rough white diffuse surface over it; within the shore fade's
+  depth the whole surface fades out. The air's water form (`airWater`, `frame.slang`) takes the
+  radiance and the transmittance and returns them unchanged until M6.
+- **The pass** (`water::draw`, from the world half where retail flushed its water queue, after the
+  opaque scene and the sky, before the blended draws): the scene pass reopens with its depth
+  read-only (`scene::readDepth`); the water bins of the GPU scene (Bucket::water) and the sea are
+  shaded with dual-source blending (one plus the scene times the second output), testing the depth
+  without writing it; then the pass reopens with depth writable (`scene::writeDepth`, pass `scene
+  water depth`) and the same geometry draws depth alone (Bucket::waterDepth and the sea's depth
+  pipeline), and the pass goes back to read-only for the blended draws, which then test against the
+  water. No sort and no depth during the shading is right only for horizontal surfaces over an
+  opaque bed; a waterfall is not supported, and a transparent mesh under the surface fails the depth
+  stamp and does not show through. The material system's passes `scene water` (its own blend) and
+  `scene water depth` (colour not written) are registered by the scene. A surface the camera is
+  below is not drawn (its vertex stage moves it out of view), so from under water the scene shows
+  untinted.
+- **Bodies.** Any horizontal mesh whose material is a water surface is a water bin of the GPU scene
+  (GPU scene above). The sea is a fan of 64 triangles around the point under the camera at the sea's
+  height, out past the view's range (`water::setSea`), drawn by the pass's own pipelines. Each body's
+  height is published (`water::addBody`), and the sea's: the particles' depth collisions pass through
+  points within 5 cm of any of them (`particle::setPassThroughHeights`, at most 8), so debris sinks.
+  The simulation runs in a frame whose camera is above the sea or that has water bins with
+  instances, and is skipped otherwise.
+- **The import** (`Import/Water.{h,cpp}`, retail layer). The terrain's per-frame water step
+  (`Terrain::updateWaterConstants`) converts `Water.con`'s settings when they change: the wind
+  blows along the scroll (u along x, v along z) at 2.5 + 6 |scroll| + speed / 50 m/s (3 to 12;
+  Water.con's give 4 to 9); the water colour, made linear, is deep water's reflectance per channel,
+  setting the single-scattering albedo (5 times it, at most 0.9) and, with a clarity of 0.12 per
+  metre for the clearest channel, the extinction (times the square root of the clearest channel's
+  reflectance over this one's, at most 6), so shallows take the deep water's hue. The specular colour
+  and power, the normal map and the fog are not used. The sea is placed at the cluster's sea-water
+  level wherever the terrain draws its water (`m_flag35A`). Water templates (`m_isWater`) import every
+  material as a water surface with the weights of the body's size, the square root of its lod 0's
+  area seen from above (`StaticTemplate::waterSize`); each placed one publishes its transform's
+  height. When the settings change, the sea's and every water template's surfaces are rebuilt
+  (`retail::refresh`).
+
+The timing file names the passes `water rows`, `water columns`, `water mips` and the span `water
+surface` (inside `scene blended`) and the pass `scene water depth`, with the counts `water drawn`,
+`water sea` and `water bodies` and the CPU item `cpu:water`. `tools/rendvk/water.txt` (Dalian
+Plant's sea, shallows and shore), `water-fushe.txt` (the river steps and the pool), `water-karkand.txt`
+(the canal and the bay) and `water-particles.txt` (the particles' test row on the shallows) view it,
+with the time held; `water-motion.txt` captures the sea a frame apart with it running.
+`BF2_REND_VK_WATER_DEBUG=1` leaves the ground's sun map out (until M5.14). Known: the ground's map is
+the shadow on the ground, so over deep water it is the bed's: under Dalian Plant's cliffs the sun's
+glitter ends at the shadow the cliffs cast on the sea floor 70 m down, though the surface is in sun.
+M6's cascades give the visibility at the surface itself.
 
 ### Sky
 
@@ -1450,6 +1547,12 @@ materials, Retail import above), as do the material spheres (M3.4).
   standard ones (every texture with a vertex occlusion, cut out, blended with a clamped strength, a
   back face) and logs `[rend-vk] material: check: 4 standard-surface and 4 foliage-surface cases
   evaluate on the GPU as expected`.
+- Since M5.11 the **water surface** (`Water/Water.h`, Water above) is the fourth native model. It has
+  no scene-pass entry: its entries are for the water pass (`scene water`, `scene water depth`), and a
+  part whose model has a `scene water` entry is binned for that pass (`material::hasEntry`). A pass
+  may blend its own way (`PassDesc::ownBlend`, the water's dual-source blend) instead of by the alpha
+  mode. `SurfaceInputs.reflectance` is the dielectric reflectance at normal incidence that `shade()`
+  uses (`kDielectricF0`, 0.04, for every surface but water's 0.02).
 - New content's material file format is not decided (M3.3 notes); `standard::Desc` is what one would
   fill.
 
@@ -1655,6 +1758,11 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   are `Shaders/particle.slang` (shared), `particlesim.slang` (the simulation, keys and mesh rows) and
   `particledraw.slang` (the blended pipeline's particle path). The test scene is
   `Scene/ParticleTest.{h,cpp}`; the retail effects' adapter is `Adapter/Particles.{h,cpp}`.
+- `Code/RendVk/Water/` is the water (M5.11, Water above): the waves' simulation, the surface model,
+  the sea, the bodies and the pass (`Water.{h,cpp}`) and the blocks shared with Slang (`Blocks.h`); its
+  shaders are `Shaders/water.slang` (the surface), `waterscene.slang` (the water pass's entries for the
+  GPU scene's water bins and the sea) and `watersim.slang` (the simulation). The retail import is
+  `Import/Water.{h,cpp}`, with the water templates' surfaces in `Import/StaticMesh.cpp`.
 - `Code/RendVk/Scatter/` is the scatter (M5.6, Scatter above): layers, types, the ground's inputs,
   the stream and its writer (`Scatter.{h,cpp}`); its shader is `Shaders/scatter.slang`.
 - `Code/RendVk/Wind/` is the wind (M5.4, Lighting's Wind above): the settings and the frame's state
@@ -1739,7 +1847,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   `destroyMembers`), `Geom/SkinnedMesh.h` (`m_scene`) and `Geom/SkinnedMesh.cpp` (`~SkinnedMesh`
   removes the scene instance; the draw's include, the D3D9 draw kept in its `#else`). M4.2 added the
   heightfield's header to `RendDX9/BF2Render.cpp` for its debug view; M4.4 took it out again, the
-  world half calling `scene::drawDebugViews`.
+  world half calling `scene::drawDebugViews`. M5.11 added the water's header (`Water/Water.h`, its
+  clock, pass and counts) to `RendDX9/BF2Render.cpp`.
 
 ## How this is tracked
 

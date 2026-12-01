@@ -2,8 +2,8 @@
 // surface; no entry points of its own.
 //
 // The model: a Lambert diffuse and a GGX specular lobe (Trowbridge-Reitz distribution,
-// height-correlated Smith visibility, Schlick Fresnel), metal/roughness with a dielectric
-// reflectance of 0.04, lit by
+// height-correlated Smith visibility, Schlick Fresnel), metal/roughness with the surface's dielectric
+// reflectance (SurfaceInputs.reflectance: 0.04 for most, since M5.11), lit by
 // - the sun, a directional light, times the shadow input;
 // - diffuse irradiance computed ahead of time (baked light), when the caller gives it;
 // - the environment: diffuse from its nine SH coefficients, specular from its prefiltered cube
@@ -24,7 +24,6 @@ static const float kPi = 3.14159265358979;
 // Below this perceptual roughness the specular peak is narrower than a pixel and fp32 runs out of
 // range; the lighting clamps to it.
 public static const float kMinRoughness = 0.045;
-public static const float kDielectricF0 = 0.04;
 
 public LightFrame loadLight(uint buffer, uint offset)
 {
@@ -120,7 +119,7 @@ public float3 shade(LightFrame L, SurfaceInputs s, float3 position, float3 camer
     const float noV = clamp(dot(n, v), 1e-4, 1.0);
     const float roughness = clamp(s.roughness, kMinRoughness, 1.0);
     const float a = roughness * roughness;
-    const float3 f0 = lerp(float3(kDielectricF0, kDielectricF0, kDielectricF0), s.baseColour, s.metalness);
+    const float3 f0 = lerp(float3(s.reflectance, s.reflectance, s.reflectance), s.baseColour, s.metalness);
     const float3 diffuseColour = s.baseColour * (1.0 - s.metalness);
 
     // The single-scattering directional albedo from the table, and the multiple-scattering terms.

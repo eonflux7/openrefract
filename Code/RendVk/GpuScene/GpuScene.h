@@ -321,11 +321,19 @@ void removeStream(StreamId stream);
 // Overlay instances (Layer::overlay, overlayView) are their own bucket: opaque parts first, then
 // transparent ones back to front, drawn with the scene's frame constants or, for overlayView, the
 // ones the caller passes (scene::overlay).
+//
+// Water (since M5.11): a part whose material has an entry for the water pass (Scene.h, kWaterPass;
+// the water surface model, Water/Water.h) is culled and binned as an opaque part, but its bins are
+// drawn only by the water pass: shaded (`water`, with the depth read in place) and then into the
+// depth alone (`waterDepth`, the model's kWaterDepthPass entry). Both draw the camera's draws of the
+// frame's culling pass.
 enum class Bucket : uint8_t
 {
     opaque,
     transparent,
     overlay,
+    water,
+    waterDepth,
 };
 
 // Quad draws (since M5.9): a producer on the GPU keys its own draws into the blended list, so they
@@ -384,6 +392,9 @@ void cull(gfx::CommandList& cmd);
 // Draws the bucket into the scene pass open on `cmd`, with its frame constants (the overlay bucket
 // with `frame`, the others with the scene's). Draws nothing in a frame that cull() has not prepared.
 void draw(gfx::CommandList& cmd, Bucket bucket, const scene::FrameRef* frame = nullptr);
+
+// Whether any water bin has instances that may draw (since M5.11): the water pass has work.
+bool drawsWater();
 
 // Ends the frame: hands its counters to the device's timing (Device::addCount: "gpuscene <name>").
 void endFrame();

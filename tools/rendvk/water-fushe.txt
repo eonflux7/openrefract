@@ -1,0 +1,64 @@
+# rend-rewrite water (M5.11): FuShe Pass single player, the water statics with the HUD off: the
+# lowest river step (66 m, about 3 m deep), the highest (100.8 m) and the 30 x 16 m pool (114.5 m,
+# 0.7 m deep), which shows only the smallest cascade's waves; the sea (61.6 m) lies under most of the
+# valley floor. Run with --skip-intros and --singleplayer-map FuShe_Pass. Format:
+# docs/macos-c-input-script.md; positions as flyover.txt.
+#
+# tools/rendvk/run.py reads these:
+#@ map FuShe_Pass
+#@ env BF2_REND_VK_WIND_TIME=100
+#@ expect-count 1 device destroyed after
+#@ expect StaticMesh import: water poolwater_big
+#@ expect water: sea at 61.60 m
+#@ show \[rend-vk\] water|StaticMesh import: water
+timeout 420
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME.
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+exec renderer.drawHud 0
+camera-fov 60
+
+phase river-low
+camera -52 85 0 0 -22
+wait-frames 60
+capture river-low
+wait-frames 2
+camera -30 70 40 330 -12
+wait-frames 60
+capture river-low-near
+wait-frames 2
+
+phase river-high
+camera -650 115 -105 270 -18
+wait-frames 60
+capture river-high
+wait-frames 2
+
+phase pool
+camera 25 122 335 270 -28
+wait-frames 60
+capture pool
+wait-frames 2
+camera 12 118 335 270 -40
+wait-frames 60
+capture pool-near
+wait-frames 2
+
+phase menu
+camera -52 85 0 0 -22
+wait-frames 10
+key escape
+wait-ms 3000
+phase quit
+camera-off
+click 1083 19
+wait-ms 2000
+log water: confirming the quit
+click 693 407
+wait-ms 30000
+end

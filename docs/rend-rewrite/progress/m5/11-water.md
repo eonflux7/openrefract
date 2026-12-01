@@ -84,3 +84,53 @@ On the M4.7 maps (and a map with open sea if none of them has it) the water draw
 per-channel depth colour, shore and the FFT waves (no visible tiling on the sea, no sparkle at
 distance, the pools calmer than the sea and without its long waves, the highlight shadowed by the terrain, debris sinking rather than bouncing),
 validation-clean, with the GPU time of the simulation and the surface recorded.
+
+## Notes
+
+### 2026-12-01 — done
+
+Built as the scope says (README: Water). As built:
+
+- **The waves.** A Phillips spectrum scaled to Cox and Munk's mean square slope for the wind, in
+  three cascades of 128² over 257, 37.3 and 5.9 m, each band ending where the next grid's waves are
+  six of its fundamental's wavelength; frequencies rounded to whole turns over 1024 s, so the waves
+  loop. Seven dispatches a frame: the rows of every cascade in one, then per cascade the columns
+  (which write its texture) and its mips (one workgroup), since storage textures are written through
+  indices uniform over a dispatch. Each texture holds the mean slope, the mean square slope and the
+  foam (the displaced surface's Jacobian below 0.6). The variance the finest grid leaves unresolved
+  (about a fifth of the total) is added at the surface by the finest cascade's weight.
+- **The surface** is `shade()` with a new `SurfaceInputs.reflectance` (0.02 for water, 0.04 for every
+  other model, `kDielectricF0`), and the in-scattering and transmittance per channel from the scene's
+  depth read in place. Dual-source blending is a new graphics-layer feature (`dualSrcBlend`, the
+  `src1` blend factors); the material system's passes may blend their own way (`PassDesc::ownBlend`).
+- **The pass** reopens the scene pass read-only for the shading, writable for the depth stamp
+  (`scene::writeDepth`), and read-only again for the blended draws. Water parts are GPU-scene bins
+  of their own (`Bucket::water`, `waterDepth`), chosen by the model's water-pass entry
+  (`material::hasEntry`). The sea is a fan of 64 triangles out past the view's range.
+- **The import.** Wind from the scroll and animation speed (Dalian Plant 9.2 m/s, FuShe Pass and Wake
+  6.3, Karkand 4.3); the colour as deep water's reflectance, the single-scattering albedo 5 times it
+  and a clarity of 0.12 per metre for the clearest channel, the darker channels absorbed faster (by
+  the square root of the ratio, at most 6). Water bodies' sizes from their lod 0's area: FuShe's river
+  steps 137, 138 and 235 m, the pool 22 m (only the 5.9 m cascade). The particles' depth collisions
+  pass through the sea's and the bodies' heights.
+- **Not as scoped:** the memory is 2.0 MB, not about 1 MB: the spectrum (0.4 MB) and the FFT's scratch
+  of three complex fields per cascade (1.2 MB) besides the textures (0.5 MB).
+
+Checks (`tools/rendvk/water.txt`, `water-fushe.txt`, `water-karkand.txt`, `water-particles.txt`,
+`water-motion.txt`; `reload` and `flyover`): all pass, validation-clean. No tiling is visible on
+Dalian Plant's sea from 2 m to 190 m up; the distance turns rough, not sparkling; the pool shows only
+small ripples; Karkand's water takes Water.con's brown. The particles' test row on the shallows draws
+with the water; whether its debris lies below the surface is not shown at the captures' angle
+(`water-particles.txt` has a level view for it, not yet run). The waves move with the time running (consecutive captures of
+the sea differ by 6.5 grey levels on average over the water); the other scripts hold it.
+
+GPU time on Dalian Plant (1280 x 800, p50 / p95 / max over 628 frames with water): `water rows` 0.02 /
+0.03 / 0.06 ms, `water columns` 0.04 / 0.04 / 0.06 (three dispatches), `water mips` 0.06 / 0.06 / 0.09
+(three), so the simulation is about 0.12 ms, near the 0.1 ms estimated; `water surface` 0.22 / 0.33 /
+0.34 (the sea covering half the screen or more), `scene water depth` 0.01; `cpu:water` 0.05 to 0.06.
+
+Known, for M6: the sun's visibility at the surface is the ground's baked shadow (as scoped), which
+over deep water is the bed's: under Dalian Plant's cliffs the glitter ends where the cliffs shade the
+sea floor 70 m down (shown by `BF2_REND_VK_WATER_DEBUG=1`, which leaves the map out). Owner's ruling:
+kept until M6's cascades give the visibility at the surface. The sea ends at the view's range (owner's
+ruling); from below, no surface is drawn.

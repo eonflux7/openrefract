@@ -265,6 +265,7 @@ public SurfaceInputs evaluateTerrain(uint buffer, uint address, TerrainPoint p, 
 
     SurfaceInputs o;
     o.transmission = float3(0.0, 0.0, 0.0);
+    o.reflectance = kDielectricF0;
     o.baseColour = colour;
     o.alpha = 1.0;
     o.normal = normal;

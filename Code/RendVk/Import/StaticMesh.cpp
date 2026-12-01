@@ -7,6 +7,7 @@
 
 #include "StaticMesh.h"
 #include "StaticLayersBlock.h"
+#include "Water.h"
 
 #include "../D3D9Off/Bridge.h"
 #include "../Lod/Lod.h"
@@ -17,6 +18,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <set>
@@ -100,6 +102,7 @@ std::set<geom::StaticMeshTemplate*>& live()
 }
 
 uint32_t g_imagesSeen = 0;  // texture::images() at the last refresh
+uint32_t g_waterSeen = 0;   // waterGeneration() at the last refresh (M5.11)
 
 // Whether the template's pool geometry has texture coordinate set `set`.
 bool hasSet(const mesh::Geometry& g, int set)
@@ -338,12 +341,23 @@ void translate(const geom::StaticMeshTemplate& t, StaticPart& part)
 {
     const Source s = readSource(t, *part.material);
     const bool leaf = isLeaf(t, *part.material);
-    const material::ModelId model = leaf ? material::foliage::model()
+    const material::ModelId model = t.m_isWater ? water::model()
+                                    : leaf      ? material::foliage::model()
                                     : usesLayers(s) ? layersModel() : material::standard::model();
     if (part.instance && material::model(part.instance) != model)
     {
         material::destroy(part.instance);
         part.instance = material::Instance();
+    }
+    if (t.m_isWater)
+    {
+        // A water surface (M5.11): retail's water texture and specular table are not read.
+        const water::Desc d = waterSurface(t.m_import.waterSize, t.m_name.c_str());
+        if (part.instance)
+            water::update(part.instance, d);
+        else
+            part.instance = water::create(d);
+        return;
     }
     if (model == layersModel())
     {
@@ -381,6 +395,7 @@ struct Totals
     uint32_t layers = 0;
     uint32_t foliage = 0;
     uint32_t failed = 0;
+    uint32_t water = 0;  // M5.11, logged for water templates only
 };
 Totals g_totals;
 
@@ -563,6 +578,39 @@ void generateLevels(geom::StaticMeshTemplate& t, const uint16_t* indices, uint32
 
 } // namespace
 
+namespace {
+
+// The square root of the area seen from above of a template's geom 0, lod 0 (its first parts, in
+// the material tree's order), from the file's positions (M5.11).
+float waterArea(const geom::StaticMeshTemplate& t, const uint16_t* indices, size_t count)
+{
+    const StaticTemplate& imported = t.m_import;
+    if (t.m_materials.empty() || t.m_materials[0].empty() || imported.positions.empty())
+        return 0.0f;
+    const size_t vertices = imported.positions.size() / 3;
+    double area = 0.0;
+    const size_t parts = std::min(t.m_materials[0][0].size(), imported.parts.size());
+    for (size_t p = 0; p < parts; ++p)
+    {
+        const StaticPart& part = imported.parts[p];
+        for (uint32_t i = 0; i + 2 < part.indexCount && part.firstIndex + i + 2 < count; i += 3)
+        {
+            size_t v[3];
+            for (int k = 0; k < 3; ++k)
+                v[k] = size_t(int64_t(indices[part.firstIndex + i + k]) + part.vertexOffset);
+            if (v[0] >= vertices || v[1] >= vertices || v[2] >= vertices)
+                continue;
+            const float* a = &imported.positions[v[0] * 3];
+            const float* b = &imported.positions[v[1] * 3];
+            const float* c = &imported.positions[v[2] * 3];
+            area += 0.5 * std::fabs(double(b[0] - a[0]) * (c[2] - a[2]) - double(b[2] - a[2]) * (c[0] - a[0]));
+        }
+    }
+    return static_cast<float>(std::sqrt(area));
+}
+
+} // namespace
+
 void staticIndices(geom::StaticMeshTemplate& t, const uint16_t* indices, uint32_t count, std::vector<uint16_t>& lists)
 {
     StaticTemplate& imported = t.m_import;
@@ -602,6 +650,8 @@ void staticIndices(geom::StaticMeshTemplate& t, const uint16_t* indices, uint32_
                     part.indexCount = 0;  // a range past the indices is not drawn
                 imported.parts.push_back(part);
             }
+    if (t.m_isWater)
+        imported.waterSize = waterArea(t, strips ? lists.data() : indices, strips ? lists.size() : count);
     generateLevels(t, strips ? lists.data() : indices, strips ? static_cast<uint32_t>(lists.size()) : count, lists);
     std::sort(imported.parts.begin(), imported.parts.end(),
               [](const StaticPart& a, const StaticPart& b) { return a.material < b.material; });
@@ -752,6 +802,8 @@ void staticMaterials(geom::StaticMeshTemplate& t)
         translate(t, part);
         if (!part.instance)
             ++failed;
+        else if (material::model(part.instance) == water::model())
+            ++g_totals.water;
         else if (material::model(part.instance) == layersModel())
             ++layers;
         else if (material::model(part.instance) == material::foliage::model())
@@ -763,6 +815,9 @@ void staticMaterials(geom::StaticMeshTemplate& t)
     registerMesh(t);
     if (t.m_isRoad)
         buildRoadMesh(t);
+    if (t.m_isWater)
+        ::renddx9abi::logf("StaticMesh import: water %s is %.1f m across: %u water surfaces (total %u)", t.m_name.c_str(),
+                           imported.waterSize, static_cast<unsigned>(imported.parts.size()), g_totals.water);
     g_totals.standard += standard;
     g_totals.layers += layers;
     g_totals.foliage += foliage;
@@ -796,10 +851,20 @@ void staticRoadSync(const geom::StaticMeshTemplate& t, StaticInstance& instance,
     std::memcpy(instance.roadPlaced, transform, sizeof(transform));
 }
 
+void staticWaterBody(StaticInstance& instance, const float* m)
+{
+    if (instance.waterBody)
+        water::setBodyHeight(instance.waterBody, m[13]);
+    else
+        instance.waterBody = water::addBody(m[13]);
+}
+
 void staticInstanceRelease(StaticInstance& instance)
 {
     gpuscene::removeInstance(instance.id);
     instance.id = gpuscene::InstanceId();
+    water::removeBody(instance.waterBody);
+    instance.waterBody = water::BodyId();
     overlay::removeWriter(instance.road);
     instance.road = overlay::WriterId();
 }
@@ -823,6 +888,20 @@ void staticRelease(geom::StaticMeshTemplate& t)
 
 void refresh()
 {
+    // The water surfaces follow the terrain's water settings (M5.11).
+    if (waterGeneration() != g_waterSeen)
+    {
+        g_waterSeen = waterGeneration();
+        for (geom::StaticMeshTemplate* t : live())
+            if (t->m_isWater)
+                for (StaticPart& part : t->m_import.parts)
+                {
+                    translate(*t, part);
+                    gpuscene::setMaterial(t->m_import.mesh, part.scenePart, part.instance);
+                    for (const StaticPart::Level& level : part.levels)
+                        gpuscene::setMaterial(t->m_import.mesh, level.scenePart, part.instance);
+                }
+    }
     const uint32_t images = texture::images();
     if (images == g_imagesSeen)
         return;

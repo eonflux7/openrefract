@@ -11,7 +11,8 @@
 // replaces the engine's faded transparency. Retail's per-frame work is gone: no LOD choice (the scene
 // draws lod 0 with its generated levels, or the lod the engine set explicitly; M3.8), no object
 // parameters, no point-light gather (M6), no per-material frustum test (M3.9) and no statistics.
-// Water materials (M5) and the expansion pack's draw are logged once and not drawn; flat road
+// Water templates' instances are handed over as any static mesh (M5.11): their materials are water
+// surfaces, drawn by the water pass. The expansion pack's draw is logged once and not drawn; flat road
 // templates draw into the ground overlay (M5.7, Import/StaticMesh.h, staticRoadSync), solid ones as
 // any static mesh.
 // Design: docs/rend-rewrite/ (M2.7, M3.5, M3.6, M5.2).
@@ -83,10 +84,15 @@ void StaticMesh::draw(void* renderView, void* occluder, int flag)
     if (mesh->m_byte356 || !mesh->m_transform)
         return ::rendvk::gpuscene::InstanceId();
     StaticMeshTemplate* const t = static_cast<StaticMeshTemplate*>(mesh->m_template);
-    if (t->m_isWater && g_Terrain && mesh->m_dword26C)
+    if (t->m_isWater)
     {
-        staticMeshSkip("StaticMesh water arm (queue RSMTWater)", "M5");
-        return ::rendvk::gpuscene::InstanceId();
+        // A water surface (M5.11): an instance like any static mesh, whose parts the water pass draws
+        // (Import/Water.h), with its height published. Retail's water arm (with a lightmap and a
+        // terrain) and its plain arm become the same surface.
+        const ::rendvk::gpuscene::InstanceId id = staticMeshHandOver(mesh, cull);
+        if (id)
+            ::rendvk::retail::staticWaterBody(mesh->m_scene, mesh->m_transform->m);
+        return id;
     }
     if (t->m_isRoad && t->m_import.roadMesh)
     {

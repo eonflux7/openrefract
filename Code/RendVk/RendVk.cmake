@@ -76,6 +76,8 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Froxel/Froxel.cpp"
         "${BF2_REND_VK_DIR}/Decal/Decal.cpp"
         "${BF2_REND_VK_DIR}/Particle/Particle.cpp"
+        "${BF2_REND_VK_DIR}/Water/Water.cpp"
+        "${BF2_REND_VK_DIR}/Import/Water.cpp"
         "${BF2_REND_VK_DIR}/Scene/ParticleTest.cpp")
 
     foreach(rel IN LISTS BF2_REND_VK_REPLACED)
@@ -188,7 +190,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     # with C++ that material.slang and lighting.slang include (Material/Blocks.h, Light/Blocks.h), through -I on Code/RendVk.
     set(BF2_REND_VK_SHADERS check ui scene standardscene staticlayersscene sky materialcheck
         terrainsurfacecheck environment cull lightcheck spheres heightfieldpasses compose groundpasses grounddraw
-        sort blended foliagescene coverage scatter overlaywrite froxelbin decalcull particlesim)
+        sort blended foliagescene coverage scatter overlaywrite froxelbin decalcull particlesim watersim waterscene)
     set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/rendvk_shaders")
 
     # The blended pipeline's switch over the models' functions (sources stage,
@@ -237,6 +239,8 @@ public SurfaceInputs blendedSurface(uint model, MeshPush push, MeshDraw d, Surfa
         none.roughness = 1.0;
         none.metalness = 0.0;
         none.occlusion = 1.0;
+        none.transmission = float3(0.0, 0.0, 0.0);
+        none.reflectance = kDielectricF0;
         none.clipped = true;
         return none;
     }
@@ -256,7 +260,7 @@ public SurfaceInputs blendedSurface(uint model, MeshPush push, MeshDraw d, Surfa
     # write results through it from compute. Vulkan allows the aliasing, which is of one descriptor
     # type; for them alone warning 39001 ("explicit binding overlap") is off.
     set(BF2_REND_VK_WRITABLE_BUFFERS heightfieldpasses compose groundpasses grounddraw coverage scatter froxelbin
-        decalcull particlesim)
+        decalcull particlesim watersim)
     foreach(name IN LISTS BF2_REND_VK_SHADERS)
         set(src "${BF2_REND_VK_DIR}/Shaders/${name}.slang")
         set(spv "${shader_dir}/${name}.spv")

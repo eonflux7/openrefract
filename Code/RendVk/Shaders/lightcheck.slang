@@ -43,6 +43,7 @@ float4 psMain(float4 position : SV_Position) : SV_Target0
         return float4(environmentIrradiance(L, n), 1.0);
     SurfaceInputs s;
     s.transmission = c.surface.www;
+    s.reflectance = kDielectricF0;
     s.baseColour = c.base.rgb;
     s.alpha = 1.0;
     s.normal = n;

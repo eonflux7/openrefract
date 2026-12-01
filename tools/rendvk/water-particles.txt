@@ -1,0 +1,52 @@
+# rend-rewrite water (M5.11): the particles' test row (BF2_REND_VK_PARTICLE_TEST, Scene/ParticleTest.h)
+# placed on the water of Dalian Plant's shallows (the camera 1.6 m above the sea, 141.4 m, the bed 1 to
+# 3 m down): the sparks and the debris cubes sink through the surface onto the bed instead of
+# bouncing on it, and the smoke and ripples stand on the water. Run with --skip-intros and
+# --singleplayer-map Dalian_plant. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ env BF2_REND_VK_PARTICLE_TEST=1
+#@ expect-count 1 device destroyed after
+#@ expect particle test: row placed
+#@ show \[rend-vk\] water|StaticMesh import: water
+#@ show particle test:
+timeout 300
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME.
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+exec renderer.drawHud 0
+camera-fov 60
+camera 110 143.0 110 306 -10
+wait-ms 6000
+capture row
+wait-frames 2
+wait-ms 1500
+capture row-later
+wait-frames 2
+camera 110 145.5 104 306 -22
+wait-ms 1500
+capture row-above
+wait-frames 2
+# Just above the surface, level: debris under the water lies below the waterline.
+camera 110 141.8 110 306 -1
+wait-ms 1500
+capture row-level
+wait-frames 2
+
+phase menu
+key escape
+wait-ms 3000
+phase quit
+camera-off
+click 1083 19
+wait-ms 2000
+log water: confirming the quit
+click 693 407
+wait-ms 30000
+end

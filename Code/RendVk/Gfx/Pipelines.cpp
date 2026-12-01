@@ -60,6 +60,10 @@ VkBlendFactor vkBlend(BlendFactor f)
     case BlendFactor::srcAlphaSaturate: return VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;
     case BlendFactor::constant: return VK_BLEND_FACTOR_CONSTANT_COLOR;
     case BlendFactor::invConstant: return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR;
+    case BlendFactor::src1Colour: return VK_BLEND_FACTOR_SRC1_COLOR;
+    case BlendFactor::invSrc1Colour: return VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR;
+    case BlendFactor::src1Alpha: return VK_BLEND_FACTOR_SRC1_ALPHA;
+    case BlendFactor::invSrc1Alpha: return VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA;
     }
     return VK_BLEND_FACTOR_ONE;
 }

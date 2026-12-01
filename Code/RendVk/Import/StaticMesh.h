@@ -30,6 +30,9 @@
 // as foliage surfaces (Material/Foliage.h) and carry wind weights (staticWind); every variant's
 // bounds are grown by how far the wind can move a vertex.
 //
+// Since M5.11 water templates (StaticMeshTemplate::m_isWater: paths under objects/water/) import every
+// material as a water surface (Import/Water.h), with the cascade weights of the body's size.
+//
 // Since M5.7 road templates (StaticMeshTemplate::m_isRoad: paths under objects/roads/) are blended by
 // their base colour's alpha (opaque for the "noBlend" ones), as retail's road shaders. A flat one (lod
 // 0 at most 10 cm tall: the intersections) is not a scene instance: its first geom's lod 0 becomes a
@@ -43,6 +46,7 @@
 #include "../GpuScene/GpuScene.h"
 #include "../Material/Material.h"
 #include "../Overlay/Overlay.h"
+#include "../Water/Water.h"
 
 #include <cstdint>
 #include <vector>
@@ -99,6 +103,9 @@ struct StaticTemplate
     float windReach = 0.0f;
     // M5.7: a road template's overlay mesh (its geom 0, lod 0); null for other templates.
     overlay::MeshId roadMesh;
+    // M5.11: a water template's size, the square root of its geom 0, lod 0's area seen from above
+    // (metres), for its surfaces' cascade weights (Import/Water.h); 0 for other templates.
+    float waterSize = 0.0f;
 };
 
 // A StaticMesh's place in the GPU scene (StaticMesh::m_scene): null until it is first drawn.
@@ -108,6 +115,8 @@ struct StaticInstance
     // M5.7: a road's writer in the ground overlay, and the transform it was placed with.
     overlay::WriterId road;
     float roadPlaced[12] = {};
+    // M5.11: a water static's published height (water::addBody).
+    water::BodyId waterBody;
 };
 
 // From the Vulkan StaticMeshTemplate::buildIndexBuffer, with the template's `count` file indices:
@@ -143,7 +152,13 @@ uint32_t staticVariant(const ::dice::hfe::geom::StaticMeshTemplate& t, unsigned 
 // in place of a scene instance.
 void staticRoadSync(const ::dice::hfe::geom::StaticMeshTemplate& t, StaticInstance& instance, const float* transform);
 
-// Removes the StaticMesh's scene instance (and its road writer). Called from ~StaticMesh.
+// M5.11: publishes a water static's height, its transform's (water templates are flat at their
+// origin), as its instance's water body. Called by the scene's sync with the instance it handed
+// over.
+void staticWaterBody(StaticInstance& instance, const float* transform);
+
+// Removes the StaticMesh's scene instance (and its road writer and water body). Called from
+// ~StaticMesh.
 void staticInstanceRelease(StaticInstance& instance);
 
 // Removes the template's scene mesh, destroys its material instances and forgets its parts. Called when the template releases its

@@ -1,0 +1,46 @@
+# rend-rewrite water (M5.11): Strike at Karkand single player, the sea (146 m) with the HUD off: the
+# canal through the town (x -60 to -20, z 0 to 500) and the bay to the south-east, in Water.con's
+# brown water colour. Run with --skip-intros and --singleplayer-map Strike_at_Karkand. Format:
+# docs/macos-c-input-script.md; positions as flyover.txt.
+#
+# tools/rendvk/run.py reads these:
+#@ map Strike_at_Karkand
+#@ env BF2_REND_VK_WIND_TIME=100
+#@ expect-count 1 device destroyed after
+#@ expect water: sea at 146.00 m
+#@ show \[rend-vk\] water|StaticMesh import: water
+timeout 420
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME.
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+exec renderer.drawHud 0
+camera-fov 60
+
+phase canal
+camera -40 160 180 0 -20
+wait-frames 60
+capture canal
+wait-frames 2
+
+phase bay
+camera 100 165 80 130 -12
+wait-frames 60
+capture bay
+wait-frames 2
+
+phase menu
+key escape
+wait-ms 3000
+phase quit
+camera-off
+click 1083 19
+wait-ms 2000
+log water: confirming the quit
+click 693 407
+wait-ms 30000
+end

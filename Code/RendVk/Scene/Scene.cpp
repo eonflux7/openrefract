@@ -14,6 +14,7 @@
 #include "../Overlay/Overlay.h"
 #include "../Texture/Compose.h"
 #include "../Texture/Coverage.h"
+#include "../Water/Water.h"
 #include "../Wind/Wind.h"
 #include "../Sky/Sky.h"
 #include "ParticleTest.h"
@@ -45,8 +46,9 @@ struct FrameConstants
     froxel::gpu::FroxelGrid froxel;
     decal::gpu::DecalFrame decals;
     particle::gpu::ParticleFrame particles;
+    water::gpu::WaterFrame water;
 };
-static_assert(sizeof(FrameConstants) == 496, "FrameConstants matches frame.slang");
+static_assert(sizeof(FrameConstants) == 560, "FrameConstants matches frame.slang");
 
 // Shaders/scene.slang, Push.
 struct Push
@@ -78,6 +80,7 @@ struct State
     View view;
     float viewProjection[4][4];  // the frame's, as the frame constants hold it
     particle::gpu::ParticleFrame particles{};  // the frame's, for the overlay's constants
+    water::gpu::WaterFrame water{};            // likewise (M5.11)
     PreviousDepth previous;      // what the depth target holds from the last frame (M5.9)
     light::gpu::LightFrame light{};
     wind::gpu::WindState wind{};          // this frame's (M5.4), for the overlay's constants
@@ -425,6 +428,10 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     f.particles = particle::frame();
     f.particles.refs.x = device->descriptor(s.depth);
     s.particles = f.particles;
+    // The water (M5.11): the cascades and the sun's visibility, with the scene's depth read in place.
+    f.water = water::frame();
+    f.water.refs.x = device->descriptor(s.depth);
+    s.water = f.water;
     std::memcpy(s.viewProjection, f.viewProjection, sizeof(s.viewProjection));
 
     // The native light, pre-exposed (Light/Blocks.h).
@@ -464,6 +471,12 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
         const CpuTimer particleTimer("particles");
         particletest::update(view);
         particle::update(*cmd, view);
+    }
+    // The water's waves (M5.11), when the frame draws water; and its bodies' heights for the particles,
+    // whose collisions of the next frame pass through them.
+    {
+        const CpuTimer waterTimer("water");
+        water::update(*cmd, view);
     }
     {
         const CpuTimer cullTimer("gpu scene cull");
@@ -536,6 +549,8 @@ bool overlay(const View& view, FrameRef& out)
     f.decals = decal::gpu::DecalFrame{};
     f.particles = s.particles;
     f.particles.refs.x = 0;
+    f.water = s.water;
+    f.water.refs.x = 0;
     f.light = s.light;
     f.wind = s.wind;
     f.previousWind = s.previousWind;
@@ -589,6 +604,34 @@ bool readDepth()
         return false;
     }
     s.depthReadOnly = true;
+    return true;
+}
+
+bool writeDepth()
+{
+    State& s = state();
+    gfx::Device* const device = bridge::device();
+    gfx::CommandList* const cmd = s.open && device ? device->beginFrame() : nullptr;
+    if (!cmd)
+        return false;
+    if (!s.depthReadOnly)
+        return true;
+    cmd->endPass();
+    s.depthReadOnly = false;
+    gfx::PassDesc pass;
+    pass.name = "scene water depth";
+    pass.colourCount = 1;
+    pass.colour[0].texture = s.colour;
+    pass.colour[0].load = gfx::LoadOp::load;
+    pass.depth.texture = s.depth;
+    pass.depth.depthLoad = gfx::LoadOp::load;
+    pass.depth.stencilLoad = gfx::LoadOp::load;
+    if (!cmd->beginPass(pass))
+    {
+        cmd->endPass();  // logged by the graphics layer
+        s.open = false;
+        return false;
+    }
     return true;
 }
 
@@ -689,6 +732,23 @@ void prepare()
         pass.depthWrites = false;
         pass.depthCompare = gfx::CompareOp::equal;
         material::registerPass(pass);
+        // The water pass (M5.11): depth tested and read in place, not written; dual-source blending,
+        // the scene multiplied by the second output (the transmittance) under the first.
+        pass.name = kWaterPass;
+        pass.depthCompare = kDepthCompare;
+        pass.ownBlend = true;
+        pass.blend.enable = true;
+        pass.blend.srcColour = gfx::BlendFactor::one;
+        pass.blend.dstColour = gfx::BlendFactor::src1Colour;
+        pass.blend.srcAlpha = gfx::BlendFactor::zero;
+        pass.blend.dstAlpha = gfx::BlendFactor::one;
+        material::registerPass(pass);
+        pass.name = kWaterDepthPass;
+        pass.colourWrites = false;
+        pass.depthWrites = true;
+        pass.ownBlend = false;
+        pass.blend = gfx::BlendState();
+        material::registerPass(pass);
     }
     coverage::prepare();
     material::prepare();
@@ -699,6 +759,7 @@ void prepare()
     decal::prepare();
     particle::prepare();
     particletest::prepare();
+    water::prepare();
     heightfield::prepare();
     ground::prepare();
     overlay::prepare();
@@ -717,6 +778,7 @@ void release()
     spheres::release();
     particletest::release();
     particle::release();
+    water::release();
     scatter::release();
     gpuscene::release();
     decal::release();

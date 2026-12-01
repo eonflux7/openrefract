@@ -32,6 +32,11 @@ constexpr const char* kMaterialPass = "scene";
 // pixel is shaded once. A model that cuts out gives entries for both (GpuScene/GpuScene.h).
 constexpr const char* kCutoutDepthPass = "scene cut-out depth";
 constexpr const char* kCutoutShadePass = "scene cut-out shade";
+// The water pass (M5.11, Water/Water.h): the surfaces shaded over the scene with the depth read-only
+// and their own blend (dual-source: colour plus the scene times a transmittance); then their depth
+// alone, written, with colour bound but not written.
+constexpr const char* kWaterPass = "scene water";
+constexpr const char* kWaterDepthPass = "scene water depth";
 
 // The camera of one frame. Matrices are D3D9's: a row vector times the matrix, 16 floats row by
 // row, and clip space with y up.
@@ -128,6 +133,11 @@ bool overlay(const View& view, FrameRef& frame);
 // depth until overlay(). Returns false when the scene is not open; later calls in the frame do
 // nothing.
 bool readDepth();
+
+// Lets the draws from here on write the world's depth again after readDepth() (M5.11: the water's
+// depth stamp): the scene pass is ended and opened again with its depth writable. readDepth() then
+// opens it read-only again. Returns false when the scene is not open.
+bool writeDepth();
 
 // The scene's depth as the last frame left it, for passes before this frame's scene pass that read
 // it (M5.9: the particles' collisions): the depth target (bindless index, read-only depth layout),

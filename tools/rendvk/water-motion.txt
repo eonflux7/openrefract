@@ -1,0 +1,48 @@
+# rend-rewrite water (M5.11): the waves' motion on Dalian Plant's sea, with the time running (no
+# BF2_REND_VK_WIND_TIME): one view low over the sea captured three times, half a second apart, then a
+# close look down at the water twice. Run with --skip-intros and --singleplayer-map Dalian_plant.
+# Format: docs/macos-c-input-script.md; positions as flyover.txt.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ expect-count 1 device destroyed after
+#@ reject water: time held
+#@ show \[rend-vk\] water
+timeout 300
+phase loading
+wait-log ingameMap.tga
+phase loaded
+wait-ms 6000
+# JOIN GAME.
+click 1100 777
+wait-ms 5000
+phase spawn-screen
+exec renderer.drawHud 0
+camera-fov 60
+phase sea
+camera 420 145 -150 60 -12
+wait-frames 60
+capture t0
+wait-ms 500
+capture t1
+wait-ms 500
+capture t2
+wait-frames 2
+camera 420 146 -150 60 -70
+wait-frames 60
+capture down0
+wait-ms 500
+capture down1
+wait-frames 2
+
+phase menu
+key escape
+wait-ms 3000
+phase quit
+camera-off
+click 1083 19
+wait-ms 2000
+log water: confirming the quit
+click 693 407
+wait-ms 30000
+end

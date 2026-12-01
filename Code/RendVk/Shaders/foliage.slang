@@ -71,6 +71,7 @@ public SurfaceInputs evaluateFoliage(FoliageSurface m, SurfacePoint point, float
     SurfaceInputs s;
     s.baseColour = base.rgb * (1.0 - strength);
     s.transmission = m.transmission.rgb * base.rgb * strength;
+    s.reflectance = kDielectricF0;
     float3 n = float3(0.0, 0.0, 1.0);
     if (m.textures.y != 0)
         n = decodeNormal(sampleOr(m.textures.y, sampler, uv, duvx, duvy, one), m.shape.x);

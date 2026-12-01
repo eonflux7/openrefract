@@ -17,7 +17,8 @@
 // - its settings and their console semantics as retail has them: the sun and GI colours (stored at a
 //   quarter and a half, clamped), the ambient and GI high and low colours, the far tiling, the water's
 //   colours, scroll, speed, normal map and specular values, the draw gates and the render style. The
-//   lighting, roads, undergrowth and the water's statics read them; the water itself is M5's;
+//   lighting, roads and undergrowth read them; since M5.11 the water's settings become the native
+//   water's (Import/Water.h) each frame they change, and the sea is placed where it drew its water;
 // - the terrain quality: setLowQuality reloads or drops the detail textures and detail maps as
 //   retail's reloadForLowQuality does, and the surface's layers and weights follow.
 //
@@ -47,6 +48,7 @@
 #include "../Ground/Ground.h"
 #include "../Import/Terrain.h"
 #include "../Import/TerrainFile.h"
+#include "../Import/Water.h"
 #include "../Particle/Particle.h"
 #include "../Scene/Scene.h"
 
@@ -259,6 +261,7 @@ Terrain::Terrain()
 // The surface's instances and heights first, then the maps and textures they name.
 Terrain::~Terrain()
 {
+    ::rendvk::retail::waterRelease();
     ::rendvk::retail::terrainRelease(*this);
     ::rendvk::retail::releaseTerrainFile(*this);
     dx9rend::Ra::raMaterialParametersDestroy(m_materialParameters);
@@ -351,7 +354,8 @@ void Terrain::setRenderStyle(int style)
 }
 int Terrain::getRenderStyle() { return m_renderStyle; }
 
-// The per-frame step: the native terrain has no culler to step; the water's constants are M5's.
+// The per-frame step: the native terrain has no culler to step; the water's settings go to the native
+// water (updateWaterConstants).
 void Terrain::update()
 {
     updateWaterConstants();
@@ -500,16 +504,32 @@ float Terrain::getWaterReflectivity() const { return m_waterRecord[4]; }
 void Terrain::setWaterTransparency(float value) { m_waterRecord[3] = value; }
 void Terrain::setWaterReflectivity(float value) { m_waterRecord[4] = value; }
 
-// The water (M5): its techniques, constants and draw are not ported; each is logged once.
-void Terrain::setupWater() { ::rendvk::scene::skip("Terrain::setupWater", "M5"); }
-void Terrain::drawWater() { ::rendvk::scene::skip("Terrain::drawWater", "M5"); }
-void Terrain::updateWaterConstants() { ::rendvk::scene::skip("Terrain::updateWaterConstants", "M5"); }
+// The water (M5.11) is the native water's (Water/Water.h): retail's techniques, normal map and
+// textures are not loaded (setupWater), and the sea is drawn by the water pass, not here (drawWater).
+void Terrain::setupWater() {}
+void Terrain::drawWater() {}
+// The settings Water.con left, converted when they change, and the sea at the cluster's sea-water
+// level where retail draws its water (the +0xB8 arm's gate, m_flag35A).
+void Terrain::updateWaterConstants()
+{
+    ::rendvk::retail::TerrainWater w;
+    const Vec3 colour = getWaterColor();
+    w.colour[0] = colour.x;
+    w.colour[1] = colour.y;
+    w.colour[2] = colour.z;
+    w.scroll[0] = m_waterScroll.x;
+    w.scroll[1] = m_waterScroll.y;
+    w.animationSpeed = m_waterAnimSpeed;
+    ::dice::hfe::world::IHeightmapCluster* const cluster = heightmapCluster();
+    ::rendvk::retail::terrainWater(w, m_flag35A != 0 && cluster, cluster ? cluster->getSeaWaterLevel() : 0.0f);
+}
 // setupWater acquires nothing here, so there is nothing to release.
 void Terrain::releaseWater() {}
 
 // The world pass's first arm: the terrain, the ring included, drawn by the ground with the import's
 // surfaces (the draw gate is the console's drawPrimaryLightmaps), then the water. Since M5.9 it also
-// hands the particles the sun's visibility over the ground, the lightmap's green, for the next frame.
+// hands the particles the sun's visibility over the ground, the lightmap's green, for the next frame,
+// and since M5.11 the water likewise.
 void Terrain::renderWorldPassBegin()
 {
     update();
@@ -523,6 +543,15 @@ void Terrain::renderWorldPassBegin()
         shade.spacingX = g.baked.spacingX;
         shade.spacingZ = g.baked.spacingZ;
         ::rendvk::particle::setShade(shade);
+        // The water's too, for the surfaces without a baked shadow of their own (M5.11).
+        ::rendvk::water::SunMap map;
+        map.texture = g.baked.texture;
+        map.channel = g.sunChannel;
+        map.originX = g.baked.originX;
+        map.originZ = g.baked.originZ;
+        map.spacingX = g.baked.spacingX;
+        map.spacingZ = g.baked.spacingZ;
+        ::rendvk::water::setSunMap(map);
     }
     if (m_drawMain)
     {

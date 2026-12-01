@@ -188,6 +188,12 @@ enum class BlendFactor : uint8_t
     srcAlphaSaturate,
     constant,  // CommandList::setBlendConstants
     invConstant,
+    // The fragment shader's second output of colour target 0 (dual-source blending, M5.11): only for a
+    // pipeline with one colour target, whose fragment entry writes SV_Target0 with index 1 as well.
+    src1Colour,
+    invSrc1Colour,
+    src1Alpha,
+    invSrc1Alpha,
 };
 
 enum class BlendOp : uint8_t

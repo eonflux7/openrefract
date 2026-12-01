@@ -166,6 +166,8 @@ void makePipelines(ModelId model, const PassEntry& entry)
                 pd.colourFormats[i] = p.colourFormats[i];
                 if (!p.colourWrites)
                     pd.blend[i].writeMask = 0;
+                else if (p.ownBlend)
+                    pd.blend[i] = p.blend;
                 else if (state.alpha == AlphaMode::blended)
                 {
                     gfx::BlendState& b = pd.blend[i];
@@ -178,7 +180,7 @@ void makePipelines(ModelId model, const PassEntry& entry)
             if (p.depthFormat != gfx::Format::undefined)
             {
                 pd.depthStencil.depthTest = true;
-                pd.depthStencil.depthWrite = p.depthWrites && state.alpha != AlphaMode::blended;
+                pd.depthStencil.depthWrite = p.depthWrites && (p.ownBlend || state.alpha != AlphaMode::blended);
                 pd.depthStencil.depthCompare = p.depthCompare;
             }
             const gfx::Pipeline made = device->createPipeline(pd);
@@ -267,6 +269,17 @@ void addEntry(ModelId model, const PassEntry& entry)
     if (!replaced)
         entries.push_back(entry);
     makePipelines(model, entry);
+}
+
+bool hasEntry(ModelId model, const char* pass)
+{
+    const Data& d = data();
+    if (model >= d.models.size() || !pass)
+        return false;
+    for (const PassEntry& e : d.models[model].entries)
+        if (e.pass && std::strcmp(e.pass, pass) == 0)
+            return true;
+    return false;
 }
 
 const char* modelName(ModelId model)

@@ -70,7 +70,11 @@ struct SimConstants
     float4 planes[6];
     float4 wind;                       // the wind's velocity
     float4 shade;                      // the visibility map's placement
+    float4 passThrough[2];             // heights the depth collisions pass through (M5.11)
 };
+
+// Particle.h, kPassThroughTolerance.
+static const float kPassThroughTolerance = 0.05;
 
 static const uint kStatAlive = 0;
 static const uint kStatMeshRows = 12;
@@ -162,6 +166,10 @@ bool depthHit(SimConstants c, float3 p, float radius, float reach, out float3 su
     if (clip.w < zs - radius || clip.w > zs + reach)
         return false;
     surface = depthPoint(c, pixel);
+    // A surface particles pass through (water, M5.11): no collision.
+    for (uint i = 0; i < 8; ++i)
+        if (abs(surface.y - c.passThrough[i / 4][i % 4]) < kPassThroughTolerance)
+            return false;
     const float3 right = depthPoint(c, pixel + int2(2, 0)) - surface;
     const float3 down = depthPoint(c, pixel + int2(0, 2)) - surface;
     float3 nrm = cross(right, down);

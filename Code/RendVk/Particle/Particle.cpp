@@ -78,8 +78,12 @@ struct SimConstants
     float planes[6][4];                  // this frame's view planes
     float wind[4];                       // the wind's velocity, metres per second
     float shade[4];                      // the visibility map: origin x, z, 1 / spacing x, z
+    float passThrough[2][4];             // setPassThroughHeights; kNoHeight where unused (M5.11)
 };
-static_assert(sizeof(SimConstants) == 288, "SimConstants matches particlesim.slang");
+static_assert(sizeof(SimConstants) == 320, "SimConstants matches particlesim.slang");
+
+// An unused pass-through height: no depth point lies there.
+constexpr float kNoHeight = 1e30f;
 
 // The counts the passes write (Stats words), read back.
 struct GpuCounts
@@ -152,6 +156,7 @@ struct Run
 
 struct State
 {
+    std::vector<float> passThrough;  // setPassThroughHeights (M5.11)
     std::vector<EmitterSlot> emitters = std::vector<EmitterSlot>(kMaxEmitters);
     std::vector<uint32_t> freeEmitters;
     std::vector<gpu::ParticleEmitterRecord> emitterRecords = std::vector<gpu::ParticleEmitterRecord>(kMaxEmitters);
@@ -915,6 +920,24 @@ void clear()
         dropInstance(s.live.back());
 }
 
+void setPassThroughHeights(const float* heights, uint32_t count)
+{
+    State& s = state();
+    if (count > kMaxPassThrough)
+    {
+        static bool logged = false;
+        if (!logged)
+        {
+            logged = true;
+            std::fprintf(stderr, "[rend-vk] particle: %u pass-through heights, the first %u kept (logged once)\n", count,
+                         kMaxPassThrough);
+            std::fflush(stderr);
+        }
+        count = kMaxPassThrough;
+    }
+    s.passThrough.assign(heights, heights + count);
+}
+
 void setShade(const Shade& shade)
 {
     state().shade = shade;
@@ -1081,6 +1104,8 @@ void update(gfx::CommandList& cmd, const scene::View& view)
         c.shade[2] = s.shade.spacingX != 0.0f ? 1.0f / s.shade.spacingX : 0.0f;
         c.shade[3] = s.shade.spacingZ != 0.0f ? 1.0f / s.shade.spacingZ : 0.0f;
     }
+    for (uint32_t i = 0; i < kMaxPassThrough; ++i)
+        c.passThrough[i / 4][i % 4] = i < s.passThrough.size() ? s.passThrough[i] : kNoHeight;
     std::memcpy(s.constantBlock.data, &c, sizeof(c));
 
     SimPush p = basePush(*device);

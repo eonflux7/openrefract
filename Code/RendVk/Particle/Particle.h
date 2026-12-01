@@ -319,6 +319,14 @@ struct Shade
 };
 void setShade(const Shade& shade);
 
+// Heights of horizontal surfaces that particles pass through (since M5.11: water): a point of the
+// depth the collisions read that lies within kPassThroughTolerance of one of them is not collided
+// with, so debris sinks rather than bouncing on the water. Particles held to a plane keep it. At most
+// kMaxPassThrough; more are logged once and left out.
+constexpr uint32_t kMaxPassThrough = 8;
+constexpr float kPassThroughTolerance = 0.05f;  // metres
+void setPassThroughHeights(const float* heights, uint32_t count);
+
 // Advances the particles' clock by `seconds` (0 while paused); called once a frame before update().
 void advance(float seconds);
 

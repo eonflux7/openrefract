@@ -468,12 +468,17 @@ struct Instance
 // capacity is the most draws its instances can write in a frame, kept with the scene's changes;
 // its space, a run of the draw buffers at least that long, changes only when the bins are laid out
 // again (layoutBins). A bin of cut-out surfaces draws twice: depth only in the cut-out prepass
-// (`prepass`), then shaded against that depth (`pipeline`, Scene.h, kCutoutShadePass).
+// (`prepass`), then shaded against that depth (`pipeline`, Scene.h, kCutoutShadePass). A water bin
+// (M5.11) is drawn by the water pass alone: shaded (`pipeline`, kWaterPass), then its depth
+// (`prepass`, kWaterDepthPass).
 struct Bin
 {
     gfx::Pipeline pipeline;
-    gfx::Pipeline prepass;  // null for a bin without a prepass
+    gfx::Pipeline prepass;  // null for a bin without a prepass; a water bin's depth stamp
     gfx::Buffer indices;
+    // A water bin (M5.11): drawn by the water pass only (Bucket::water with `pipeline`,
+    // Bucket::waterDepth with `prepass`), never with the opaque bucket.
+    bool water = false;
     uint32_t capacity = 0;
     uint32_t first = 0;
     uint32_t space = 0;
@@ -630,6 +635,8 @@ struct State
     std::map<std::pair<uint32_t, std::pair<uint32_t, uint32_t>>, uint32_t> binIndex;
     Table<BinRecord> binRecords{"gpuscene bins"};
     std::vector<uint32_t> drawOrder;
+    std::vector<uint32_t> waterOrder;  // the water bins with a capacity (M5.11), in pipeline order
+    bool waterReady = false;           // the culling pass wrote the camera's draws this frame
     std::vector<uint32_t> rebin;
     bool rebuildBins = false;
     bool binsChanged = true;  // capacities changed since drawOrder and the layout were checked
@@ -867,7 +874,7 @@ Projection projection(const scene::View& view)
 }
 
 // The bin of opaque draws with this pipeline and index buffer, made at first sight.
-uint32_t binOf(gfx::Pipeline pipeline, gfx::Pipeline prepass, gfx::Buffer indices)
+uint32_t binOf(gfx::Pipeline pipeline, gfx::Pipeline prepass, gfx::Buffer indices, bool water = false)
 {
     State& s = state();
     const auto key = std::make_pair(pipeline.index, std::make_pair(indices.index, indices.generation));
@@ -879,6 +886,7 @@ uint32_t binOf(gfx::Pipeline pipeline, gfx::Pipeline prepass, gfx::Buffer indice
     b.pipeline = pipeline;
     b.prepass = prepass;
     b.indices = indices;
+    b.water = water;
     s.bins.push_back(b);
     s.binIndex.emplace(key, bin);
     return bin;
@@ -1043,6 +1051,16 @@ bool binParts(Mesh& m, uint32_t meshIndex)
                          "(logged once)", name ? name : "?");
                 }
             }
+            else if (material::hasEntry(model, scene::kWaterPass))
+            {
+                // A water surface (M5.11): a bin the water pass draws, shaded and then its depth.
+                const gfx::Pipeline pipeline = material::pipeline(model, scene::kWaterPass, ps);
+                const gfx::Pipeline depth = material::pipeline(model, scene::kWaterDepthPass, ps);
+                if (pipeline && depth)
+                    bin = binOf(pipeline, depth, m.geometry->indices.buffer, true);
+                else
+                    complete = false;
+            }
             else
             {
                 // A cut-out part draws in the prepass when its model has entries for it.
@@ -1164,13 +1182,16 @@ void layoutBins()
         s.binSpace = first;
     }
     s.drawOrder.clear();
+    s.waterOrder.clear();
     for (uint32_t b = 0; b < s.bins.size(); ++b)
         if (s.bins[b].capacity)
-            s.drawOrder.push_back(b);
-    std::sort(s.drawOrder.begin(), s.drawOrder.end(), [&s](uint32_t a, uint32_t b) {
+            (s.bins[b].water ? s.waterOrder : s.drawOrder).push_back(b);
+    const auto byPipeline = [&s](uint32_t a, uint32_t b) {
         return s.bins[a].pipeline.index != s.bins[b].pipeline.index ? s.bins[a].pipeline.index < s.bins[b].pipeline.index
                                                                       : a < b;
-    });
+    };
+    std::sort(s.drawOrder.begin(), s.drawOrder.end(), byPipeline);
+    std::sort(s.waterOrder.begin(), s.waterOrder.end(), byPipeline);
 }
 
 // Bins every queued mesh; after a release, every mesh, with the bins' capacities counted again from
@@ -2104,6 +2125,8 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& view)
         s.quadWriter(cmd, t, s.quadUser);
     }
     v.culled = true;
+    if (&v == &s.views[0])
+        s.waterReady = true;
     sortBlended(cmd, v);
     if (v.statsReadback[ring] && cmd.copy(v.counts.buffer, v.statsOffset, v.statsReadback[ring], 0, statsBytes))
     {
@@ -2364,6 +2387,40 @@ void draw(gfx::CommandList& cmd, Bucket bucket, const scene::FrameRef* overlayFr
         v.culled = false;
         return;
     }
+    if (bucket == Bucket::water || bucket == Bucket::waterDepth)
+    {
+        // The water bins (M5.11), from the camera's draws the culling pass wrote this frame.
+        if (!s.waterReady || s.waterOrder.empty())
+            return;
+        const Push push{frame.buffer,
+                        frame.offset,
+                        device->descriptor(s.meshRecords.buffer),
+                        device->descriptor(s.partRecords.buffer),
+                        device->descriptor(s.instanceRecords.buffer),
+                        device->descriptor(v.drawRecords.buffer),
+                        0u,
+                        material::buffer(),
+                        device->descriptor(s.dataRows.buffer),
+                        0u,
+                        {0u, 0u}};
+        uint32_t pipeline = 0;
+        for (uint32_t b : s.waterOrder)
+        {
+            const Bin& bin = s.bins[b];
+            const gfx::Pipeline p = bucket == Bucket::water ? bin.pipeline : bin.prepass;
+            if (p.index != pipeline)
+            {
+                pipeline = p.index;
+                cmd.setPipeline(p);
+                cmd.pushConstants(&push, sizeof(push));
+            }
+            cmd.setIndexBuffer(bin.indices, 0, gfx::IndexType::uint16);
+            cmd.drawIndexedIndirect(v.commands.buffer, uint64_t(bin.first) * sizeof(gfx::DrawIndexedArgs),
+                                    v.counts.buffer, uint64_t(b) * 4, bin.capacity);
+            ++s.indirectDraws;
+        }
+        return;
+    }
     if (bucket == Bucket::overlay)
     {
         const scene::FrameRef own = overlayFrame ? *overlayFrame : frame;
@@ -2437,6 +2494,7 @@ void endFrame()
     s.last.streamRows = s.streamRows;
     s.last.uploadedBytes = s.uploadedBytes;
     s.overlay.clear();
+    s.waterReady = false;
     for (ViewOutput& v : s.views)
         v.culled = v.blendedReady = false;
     s.overlayQuads.blendedReady = false;
@@ -2462,6 +2520,11 @@ void endFrame()
         device->addCount("gpuscene stream rows", s.last.streamRows);
         device->addCount("gpuscene uploaded bytes", s.last.uploadedBytes);
     }
+}
+
+bool drawsWater()
+{
+    return !state().waterOrder.empty();
 }
 
 void logCounts(const char* when)
@@ -2573,6 +2636,7 @@ void release()
     s.binRecords.rows.clear();
     s.binRecords.isDirty.clear();
     s.drawOrder.clear();
+    s.waterOrder.clear();
     s.binSpace = 0;
     s.rebuildBins = true;
     for (Mesh& m : s.meshes)

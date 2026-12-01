@@ -24,6 +24,9 @@ public struct SurfacePoint
 };
 
 // What a shading model gives the lighting.
+// The reflectance at normal incidence of most dielectrics (SurfaceInputs.reflectance).
+public static const float kDielectricF0 = 0.04;
+
 public struct SurfaceInputs
 {
     public float3 baseColour;  // linear
@@ -37,6 +40,9 @@ public struct SurfaceInputs
     // that is not thin; a model that transmits takes it from what it reflects, so the reflected
     // diffuse colour (baseColour times one less metalness) plus this stays within 1.
     public float3 transmission;
+    // A dielectric's reflectance at normal incidence, F0 (since M5.11): kDielectricF0, 0.04, for most
+    // surfaces; water's is 0.02 (an index of 1.33). Metals take theirs from the base colour.
+    public float reflectance;
     public bool clipped;       // cut out: the pixel is discarded
 };
 

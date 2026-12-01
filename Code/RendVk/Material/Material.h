@@ -73,6 +73,11 @@ struct PassDesc
     gfx::CompareOp depthCompare = gfx::CompareOp::greaterEqual;
     bool colourWrites = true;  // false: the targets are bound but never written
     bool depthWrites = true;   // false: depth is tested, never written
+    // A pass that blends its own way (since M5.11: the water's dual-source blend) sets `ownBlend`:
+    // `blend` then applies to every colour target in place of the alpha mode's, and depth is
+    // written only as depthWrites says.
+    bool ownBlend = false;
+    gfx::BlendState blend;
 };
 
 // Registers a model, or returns the one registered under the same name if its block size agrees.
@@ -87,6 +92,10 @@ void registerPass(const PassDesc& desc);
 // Gives `model` its shaders for `entry.pass`, replacing earlier ones. Pipelines for the pair are
 // made at once if the device and the pass exist, else by prepare().
 void addEntry(ModelId model, const PassEntry& entry);
+
+// Whether `model` has shaders for the pass named `pass` (since M5.11), without logging: for code that
+// picks a pass by what a model offers.
+bool hasEntry(ModelId model, const char* pass);
 
 // The model's name, or null for an unknown id.
 const char* modelName(ModelId model);

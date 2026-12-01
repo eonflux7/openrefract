@@ -21,7 +21,7 @@ task can move as long as those come first.
 | M5.8  | [Clustered decals](m5/08-clustered-decals.md)           | done   | M5.1          |
 | M5.9  | [GPU particles](m5/09-gpu-particles.md)                 | done   | M5.2          |
 | M5.10 | [Particle import](m5/10-particle-import.md)             | done   | M5.9          |
-| M5.11 | [Water](m5/11-water.md)                                 | todo   | M5.1          |
+| M5.11 | [Water](m5/11-water.md)                                 | done   | M5.1          |
 | M5.12 | [Foliage levels and impostors](m5/12-foliage-levels.md) | todo   | M5.5          |
 | M5.13 | [Retail world out](m5/13-retail-world-out.md)           | todo   | M5.5 to M5.12 |
 | M5.14 | [Close](m5/14-close.md)                                 | todo   | all           |

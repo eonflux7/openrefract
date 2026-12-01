@@ -43,6 +43,8 @@
             }
             // The native particles' clock (M5.9); their simulation runs when the scene begins.
             ::rendvk::particle::advance(static_cast<float>(m_frameTime));
+            // The water's waves (M5.11) run on the same clock.
+            ::rendvk::water::advance(static_cast<float>(m_frameTime));
 
             // The water clock, which the terrain's water reads (the D3D9 half advances it with the
             // Ra table's time).
@@ -148,7 +150,11 @@
                 geom::decalAdapterFrame(static_cast<float>(m_frameTime), sw(1696));
             // The particles (M5.10): the engine's systems are native instances (Adapter/Particles.h),
             // keyed into the blended sort below; retail's onPathDraw is not called.
-            ::rendvk::scene::skip("queue RSMTWater", "M5.11");
+            // The water (M5.11, Water/Water.h), where retail flushes its water queue: the sea and the water
+            // statics shaded over the opaque scene with its depth read in place, then their depth stamped,
+            // so the blended draws below test against the water like an opaque surface.
+            if (sceneCommands)
+                ::rendvk::water::draw(*sceneCommands);
             // The blended draws read the world's depth (M5.9: the particles soften against it), so the
             // scene pass continues with its depth read-only; the native particles are keyed into the
             // transparent bucket's sort.
@@ -196,6 +202,7 @@
             ::rendvk::gpuscene::endFrame();
             ::rendvk::scatter::endFrame();
             ::rendvk::particle::endFrame();
+            ::rendvk::water::endFrame();
             ::rendvk::overlay::endFrame();
 
             if (sceneCommands)
