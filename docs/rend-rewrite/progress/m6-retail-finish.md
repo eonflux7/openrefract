@@ -17,7 +17,7 @@ task can move as long as those come first.
 | M6.4  | [Motion vectors and anti-aliasing](m6/04-anti-aliasing.md) | done   | M6.2               |
 | M6.5  | [Shadow views](m6/05-shadow-views.md)                      | done   | M6.1               |
 | M6.6  | [Sun shadows](m6/06-sun-shadows.md)                        | done   | M6.5               |
-| M6.7  | [Point lights](m6/07-point-lights.md)                      | todo   | M6.6               |
+| M6.7  | [Point lights](m6/07-point-lights.md)                      | active | M6.6               |
 | M6.8  | [Fog and the draw range](m6/08-fog.md)                     | todo   | M6.1               |
 | M6.9  | [The flare and the glows](m6/09-flare-glows.md)            | todo   | M6.8               |
 | M6.10 | [Post-production and exposure](m6/10-post-production.md)   | todo   | M6.4, M6.6 to M6.8 |
@@ -45,7 +45,11 @@ Owner decisions of 2026-12-01, after M6.1's census. The full entries, dated, are
    the red channel only beyond the lamps' fade distance. Physical model (inverse square, sphere
    lights, the sun's BRDF), intensities calibrated to retail's ratio to the sun; real-world
    intensities with M7's auto exposure. Amended twice before M6.7 (it first kept the lamps baked on
-   lightmapped surfaces and the effect lights unshadowed).
+   lightmapped surfaces and the effect lights unshadowed). Settled before M6.7: local views culled
+   in one batch with the light's own level of detail; caches of settled casters (automatic, by
+   transform changes), movers drawn over a copy; a per-pixel fade against the red channel; the
+   ground left out of the faces; per lighting quality low (retail's: red channel, no effect
+   lights), medium (64², 100 m, 8 faces a frame), high (128², 200 m, 24), ultra (128², draw range, 48).
 4. **Fog**: per-level exponential height fog fitted to retail's 50 % and 90 % depths; the sky fogged
    towards the horizon.
 5. **Post-production**: the TV view and the shell-shock blur ported; the expansion's modes dropped.

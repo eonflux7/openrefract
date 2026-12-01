@@ -2585,6 +2585,33 @@ Newest last. A decision that replaces an earlier one says so.
   muzzle flashes invisible against 80,000 lux of sun on vanilla's all-daytime levels; they move to
   M7 with auto exposure, where interiors and night (the expansion's night levels, time of day)
   need them (owner decision).
+  Settled before M6.7: the cube faces are local views, apart from the cascades' depth views. All of
+  a frame's faces are culled in one batched dispatch (the light's sphere, then each face's frustum),
+  with the level of detail and the range taken from the light's position and no fades, so a cached
+  face does not depend on where the camera stood; faces draw into atlas viewports with a guard band so
+  the filter never crosses a face's edge. An instance is settled once its transform has not changed
+  for about a second (the CPU sees every change through `setTransform`); a light's cached faces hold
+  its settled casters, and a cached caster that moves, hides or goes away has the faces its old and
+  new bounds touch redrawn once, and again once it settles (M6.12 may reuse this for the far
+  cascades). A face with moving casters this frame gets a live slot in the same atlas: the cached
+  slot copied in and the movers drawn over it, the shading reading the live slot. Lamps stay in the
+  runtime list while their sphere reaches within the fade distance (100 m); each pixel weights their
+  light by a fade from its own distance and the lightmaps' red channel by its complement (a light's
+  baked-fallback flag and a frame fade distance, natively). A lamp's static faces are drawn when it
+  comes within about 120 m, from a budget of first draws of their own, nearest first, so they are
+  ready before it fades in; spawning and loading draw the whole ring at once. Filtering is M6.6's
+  shadow function with fewer taps (8 search, 12 filter), the search skipped where the widest penumbra
+  is under two texels; particles take one comparison per light. The ground is not drawn into the
+  faces (it rarely hides a light within its few metres; N·L darkens what faces away; missed: a flash
+  just behind a ridge lighting the far slope). A local view leaves out up to four instances (a
+  muzzle flash's shooter and weapon, found by the adapter through the light's parents). The overlay
+  finds its lights at its world position in the scene camera's grid. The light list is uploaded from
+  the CPU each frame and binned like the decals, 512 at most; a spot wider than 90° takes a whole
+  cube. Per lighting quality (retail's 0 to 3, wired in M6.11): low, the lamps from the red channel
+  everywhere and no effect lights (as retail's low); medium, lamps at runtime with 64² faces, effect
+  lights to 100 m, a 2048² D32F atlas, 8 faces redrawn a frame; high, 128² faces, effect lights to
+  200 m, a 4096 x 2048 atlas, 24 faces; ultra, 128² faces, effect lights to the draw range, a 4096²
+  atlas, 48 faces. The numbers are M6.12's to tune (owner decision).
 - 2026-12-01: Fog (M6). Each level's fog is an exponential height fog fitted so that it reaches 50 %
   and 90 % at retail's depths (M6.1's table); the sky takes the fog towards the horizon (owner
   decision, M6.1).
