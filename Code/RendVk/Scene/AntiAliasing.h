@@ -86,6 +86,9 @@ struct FrameInputs
     float nearPlane = 0.0f;
     float farPlane = 0.0f;
     bool reset = false;
+    // What the last pass writes instead of the swapchain (M6.10: the camera feed's input, in the
+    // swapchain's format); the null handle for the swapchain.
+    gfx::Texture output;
 };
 
 // Resolves this frame into the history, outside a pass, and returns the texture the tonemap reads:
@@ -97,7 +100,7 @@ gfx::Texture resolve(gfx::CommandList& cmd, const FrameInputs& in);
 // targets could not be made (logged once), in which case the tonemap writes the swapchain.
 gfx::Texture tonemapTarget(uint32_t width, uint32_t height);
 
-// Runs what follows the tonemap into the swapchain, outside a pass: SMAA (and SMAA T2x's resolve)
+// Runs what follows the tonemap into the swapchain (or `in.output`), outside a pass: SMAA (and SMAA T2x's resolve)
 // and the sharpening. Does nothing when tonemapTarget() returned the null handle this frame.
 void finish(gfx::CommandList& cmd, const FrameInputs& in);
 

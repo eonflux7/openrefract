@@ -185,9 +185,11 @@
                 static_cast<geom::SkyDome*>(geom::g_SkyDome)->drawFlare(1);
             if (sceneCommands)
                 ::rendvk::glare::draw(*sceneCommands);
+            // Retail's glow pass: the Vulkan flavour's (Adapter/PostProduction.cpp) logs that the
+            // expansion's glow is not drawn (M6.10).
             if (sw(1717) && g_PostProductionFrameWorkOwner
                 && (!m_postProductionNeedsActive || postProductionActive()))
-                ::rendvk::scene::skip("postProductionPass", "M6");
+                postProductionPass();
 
             // The first-person queues (M3.11): the GPU scene's overlay bucket, over a cleared depth, as
             // retail clears it (m_clearDepthBeforeFirstPerson, 1 unless the console row turns it off).
@@ -226,6 +228,11 @@
 
             if (sceneCommands)
             {
+                // Post-production's TV and tinnitus, handed to the native screen effects under
+                // retail's condition for its composite (M6.10), which scene::end draws.
+                if (sw(1717) && g_PostProductionFrameWorkOwner
+                    && (!m_postProductionNeedsActive || postProductionActive()))
+                    ::rendvk::retail::postProductionFrame();
                 ::rendvk::scene::end();
                 // The back buffer's depth and stencil for the overlays; the colour is the scene's.
                 flushRenderTargetsSeam();

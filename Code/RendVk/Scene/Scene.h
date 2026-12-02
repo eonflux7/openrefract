@@ -10,7 +10,7 @@
 // through the D3D9 stand-in as before. While temporal anti-aliasing is on, the scene's projection is
 // jittered by a sub-pixel offset each frame (the frame constants' viewProjection; applyJitter for a
 // pass that builds its own). Since M3.4 every value in the scene target is
-// pre-exposed luminance (Light/Blocks.h); the exposure is EV100 15 unless BF2_REND_VK_EV100 sets it. Shaders/frame.slang reads the frame's constants;
+// pre-exposed luminance (Light/Blocks.h); the exposure is EV100 14.5 (M6.10) unless BF2_REND_VK_EV100 or renderer.ev100 sets it. Shaders/frame.slang reads the frame's constants;
 // Shaders/scene.slang holds the tonemap. No D3D or engine type appears here: the world half
 // (Scene/BF2RenderWorld.inc) reads the camera from IRenderView and hands its matrices over.
 // Design: docs/rend-rewrite/ (M2.3, M3.4).
@@ -171,6 +171,11 @@ Lighting readLighting();
 // convert their other light colours with it (SceneLight.cpp).
 float retailLux();
 
+// The camera's exposure as EV100 (saturation-based, Light/Light.h): 14.5 unless BF2_REND_VK_EV100 or
+// setEv100 (the console's renderer.ev100) sets it. Takes effect from the next begin().
+float ev100();
+void setEv100(float ev100);
+
 // The frame constants of the open scene, as a bindless buffer index and a byte offset in it
 // (Shaders/frame.slang, loadFrame). Valid while the scene pass is open.
 struct FrameRef
@@ -272,12 +277,13 @@ gfx::CommandList* commands();
 
 // Ends the scene pass, captures the environment if the sky asked for it (light::update), runs the
 // temporal resolve when it is on, and tonemaps the scene into the swapchain, replacing everything in
-// it: AgX after the exposure every pass has already applied; with SMAA on, into SMAA's target, which
-// SMAA then writes into the swapchain (Scene/AntiAliasing.h). Does nothing if begin() did not open
-// the scene this frame.
+// it: the bloom and the concussion, then AgX with its look after the exposure every pass has already
+// applied (Post/Post.h); with SMAA on, into SMAA's target, which SMAA then writes into the swapchain
+// (Scene/AntiAliasing.h); with the camera feed on, into the feed's input, which the feed writes into
+// the swapchain. Does nothing if begin() did not open the scene this frame.
 void end();
 
-// Makes the scene's pipelines (the tonemap, the debug grid with BF2_REND_VK_SCENE_GRID, the
+// Makes the scene's pipelines (the debug grid with BF2_REND_VK_SCENE_GRID, the
 // material system's: material::prepare after registering the scene pass, the GPU scene's:
 // gpuscene::prepare, the heightfield's, the ground's, texture composition's and the sky's). Called when
 // the D3D9 stand-in has made its device, with the menu's pipelines; later calls do nothing.

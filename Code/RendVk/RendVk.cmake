@@ -28,7 +28,10 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         Geom/RoadCompiled.cpp
         # M5.13: the decals' D3D9 draw (Adapter/Decals.cpp keeps the renderer's constructor), and the
         # road renderers (Adapter/RoadRenderers.cpp; their shared bodies are the *RendererShared.inc).
-        Geom/DecalSystem/DecalRenderer.cpp Geom/RoadCompiledRenderer.cpp Geom/RoadEditableRenderer.cpp)
+        Geom/DecalSystem/DecalRenderer.cpp Geom/RoadCompiledRenderer.cpp Geom/RoadEditableRenderer.cpp
+        # M6.10: post-production's D3D9 draw (Adapter/PostProduction.cpp builds the object, from
+        # RendDX9/PostProductionFrameWorkShared.inc, and hands the TV and the tinnitus to Post/).
+        RendDX9/PostProductionFrameWork.cpp)
 
     set(BF2_REND_VK_SOURCES
         "${BF2_REND_VK_DIR}/RendVk.cpp"
@@ -61,6 +64,8 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Adapter/Decals.cpp"
         "${BF2_REND_VK_DIR}/Adapter/Particles.cpp"
         "${BF2_REND_VK_DIR}/Adapter/Flare.cpp"
+        "${BF2_REND_VK_DIR}/Adapter/PostProduction.cpp"
+        "${BF2_REND_VK_DIR}/Post/Post.cpp"
         "${BF2_REND_VK_DIR}/Import/StaticMesh.cpp"
         "${BF2_REND_VK_DIR}/Import/BundledMesh.cpp"
         "${BF2_REND_VK_DIR}/Import/SkinnedMesh.cpp"
@@ -205,7 +210,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     set(BF2_REND_VK_SHADERS check ui scene standardscene staticlayersscene sky materialcheck
         terrainsurfacecheck environment cull lightcheck spheres heightfieldpasses compose groundpasses grounddraw
         sort blended foliagescene coverage scatter overlaywrite froxelbin decalcull particlesim watersim waterscene
-        impostorscene impostormip temporal smaa sharpen depthview lightatlas locallightcheck glarevis glare)
+        impostorscene impostormip temporal smaa sharpen depthview lightatlas locallightcheck glarevis glare post)
     set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/rendvk_shaders")
 
     # The blended pipeline's switch over the models' functions (sources stage,

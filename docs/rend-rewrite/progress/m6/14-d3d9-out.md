@@ -20,3 +20,7 @@ The Vulkan build links without the D3D9 stand-in, every script passes, and the D
 builds.
 
 ## Notes
+
+- 2026-12-02 (M6.10): `RendDX9/PostProductionFrameWork.cpp` is already in `BF2_REND_VK_REPLACED`;
+  the Vulkan build's post-production object is `Adapter/PostProduction.cpp`, which still calls the
+  `TextureManager` for the noise-texture name and the night-vision gradient (not drawn).

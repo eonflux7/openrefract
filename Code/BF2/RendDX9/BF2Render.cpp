@@ -102,6 +102,7 @@
 #include "../../RendVk/Adapter/Lights.h"      // rend-rewrite: the lights' frame call (M6.7)
 #include "../../RendVk/Adapter/Fog.h"         // rend-rewrite: the fog's frame call (M6.8)
 #include "../../RendVk/Adapter/Flare.h"       // rend-rewrite: the flare's frame call (M6.9)
+#include "../../RendVk/Adapter/PostProduction.h"  // rend-rewrite: post-production's frame call (M6.10)
 #include "../../RendVk/Glare/Glare.h"         // rend-rewrite: the glare sprites' clock and draw (M6.9)
 #include "../../RendVk/Particle/Particle.h"  // rend-rewrite: the particles' clock and frame counts (M5.9)
 #include "../../RendVk/Water/Water.h"        // rend-rewrite: the water's clock, pass and frame counts (M5.11)

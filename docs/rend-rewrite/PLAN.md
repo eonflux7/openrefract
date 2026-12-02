@@ -130,10 +130,9 @@ layering rule): M7 builds on them rather than replacing them.
   textures (Swiff, fonts, video, `create2DOrVolumeTexture`, `createCubeTexture`) are made as
   `gfx::Texture`s, the `Renderer` object's device side calls no D3D9, and `BF2_REND_VK_REPLACED`
   (`RendVk.cmake`) lists `DiceEffect`, `Effect`, `FXParameter`, `ShaderManager`, `Ra/`,
-  `StateManager`, `RenderQueues`, `PostProductionFrameWork`, `BufferManager` and
-  `TextureManager`'s draw-layer parts, with D3DX gone, until the Vulkan build links without them and
-  without the stand-in. Whatever `PostProductionFrameWork` still draws in a session is ported or
-  dropped by decision first.
+  `StateManager`, `RenderQueues`, `PostProductionFrameWork` (listed since M6.10, which ported what
+  it drew in a session), `BufferManager` and `TextureManager`'s draw-layer parts, with D3DX gone,
+  until the Vulkan build links without them and without the stand-in.
 
 Kept as they are: retail's lightmaps as baked inputs (their occlusion, and their baked point light
 beyond the lamps' fade distance), the sky dome, the instances' sun and sky visibility for content

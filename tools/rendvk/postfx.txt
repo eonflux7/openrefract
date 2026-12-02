@@ -1,0 +1,63 @@
+# rend-rewrite post-production (M6.10): the camera feed and the concussion on Dalian Plant, spawned at
+# Construction Site with the bots fighting. The feed through the console's TV switch (the state the
+# TV-guided weapons' HUD sets, with the white the TV preset gives), at retail's defaults and with more interference, HUD on and off; the
+# concussion through the first explosion anywhere, by widening the tinnitus range (vars.set
+# sound-tinnitus-range; retail's 0.6 of the explosion's radius), captured over its attack, hold and
+# release. Run through tools/rendvk/run.py. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ suite features
+#@ seconds 600
+#@ expect tinnitus armed
+#@ expect tinnitus over
+#@ reject post-production: .* is not drawn
+#@ show post-production:|post:
+timeout 300
+include join
+include spawn
+
+phase feed
+camera-fov 60
+camera -160 175 -40 200 -12
+wait-frames 60
+exec renderer.drawHud 0
+wait-frames 10
+capture plain
+wait-frames 2
+exec renderer.tvColor 1/1/1
+exec renderer.tvEnabled 1
+wait-frames 30
+capture feed
+wait-frames 2
+exec renderer.drawHud 1
+wait-frames 10
+capture feed-hud
+wait-frames 2
+exec renderer.drawHud 0
+exec renderer.tvInterference 0.4
+wait-frames 30
+capture feed-interference
+wait-frames 2
+exec renderer.tvEnabled 0
+exec renderer.tvInterference 0.05
+wait-frames 30
+capture feed-off
+wait-frames 2
+
+phase concussion
+exec vars.set sound-tinnitus-range 1000
+wait-log-else 240 no-explosion tinnitus armed
+exec vars.set sound-tinnitus-range 0.6
+wait-ms 500
+capture attack
+wait-ms 1500
+capture hold
+wait-ms 2500
+capture release
+wait-log-else 10 no-explosion tinnitus over
+wait-frames 10
+capture after
+wait-frames 2
+label no-explosion
+include quit

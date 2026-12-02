@@ -47,3 +47,36 @@ of the Vulkan build; the look and exposure recorded with before and after captur
 within the frame budget's share (the chain under 0.5 ms at 1080p on the RTX 2060); validation-clean.
 
 ## Notes
+
+- Built 2026-12-02. The retail object was not rewritten in the adapter: `PostProductionFrameWork.cpp`
+  split as the road renderers' did, its state, tables, listener, presets, fog and console accessors
+  into `PostProductionFrameWorkShared.inc` (both flavours), the D3D9 effect, helper textures and draw
+  left in the `.cpp`. The constructor and the detach reach the effect and the textures through three
+  includer hooks at their shipped places. Checked by compiling the D3D9 unit before and after: the
+  same functions at the same sizes, only local label numbers and the two moved static tables' owners
+  differ. Both flavours build and link.
+- The concussion runs inside the tonemap pass, on the light before AgX, rather than in a target of
+  its own: the same result without the extra target, and the temporal history is still untouched
+  (the tonemap only reads it). The bloom chain is Jimenez's 13-tap down and tent up (Call of Duty:
+  Advanced Warfare), not a dual filter.
+- The tinnitus record on Dalian Plant is attack 1 s, hold 2 s, release 4 s (not the constructor's
+  0.5, 2, 2). The concussion follows it in seconds; re-arms are found through retail's frame count,
+  which the Vulkan unit advances as retail's draw did.
+- The console's TV switch leaves the tint black (the TV colour is 0 until the TV preset sets white),
+  so `postfx` sets `renderer.tvColor 1/1/1`. A TOW was not driven: the feed is reached through the
+  same owner state the TV preset sets, and the HUD's distortion values through its defaults and
+  `renderer.tvInterference`.
+- First feed drafts: the barrel pushed the picture's edges off the screen and the tear shifted almost
+  every line; the barrel now keeps the corners and the tear is a narrow band of three-line groups.
+- The look, tuned with console rows added for it (`renderer.ev100`, `renderer.bloom`,
+  `renderer.look`): five candidates over 17 views of the four maps, then five more. A power above 1.2
+  darkened the midtones of Dalian Plant, already the darkest; saturation 1.4 burned Dragon Valley's
+  yellows. Settled: EV100 14.5, bloom 0.04, look slope 1, offset 0, power 1.1, saturation 1.15, one
+  exposure for every level. Before and after: the `dalian`, `fushe`, `karkand` and `dragon` scripts
+  with `BF2_REND_VK_EV100=15 BF2_REND_VK_BLOOM=0 BF2_REND_VK_LOOK=1,0,1,1` (sessions
+  `20261202-115526-before`) and without (`20261202-120047-after`): midtones a little brighter, colour
+  a little richer, nothing newly clipped. The sun's and sky's conversion was not retuned.
+- Timing (`--timing dragon`, RelWithDebInfo, 1080p, RTX 2060): the bloom chain 0.13 ms (first down
+  0.06, five downs 0.03, five ups 0.04), the tonemap 0.08 ms.
+- `postfx`, the four map scripts and `--suite quick` pass, validation 0/0.
+

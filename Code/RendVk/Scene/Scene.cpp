@@ -23,6 +23,7 @@
 #include "../Lights/Lights.h"
 #include "../Fog/Fog.h"
 #include "../Glare/Glare.h"
+#include "../Post/Post.h"
 #include "../Sky/Sky.h"
 #include "ParticleTest.h"
 #include "Spheres.h"
@@ -104,7 +105,7 @@ struct State
     gfx::Texture overlayDepth;  // the overlay's own (M5.9), so the world's depth outlives the frame
     uint32_t width = 0;
     uint32_t height = 0;
-    gfx::Pipeline tonemap;
+    bool pipelinesMade = false;  // preparePipelines ran with a device
     gfx::Pipeline grid;
     bool gridOn = false;
     float gridHeight = 0.0f;
@@ -123,7 +124,7 @@ struct State
     fog::gpu::FogFrame fog{};  // the frame's fog (M6.8), for the overlay and the sky
     wind::gpu::WindState wind{};          // this frame's (M5.4), for the overlay's constants
     wind::gpu::WindState previousWind{};
-    float ev100 = 15.0f;
+    float ev100 = 14.5f;  // M6.10: half a stop brighter than M3.4's 15, with the look
 
     // Motion (M6.4): this frame's world-to-clip matrices without the jitter (columns, as the frame
     // constants hold them), the last frame's, and the overlay's likewise.
@@ -310,17 +311,9 @@ bool preparePipelines()
     gfx::Device* device = bridge::device();
     if (!device)
         return false;
-    if (s.tonemap)
+    if (s.pipelinesMade)
         return true;
-
-    gfx::PipelineDesc tonemap;
-    tonemap.name = "scene tonemap";
-    tonemap.module = "scene";
-    tonemap.vertexEntry = "fullscreenVs";
-    tonemap.fragmentEntry = "tonemapPs";
-    tonemap.colourCount = 1;
-    tonemap.colourFormats[0] = device->swapchainFormat();
-    s.tonemap = device->createPipeline(tonemap);
+    s.pipelinesMade = true;
 
     if (const char* ev = std::getenv("BF2_REND_VK_EV100"))
     {
@@ -963,7 +956,9 @@ void end()
     s.lastEnd = std::chrono::steady_clock::now();
 
     // The anti-aliasing (M6.4): the temporal resolve gives the tonemap its history to read; SMAA and
-    // the sharpening take the tonemap's output.
+    // the sharpening take the tonemap's output. The picture after the scene (M6.10, Post/Post.h): the
+    // bloom and the concussion on the resolved light, the tonemap, and the camera feed last, from the
+    // target the passes before it wrote instead of the swapchain.
     aa::FrameInputs in;
     in.colour = s.colour;
     in.motion = s.motion;
@@ -976,28 +971,13 @@ void end()
     in.nearPlane = s.view.nearPlane;
     in.farPlane = s.view.farPlane;
     in.reset = !s.continues;
+    in.output = post::output(s.width, s.height);
     const gfx::Texture source = aa::resolve(*cmd, in);
     const gfx::Texture tonemapTarget = aa::tonemapTarget(s.width, s.height);
-
-    gfx::PassDesc pass;
-    pass.name = "tonemap";
-    pass.colourCount = 1;
-    if (tonemapTarget)
-        pass.colour[0].texture = tonemapTarget;
-    else
-        pass.colour[0].swapchain = true;
-    pass.colour[0].load = gfx::LoadOp::discard;
-    if (!cmd->beginPass(pass))
-    {
-        cmd->endPass();  // the window has no area, or logged by the graphics layer
+    if (!post::tonemap(*cmd, source, s.width, s.height, tonemapTarget ? tonemapTarget : in.output))
         return;
-    }
-    Push push{device->descriptor(source), 0, 0, 0.0f};
-    cmd->setPipeline(s.tonemap);
-    cmd->pushConstants(&push, sizeof(push));
-    cmd->draw(3);
-    cmd->endPass();
     aa::finish(*cmd, in);
+    post::end(*cmd);
     // The depth views' debug inset (M6.5), over the finished image; the lights' atlas (M6.7).
     depthview::endFrame(*cmd);
     lights::endFrame(*cmd);
@@ -1016,6 +996,7 @@ void prepare()
 {
     preparePipelines();
     aa::prepare();
+    post::prepare();
     depthview::prepare();
     // The scene pass of material pipelines (Material/Material.h), registered before they are made.
     // Since M6.4 the scene's passes bind the motion and the mask too; the opaque surfaces write their
@@ -1102,6 +1083,16 @@ void prepare()
     glare::prepare();
 }
 
+float ev100()
+{
+    return state().ev100;
+}
+
+void setEv100(float ev100)
+{
+    state().ev100 = ev100;
+}
+
 const LightReach& lightReach()
 {
     return state().lightReach;
@@ -1144,6 +1135,7 @@ void release()
     State& s = state();
     gfx::Device* const device = bridge::device();
     aa::release();
+    post::release();
     depthview::release();
     shadow::release();
     lights::release();

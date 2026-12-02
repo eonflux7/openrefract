@@ -1703,8 +1703,9 @@ material spheres show it, and static meshes draw through it since M3.5.
 
 - **Units.** Illuminance in lux, luminance in cd/m2, linear Rec. 709. Every lit pass writes
   luminance times the exposure (pre-exposure), so the RGBA16F scene holds values near 1. The
-  exposure is manual, saturation-based: EV100 15 unless `BF2_REND_VK_EV100` sets it. The tonemap is
-  AgX, then sRGB encoding (`Shaders/scene.slang`). The frame's light is one block,
+  exposure is manual, saturation-based: EV100 14.5 (15 until M6.10) unless `BF2_REND_VK_EV100` or
+  `renderer.ev100` sets it. The tonemap is AgX with a look, then sRGB encoding (`Shaders/post.slang`
+  since M6.10; Post-production and the tonemap below). The frame's light is one block,
   `LightFrame` (`Light/Blocks.h`, shared with Slang like the material blocks), at the end of the
   frame constants: the sun's direction and illuminance, the exposure, the environment's intensity
   and its textures.
@@ -2151,6 +2152,59 @@ light glows are glare sprites: textured squares facing the camera, added over th
   three buildings, and two buildings' ceiling-light glows hidden by their walls from in front and
   from behind.
 
+### Post-production and the tonemap
+
+Since M6.10 (`Post/Post.{h,cpp}`, `Shaders/post.slang`; the retail side
+`Adapter/PostProduction.{h,cpp}` and `RendDX9/PostProductionFrameWorkShared.inc`; M6 decision 8)
+the picture after the scene is the post module's: the bloom, two screen effects, the tonemap with
+its look, and the exposure's console row.
+
+- **Order** (`scene::end`): the temporal resolve (when on), then the bloom chain on the resolved
+  light, then one tonemap pass that mixes the bloom in, applies the concussion and the look and
+  encodes sRGB, into SMAA's or the sharpening's input or the swapchain; then SMAA and the
+  sharpening; last the camera feed. With the feed on, what would have gone into the swapchain goes
+  into a target of its format (`post::output`, `aa::FrameInputs::output`) and the feed writes the
+  swapchain; off, it costs nothing. The 2D halves draw over the result.
+- **The bloom**: six levels from half the scene's size down (rgba16f), each from the one above by a
+  13-tap filter (Jimenez 2014; the first weights its groups against their brightness so a lone bright
+  pixel does not flicker), then added back up with a 3x3 tent and additive blending. The top level
+  holds all six summed; their mean is lerped into the light at the bloom share (`renderer.bloom`,
+  `BF2_REND_VK_BLOOM`), so light is spread, never added.
+- **The concussion** (by a strength from 0 to 1): the chain's second level (every level below it,
+  summed) mixed in, a quarter at the centre rising to all of it in the corners; a second copy of the
+  scene drifting by up to 1.2 % of the height, at 30 %; 60 % of the colour drained; the edges
+  darkened by up to 55 %. All from the current frame: the temporal history stays the scene's.
+- **The tonemap**: AgX (the polynomial fit), with a look applied in its curve space as Blender's
+  looks are: `(x * slope + offset) ^ power`, then the saturation about the luminance
+  (`renderer.look "slope,offset,power,saturation"`, `BF2_REND_VK_LOOK`). The exposure stays manual:
+  `renderer.ev100` (or `BF2_REND_VK_EV100`), read at the next frame.
+- **The settled values** (M6.10, tuned on Dalian Plant, FuShe Pass, Strike at Karkand and Dragon
+  Valley for a good look on all four, not for retail's): EV100 14.5, a bloom share of 0.04, and the
+  look slope 1, offset 0, power 1.1, saturation 1.15. One exposure serves every level: the levels'
+  own suns keep their differences (Dalian Plant's overcast stays darker than Dragon Valley's sun).
+- **The camera feed** (strength, tint, noise, bands, roll, tear, floor), on the tonemapped picture:
+  monochrome with the shadows lifted a little, the tint, grain made in the shader each frame in
+  cells of the line height (two pixels at 1080p), dropout lines, scanlines, a narrow band rolling
+  down the screen in which groups of three lines tear sideways, a slight barrel that keeps the
+  corners, and a vignette.
+- **The retail layer**: the Vulkan build compiles `Adapter/PostProduction.cpp` in place of
+  `RendDX9/PostProductionFrameWork.cpp`. Both include `PostProductionFrameWorkShared.inc`: the owner,
+  its three tables, the tinnitus listener, the mode selector and presets, the fog record, the console
+  accessors (moved unchanged; the D3D9 unit's object has the same functions at the same sizes). The
+  Vulkan unit makes the owner without the effect and the helper textures. Each frame, under retail's
+  condition for its composite, the world half calls `retail::postProductionFrame` before the scene
+  ends: the TV (owner byte +0x27) becomes the feed (the TV colour as the tint, twice the interference
+  as the noise, seven times the distortion frequency as the bands, the roll as their speed, the
+  scale as the tear, the ambient as the floor); a started tinnitus becomes the concussion, smoothed
+  over the record's attack, hold and release in seconds, counted on in retail's frame count so a
+  re-arm (a new explosion) restarts the attack from the current level, and ended as retail's draw
+  ended it (state 2). The expansion's night-vision gradient, flashbang, gas mask and distortion, the
+  noise-texture overlay and the glow pass are logged once and not drawn.
+- `tools/rendvk/postfx.txt` drives both on Dalian Plant: the feed through the console's TV switch
+  (`renderer.tvColor 1/1/1`, as the TV preset sets it; without it the tint is black), and the
+  concussion through the first explosion anywhere (`vars.set sound-tinnitus-range 1000`, then back to
+  retail's 0.6).
+
 ### Texture bridge
 
 Every texture the stand-in creates in the default or managed pool gets a GPU copy
@@ -2205,7 +2259,8 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   frame's camera from `IRenderView` (`makeView`: its world-to-view matrix, and its projection
   rebuilt as reverse-Z from the near and far distances), writes the frame constants
   (`Shaders/frame.slang`, read through the bindless table) and tonemaps the scene into the
-  swapchain (`Shaders/scene.slang`: AgX and sRGB encoding since M3.4); `scene::CpuTimer` adds its
+  swapchain (through `Post/`, M6.10: the bloom, the concussion, AgX with its look and sRGB encoding;
+  `Shaders/scene.slang` until then); `scene::CpuTimer` adds its
   scope's time to a `cpu:` item of the timing file. `DepthViews.{h,cpp}` are the depth views
   (M6.5, Depth views above). `Spheres.{h,cpp}` are the
   material spheres (`BF2_REND_VK_SPHERES`, Lighting above). `Scene/BF2RenderWorld.inc` is the
@@ -2274,6 +2329,9 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
 - `Code/RendVk/Glare/` is the glare sprites (M6.9, Glare sprites above): `Glare.{h,cpp}` and the
   record shared with Slang (`Blocks.h`); its shaders are `Shaders/glarevis.slang` (the visibility)
   and `glare.slang` (the draw).
+- `Code/RendVk/Post/` is the picture after the scene (M6.10, Post-production and the tonemap above):
+  the bloom, the concussion, the tonemap and the camera feed (`Post.{h,cpp}`, `Shaders/post.slang`);
+  `Adapter/PostProduction.{h,cpp}` is retail post-production's Vulkan unit.
 - `Code/RendVk/Material/` is the native material system (M3.3, Material system above): the
   registry, instances, material buffer and pipelines (`Material.{h,cpp}`), the parameter blocks
   shared with Slang (`Blocks.h`), the standard surface (`Standard.{h,cpp}`), the terrain surface

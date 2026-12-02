@@ -441,7 +441,7 @@ void finish(gfx::CommandList& cmd, const FrameInputs& in)
     gfx::Device* const device = bridge::device();
     if (!device || !s.tonemapped)
         return;
-    // Where the last of SMAA's passes writes: the sharpening's input, or the swapchain.
+    // Where the last of SMAA's passes writes: the sharpening's input, or the swapchain (or the output).
     const bool sharpen = s.sharpenInput && sharpens(s.mode, s.sharpenApplied);
     if (usesSmaa(s.mode))
     {
@@ -477,7 +477,7 @@ void finish(gfx::CommandList& cmd, const FrameInputs& in)
         if (!fullscreen(cmd, "smaa edges", s.smaaEdges, true, s.edges, &push, sizeof(push)) ||
             !fullscreen(cmd, "smaa weights", s.smaaWeights, true, s.weights, &push, sizeof(push)))
             return;
-        const gfx::Texture out = sharpen ? s.sharpenInput : gfx::Texture();
+        const gfx::Texture out = sharpen ? s.sharpenInput : in.output;
         if (!t2x)
         {
             fullscreen(cmd, "smaa blend", out, false, s.blend, &push, sizeof(push));
@@ -497,7 +497,7 @@ void finish(gfx::CommandList& cmd, const FrameInputs& in)
     push.amount = s.sharpenApplied;
     push.last[0] = int32_t(s.width) - 1;
     push.last[1] = int32_t(s.height) - 1;
-    fullscreen(cmd, "sharpen", gfx::Texture(), false, s.sharpenToSwapchain, &push, sizeof(push));
+    fullscreen(cmd, "sharpen", in.output, false, s.sharpenToSwapchain, &push, sizeof(push));
 }
 
 void prepare()

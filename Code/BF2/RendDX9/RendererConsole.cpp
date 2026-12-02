@@ -27,6 +27,8 @@
 #include <cstring>
 #if defined(BF2_REND_VK)
 #include "../../RendVk/Scene/AntiAliasing.h"   // rend-rewrite M6.4: renderer.antiAliasing
+#include "../../RendVk/Scene/Scene.h"           // rend-rewrite M6.10: renderer.ev100
+#include "../../RendVk/Post/Post.h"             // rend-rewrite M6.10: renderer.bloom, renderer.look
 #endif
 
 namespace dice {
@@ -1236,6 +1238,34 @@ float rendererGetSharpen() { return ::rendvk::aa::sharpen(); }
 void rendererSetSharpen(float amount) { ::rendvk::aa::setSharpen(amount); }
 BF2_CONSOLE_PROPERTY_FN(sharpen, float, g_Renderer != 0, rendererGetSharpen(), rendererSetSharpen,
                         kRendererConsoleTag)
+// rend-rewrite M6.10: the Vulkan renderer's exposure (EV100), bloom share (0 to 1) and tonemap look
+// ("slope,offset,power,saturation", RendVk/Post/Post.h). Not retail rows.
+float rendererGetEv100() { return ::rendvk::scene::ev100(); }
+void rendererSetEv100(float value) { ::rendvk::scene::setEv100(value); }
+BF2_CONSOLE_PROPERTY_FN(ev100, float, g_Renderer != 0, rendererGetEv100(), rendererSetEv100, kRendererConsoleTag)
+float rendererGetBloom() { return ::rendvk::post::bloom(); }
+void rendererSetBloom(float value) { ::rendvk::post::setBloom(value); }
+BF2_CONSOLE_PROPERTY_FN(bloom, float, g_Renderer != 0, rendererGetBloom(), rendererSetBloom, kRendererConsoleTag)
+std::string rendererGetLook()
+{
+    const ::rendvk::post::Look& l = ::rendvk::post::look();
+    char text[96];
+    std::snprintf(text, sizeof(text), "%g,%g,%g,%g", l.slope, l.offset, l.power, l.saturation);
+    return text;
+}
+void rendererSetLook(const std::string& value)
+{
+    ::rendvk::post::Look l;
+    if (std::sscanf(value.c_str(), "%f,%f,%f,%f", &l.slope, &l.offset, &l.power, &l.saturation) == 4)
+        ::rendvk::post::setLook(l);
+    else
+    {
+        std::fprintf(stderr, "[rend-vk] renderer.look: '%s' is not slope,offset,power,saturation; not set\n",
+                     value.c_str());
+        std::fflush(stderr);
+    }
+}
+BF2_CONSOLE_PROPERTY_FN(look, std::string, g_Renderer != 0, rendererGetLook(), rendererSetLook, kRendererConsoleTag)
 #endif
 
 // shadermanager - SetConsoleClassDefaults("shadermanager", 2, 0) between drawFps and texturemanager
