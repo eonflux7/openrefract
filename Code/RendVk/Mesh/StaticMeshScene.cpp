@@ -103,11 +103,6 @@ namespace {
     return instance.id;
 }
 
-void staticMeshSkip(const char* path, const char* task)
-{
-    ::rendvk::scene::skip(path, task);
-}
-
 } // namespace geom
 } // namespace hfe
 } // namespace dice

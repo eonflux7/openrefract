@@ -660,9 +660,13 @@ engine chose a lod with `setLod`, which is drawn as authored. The object paramet
 the point-light gather (M6), the per-material frustum test and the statistics are gone, and so is
 the streaming preload scan (`streamTouchGeometry`, `BF2Render.cpp`): pool geometry stays resident.
 Static-mesh templates keep their technique bits but build no `RaShader` (`StaticMeshTemplate.cpp`;
-bundled and skinned templates still build theirs, unused, until M6 removes the effects). The
-expansion pack's draw is logged once and not drawn; water templates are instances whose materials are
-water surfaces (M5.11, Water below) and roads draw into the ground overlay (M5.7).
+bundled and skinned templates still build theirs, unused, until M6 removes the effects). Water
+templates are instances whose materials are water surfaces (M5.11, Water below) and roads draw into
+the ground overlay (M5.7). Under the expansion pack (`mods/xpack`, its night levels included) static
+meshes are handed over the same way: retail's expansion arm (`staticMeshDrawExpansion`) differs only
+in its lighting, which the scene's lightmaps and clustered lights replace. Checked on Night Flight by
+eye (2026-12-02): the buildings and props draw and the placed lamps light them; the level reads as
+dusk rather than night at the fixed exposure, which is M7's auto exposure.
 
 The scene logs `[rend-vk] gpuscene: empty` when its last instance goes and its counts at the
 renderer's level-unload event; `tools/rendvk/reload.txt` waits for the first after the disconnect.

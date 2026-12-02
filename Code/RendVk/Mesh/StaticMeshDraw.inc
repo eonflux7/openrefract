@@ -12,9 +12,11 @@
 // draws lod 0 with its generated levels, or the lod the engine set explicitly; M3.8), no object
 // parameters, no point-light gather (M6), no per-material frustum test (M3.9) and no statistics.
 // Water templates' instances are handed over as any static mesh (M5.11): their materials are water
-// surfaces, drawn by the water pass. The expansion pack's draw is logged once and not drawn; flat road
-// templates draw into the ground overlay (M5.7, Import/StaticMesh.h, staticRoadSync), solid ones as
-// any static mesh.
+// surfaces, drawn by the water pass. Flat road templates draw into the ground overlay (M5.7,
+// Import/StaticMesh.h, staticRoadSync), solid ones as any static mesh. With the expansion pack's
+// shaders (mods/xpack) the instances are handed over the same way: retail's expansion arm
+// (staticMeshDrawExpansion) differs only in its lighting (XpLightManager's gathered lights and the
+// lit queues), which the scene's lightmaps and clustered lights replace.
 // Design: docs/rend-rewrite/ (M2.7, M3.5, M3.6, M5.2).
 
 // Mesh/StaticMeshScene.cpp. Declared here because this file is included inside namespace geom.
@@ -22,9 +24,6 @@
 // Hands the instance's current state to the GPU scene, shown, registering it first if it has no
 // live scene instance; returns it, or the null handle when it cannot be registered.
 ::rendvk::gpuscene::InstanceId staticMeshHandOver(StaticMesh* mesh, const ::rendvk::gpuscene::Cull& cull);
-
-// Logs once that a static-mesh path is not drawn yet and which task ports it (scene::skip).
-void staticMeshSkip(const char* path, const char* task);
 
 // Whether retail's switches let the instance draw at all: the early outs of drawVanilla (PE
 // 0x100FC7D0) but the fade, which is the scene's.
@@ -55,12 +54,6 @@ void StaticMesh::draw(void* renderView, void* occluder, int flag)
     (void)renderView;
     (void)occluder;
     (void)flag;
-    if (dx9rend::rendererIsExpansionPack())                                   // +0xAC
-    {
-        staticMeshSkip("StaticMesh expansion-pack draw (staticMeshDrawExpansion)", "not planned");
-        return;
-    }
-
     // The early outs of drawVanilla (PE 0x100FC7D0); the first three skip the frame stamp.
     if (objectParameters().transparency.value < 0.0000099999997f)        // ds:1021B0E8
         return;
@@ -73,8 +66,6 @@ void StaticMesh::draw(void* renderView, void* occluder, int flag)
 
 ::rendvk::gpuscene::InstanceId staticMeshSync(StaticMesh* mesh, const ::rendvk::gpuscene::Cull& cull)
 {
-    if (dx9rend::rendererIsExpansionPack())
-        return ::rendvk::gpuscene::InstanceId();
     if (static_cast<GeometryInstanceData*>(mesh)->m_float28 < 0.0000099999997f)
         return ::rendvk::gpuscene::InstanceId();
     if (!staticMeshSwitchesAllow(mesh))
