@@ -19,6 +19,10 @@ on:
         description: Build only the Windows packages and installer
         type: boolean
         default: false
+      windows_x86_client:
+        description: Also build the legacy x86 client in non-release CI (never shipped)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -33,6 +37,7 @@ jobs:
     with:
       linux_only: ${{ github.event_name == 'workflow_dispatch' && inputs.linux_only }}
       windows_only: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_only }}
+      windows_x86_client: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_x86_client }}
     # A reusable workflow only receives the `release` environment's secrets when the caller
     # passes secrets on; without this they resolve to empty strings.
     secrets: inherit

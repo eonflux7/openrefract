@@ -44,7 +44,9 @@ jobs:
         working-directory: packages
         shell: bash
         run: |
-          # Both Windows clients bundle OpenAL Soft (LGPL): the release carries the exact source.
+          # The Windows x64 client bundles OpenAL Soft (LGPL): the release carries the exact source.
+          # Windows package notes: only the x64 client ships; it cannot join PunkBuster servers.
+          # The plain ZIP has no 64-bit d3dx9_25.dll and needs it separately; the installer supplies it.
           shopt -s nullglob
           sources=(openal-soft-*.tar.bz2)
           shopt -u nullglob
@@ -75,7 +77,9 @@ jobs:
           with zipfile.ZipFile("openbf2-windows.zip") as archive:
               names = set(archive.namelist())
               info = json.loads(archive.read("openbf2-windows/build-info.json"))
-          for entry in ("x64/BF2.exe", "x86/BF2.exe", "server/bf2_w32ded.exe", "editor/BF2Editor.exe"):
+          assert not any(name.startswith("openbf2-windows/x86/") for name in names), "The x86 client is not shipped"
+          assert "openbf2-windows/x64/d3dx9_25.dll" not in names, "DirectX is supplied by the installer only"
+          for entry in ("x64/BF2.exe", "server/bf2_w32ded.exe", "editor/BF2Editor.exe"):
               assert "openbf2-windows/" + entry in names, "openbf2-windows.zip lacks " + entry
               for runtime in ("vcruntime140.dll", "msvcp140.dll"):
                   dll = entry.split("/")[0] + "/" + runtime

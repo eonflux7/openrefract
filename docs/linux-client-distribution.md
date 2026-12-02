@@ -15,7 +15,7 @@ wrapper validation.
 
 The client leg of the `linux` matrix in [build.yml](../.github/workflows/build.yml) checks out
 the event's exact engine commit and pins setup to
-`3045c93ddc2c90c8547490f7f0e1f1120c7720e8`. That setup revision includes the Qt
+`c9e9994b5ec509fa1f115d530f263677f4e22c97`. That setup revision includes the Qt
 frontend, SDL microphone backend, explicit build-root audits and isolation of
 diagnostic scratch configuration from the production application, the
 GCC 15 text-reader lookup fix and Complete Edition support, and passes the
@@ -23,9 +23,11 @@ online services to the client as `+onlineProviderConfig <file>`. It can also use
 Battlefield 2 1.50 installation that is already on the computer, in place. Its Qt runtime
 adds QtNetwork and the `tls/libqopensslbackend.so` plugin (a provider file
 downloaded by URL; it loads the host's libssl at run time). Its
-[artifact contract](https://github.com/kr4uzi/openbf2-setup/blob/3045c93ddc2c90c8547490f7f0e1f1120c7720e8/docs/linux-distribution.md)
+[artifact contract](https://github.com/kr4uzi/openbf2-setup/blob/c9e9994b5ec509fa1f115d530f263677f4e22c97/docs/linux-distribution.md)
 is checked by setup's own packager; this repository supplies its engine and
 runtime inputs rather than duplicating the installer.
+Tag/release builds pass `OPENBF2_RELEASE` (the engine tag without its `v`) through
+Podman to `linux/build-release.sh`; other builds use setup's `0.0.0-dev` fallback.
 
 The baseline is generic x86-64 and glibc 2.35, built in an Ubuntu 22.04 OCI image.
 The SDK uses GCC 15.2.0, Rust 1.90.0 and Boost 1.89.0. The engine retains C++14
