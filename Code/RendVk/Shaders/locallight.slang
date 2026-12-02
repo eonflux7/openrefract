@@ -10,10 +10,13 @@
 //
 // The shadow: the face the point lies in (the major axis of its direction from the light for a cube,
 // the one face of a spot), the point moved along its normal by a share of a texel at its distance
-// first. Its penumbra takes the light's size, as the sun's (shadow.slang): a blocker search of 8 taps
-// over the widest penumbra an occluder within the search distance can cast gives the occluders' mean
-// distance, and 12 comparison taps filter over the penumbra they cast, kept within the guard band;
-// where even the widest penumbra is under two texels the search is skipped. Native (README, Rules).
+// first; every tap away from it compares against the receiver's plane there (shadowfilter.slang).
+// Its penumbra takes the light's size, as the sun's (shadow.slang): a blocker search of 8 gathers of
+// 2 by 2 texels over the widest penumbra an occluder within the search distance can cast gives the
+// occluders' mean distance from the light (no occluder: lit; all of them: shadowed), and 12
+// comparison taps filter over the penumbra they cast, kept within the search and the guard band;
+// where even the widest penumbra is under two texels the search is skipped. Both turn Vogel discs of
+// taps. Native (README, Rules).
 // Design: docs/rend-rewrite/ (M6.7).
 module locallight;
 
@@ -21,20 +24,20 @@ import bindless;
 import froxel;
 import material;
 import lighting;
+import shadowfilter;
 
 #include "Lights/Blocks.h"
 
-static const float2 kLocalTaps[12] = {
-    float2(-0.94201624, -0.39906216), float2(0.94558609, -0.76890725), float2(-0.09418410, -0.92938870),
-    float2(0.34495938, 0.29387760),   float2(-0.91588581, 0.45771432), float2(-0.81544232, -0.87912464),
-    float2(-0.38277543, 0.27676845),  float2(0.97484398, 0.75648379),  float2(0.44323325, -0.97511554),
-    float2(0.53742981, -0.47373420),  float2(-0.26496911, -0.41893023), float2(0.79197514, 0.19090188)};
+// The blocker search's gathers (2 by 2 texels each, on kShadowDisc8) and the filter's comparisons
+// (on kShadowDisc12).
 static const uint kLocalSearchTaps = 8;
 static const uint kLocalFilterTaps = 12;
 // How far from its receiver an occluder is searched for, metres.
 static const float kLocalSearchDistance = 4.0;
 // The filter's smallest radius, texels.
 static const float kLocalMinFilter = 1.0;
+// The steepest receiver plane the taps follow, metres along the light's view per metre across it.
+static const float kLocalMaxSlope = 4.0;
 
 public LocalFace loadLocalFace(uint buffer, uint offset, uint face)
 {
@@ -79,17 +82,8 @@ uint localFaceIndex(LocalLight l, float3 d)
     return l.shape.z + axis * 2 + (component < 0.0 ? 1u : 0u);
 }
 
-// The taps' rotation for `noise` in [0, 1): a turn by that share of a circle, the same for every light
-// at the point.
-float2x2 localTurn(float noise)
-{
-    float s, c;
-    sincos(noise * 6.2831853, s, c);
-    return float2x2(c, -s, s, c);
-}
-
 // The share of light `l` reaching `world` (geometric normal `normal`) past its casters; `turn`
-// (localTurn) turns the taps. `taps` false: one comparison, no offset (particles).
+// (shadowTurn) turns the taps. `taps` false: one comparison, no offset (particles).
 float localShadow(LocalLightFrame ll, LocalLight l, float3 world, float3 normal, float2x2 turn, bool taps)
 {
     if (l.shape.w == 0)
@@ -120,6 +114,14 @@ float localShadow(LocalLightFrame ll, LocalLight l, float3 world, float3 normal,
     const float A = n * F / (F - n);
     const float B = -n / (F - n);
     const float uvPerTexel = 2.0 * face.slot.x / side;
+    // A metre along the view, in depth, at the receiver.
+    const float depthPerMetre = A / (clip.w * clip.w);
+    // The receiver plane's slope in the atlas: the gradients of u, v and depth at the receiver (times
+    // its w), the limit in depth per uv.
+    const float3 r3 = face.toClip[3].xyz;
+    const float2 slope = receiverSlope((face.toClip[0].xyz - ndc.x * r3) * face.slot.x,
+                                       (face.toClip[1].xyz - ndc.y * r3) * face.slot.y, face.toClip[2].xyz - depth * r3,
+                                       normal, kLocalMaxSlope * depthPerMetre * texel / uvPerTexel);
     const float radius = l.intensity.w;
     float filter = kLocalMinFilter;
     // The widest penumbra: an occluder at the search distance from the receiver.
@@ -128,30 +130,35 @@ float localShadow(LocalLightFrame ll, LocalLight l, float3 world, float3 normal,
     if (widest > 2.0)
     {
         const float searchTexels = min(widest, ll.fade.z);
+        // An occluder is nearer the light than the receiver's plane by more than a texel's depth and
+        // the plane's rise over a texel each way (a gather's texels lie up to one from its tap).
+        const float margin = depthPerMetre * texel + uvPerTexel * (abs(slope.x) + abs(slope.y));
         float sum = 0.0;
         float found = 0.0;
         [loop]
         for (uint k = 0; k < kLocalSearchTaps; ++k)
         {
-            const float2 at = uv + mul(turn, kLocalTaps[k]) * (searchTexels * uvPerTexel);
-            const float d = g_textures2D[atlas].SampleLevel(g_samplers[ll.samplers.y], at, 0.0).r;
-            if (d > depth)
-            {
-                sum += d;
-                found += 1.0;
-            }
+            const float2 offset = mul(turn, kShadowDisc8[k]) * (searchTexels * uvPerTexel);
+            const float4 d = g_textures2D[atlas].GatherRed(g_samplers[ll.samplers.y], uv + offset);
+            const float4 hit = step(depth + dot(slope, offset) + margin, d);
+            // Each occluder's distance from the light, metres (averaged as distances, not depths).
+            sum += dot(hit, A / max(d - B, 1e-6));
+            found += dot(hit, float4(1.0, 1.0, 1.0, 1.0));
         }
         if (found == 0.0)
             return 1.0;
-        const float blocker = A / max(sum / found - B, 1e-6);
-        filter = clamp(radius * (clip.w - blocker) / max(blocker, n) / texel, kLocalMinFilter, ll.fade.z);
+        if (found == 4.0 * float(kLocalSearchTaps))
+            return 0.0;
+        const float blocker = sum / found;
+        filter = clamp(radius * (clip.w - blocker) / max(blocker, n) / texel, kLocalMinFilter, searchTexels);
     }
     float lit = 0.0;
     [loop]
     for (uint k = 0; k < kLocalFilterTaps; ++k)
     {
-        const float2 at = uv + mul(turn, kLocalTaps[k]) * (filter * uvPerTexel);
-        lit += g_textures2D[atlas].SampleCmpLevelZero(g_compareSamplers[ll.samplers.x], at, depth);
+        const float2 offset = mul(turn, kShadowDisc12[k]) * (filter * uvPerTexel);
+        lit += g_textures2D[atlas].SampleCmpLevelZero(g_compareSamplers[ll.samplers.x], uv + offset,
+                                                      depth + dot(slope, offset));
     }
     return lit / float(kLocalFilterTaps);
 }
@@ -201,7 +208,7 @@ public float3 localLightsShade(LocalLightFrame ll, LightFrame L, SurfaceInputs s
         return float3(0.0, 0.0, 0.0);
     const PointShading p = preparePoint(L, s, world, camera);
     const float bakedWeight = 1.0 - localBakedFade(ll, world);
-    const float2x2 turn = localTurn(noise);
+    const float2x2 turn = shadowTurn(noise);
     float3 colour = float3(0.0, 0.0, 0.0);
     for (uint w = 0; w < words; ++w)
     {
@@ -259,7 +266,7 @@ public float3 localLightsAt(LocalLightFrame ll, float3 world, float3 normal)
             if (all(e <= 0.0))
                 continue;
             const float facing = saturate(dot(normal, toLight / max(distance, 1e-4)));
-            light += e * (facing * weight * localShadow(ll, l, world, normal, localTurn(0.0), false));
+            light += e * (facing * weight * localShadow(ll, l, world, normal, shadowTurn(0.0), false));
         }
     }
     return light;

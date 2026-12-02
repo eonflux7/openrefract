@@ -1956,13 +1956,19 @@ sun casts through cascaded shadow maps near the camera and the receivers' baked 
   sit in the world: the overlay's frame constants carry the scene's cascades) and, through
   `sunVisibilityAt` (one comparison at the point), the particles' corners. It reads the finest
   cascade whose layer holds the point with room for its filter, moves the point along its geometric
-  normal by 1.5 texels of that cascade, and filters with the sun's size: a blocker search (16 taps)
-  over the widest penumbra an occluder within 20 m can cast gives the occluders' mean depth, and the
+  normal by 1.5 texels of that cascade, and filters with the sun's size: a blocker search (16
+  gathers of 2 × 2 texels) over the widest penumbra an occluder within 20 m can cast gives the
+  occluders' mean distance above the receiver (none found: lit; every texel one: shadowed), and the
   filter radius is the penumbra at that distance (the sun's angular radius, 0.27°, times it), kept
-  within 1.5 and 12 texels; where even the widest penumbra is under two texels (the far cascades)
-  the search is skipped. Both use 16 Poisson taps turned by an interleaved-gradient noise per pixel,
-  moved each frame under temporal anti-aliasing. Across the last 6 % of a layer the next cascade takes
-  over, and over 15 m before the reach the baked visibility. The rasterised side adds a slope bias
+  between 1.5 texels and the search's radius (at most 12); where even the widest penumbra is under
+  two texels (the far cascades) the search is skipped. Every tap compares against the receiver's
+  plane at its own place (`shadowfilter.slang`'s `receiverSlope`, from the geometric normal, followed
+  up to a slope of 4), so a slope does not shadow itself across a wide filter. Both use Vogel discs of
+  16 taps (`kShadowDisc16`) turned by an interleaved-gradient noise per pixel, moved each frame under
+  temporal anti-aliasing. Across the last 6 % of a layer the next cascade takes over: under temporal
+  anti-aliasing each pixel reads one of the two, dithered by the band's share
+  (`ShadowFrame::counts.y`), otherwise both are blended; over 15 m before the reach the baked
+  visibility takes over. The rasterised side adds a slope bias
   (`scene::depthViewBiasSlope`, 1.5, `BF2_REND_VK_SHADOW_BIAS`) to every depth view pipeline.
 - **The far mask** is each receiver's own baked visibility: the lightmaps' (the statics' green is
   the visibility alone, as retail's static shader applies the cosine itself), the instances' sun
@@ -2046,9 +2052,12 @@ decision 3) every point and spot light lights every surface at runtime and casts
   viewer's own muzzle flash, explosions, other flashes, lamps), nearest first; past it a cached light
   shades with its cached faces and a live one unshadowed.
 - **Filtering** (`localShadow`): the point moved along its normal by a texel at its distance, then
-  M6.6's penumbra from the light's size with fewer taps: an 8-tap blocker search over the widest
-  penumbra an occluder within 4 m can cast, then 12 comparison taps over the penumbra, from 1 texel
-  up to the guard band; the search is skipped where the widest penumbra is under two texels.
+  M6.6's penumbra from the light's size with fewer taps: a blocker search of 8 gathers over the widest
+  penumbra an occluder within 4 m can cast (the occluders' distances from the light averaged as
+  distances), then 12 comparison taps over the penumbra, from 1 texel up to the search's radius and
+  the guard band; the search is skipped where the widest penumbra is under two texels. The taps follow
+  the receiver's plane in the face as the sun's do (`receiverSlope`), on Vogel discs
+  (`kShadowDisc8`, `kShadowDisc12`).
 - **Quality** (`lights::Quality`, `BF2_REND_VK_LIGHTS=low|medium|high|ultra` until M6.11): low lists
   no light (the baked light everywhere, no effect lights); medium 64² faces, effect lights to 100 m, a
   2048² atlas (16 MB, 784 slots), 8 live faces, 12 first draws a frame; high 128² faces, 200 m,

@@ -4,29 +4,32 @@
 //
 // A point reads the finest cascade whose layer holds it with room for its filter. It is moved along
 // its geometric normal by a few texels of that cascade first (the normal offset), which with the
-// rasterised slope bias (Scene.h, depthViewBiasSlope) keeps surfaces from shadowing themselves. The
-// filter takes the sun's size: a blocker search over the widest penumbra an occluder within
-// ShadowFrame::filter.y can cast finds the occluders' mean depth, and the filter's radius is then the
-// penumbra at the receiver's distance from them (the light's angular radius times that distance),
-// kept within the smallest and largest radius. Where even the widest penumbra is under two texels the
-// search is skipped and the smallest radius used. Both use a Poisson disc of comparison taps turned by
-// a per-pixel noise (and per frame with temporal anti-aliasing, which resolves it). Near a layer's
-// edge the next cascade takes over across a band, and before the reach the baked visibility.
+// rasterised slope bias (Scene.h, depthViewBiasSlope) keeps surfaces from shadowing themselves; every
+// tap away from the point compares against the receiver's plane there (shadowfilter.slang's
+// receiverSlope), so a slope stays clear of its own surface across the whole filter. The filter takes
+// the sun's size: a blocker search over the widest penumbra an occluder within ShadowFrame::filter.y
+// can cast finds the occluders' mean distance above the receiver's plane, and the filter's radius is
+// then the penumbra at that distance (the light's angular radius times it), kept within the smallest
+// radius and the search's. The search gathers 2 by 2 texels a tap; where it finds no occluder the
+// point is lit, where every texel is one it is shadowed. Where even the widest penumbra is under two
+// texels the search is skipped and the smallest radius used. Both turn Vogel discs of taps by a
+// per-pixel noise (and per frame with temporal anti-aliasing, which resolves it). Near a layer's edge
+// the next cascade takes over across a band (dithered between the two under temporal anti-aliasing,
+// blended otherwise), and before the reach the baked visibility.
 // Native (README, Rules). Design: docs/rend-rewrite/ (M6.6).
 module shadow;
 
 import bindless;
+import shadowfilter;
 
 #include "Shadow/Blocks.h"
 
-static const uint kTaps = 16;
-static const float2 kPoisson[kTaps] = {
-    float2(-0.94201624, -0.39906216), float2(0.94558609, -0.76890725), float2(-0.09418410, -0.92938870),
-    float2(0.34495938, 0.29387760),   float2(-0.91588581, 0.45771432), float2(-0.81544232, -0.87912464),
-    float2(-0.38277543, 0.27676845),  float2(0.97484398, 0.75648379),  float2(0.44323325, -0.97511554),
-    float2(0.53742981, -0.47373420),  float2(-0.26496911, -0.41893023), float2(0.79197514, 0.19090188),
-    float2(-0.24188840, 0.99706507),  float2(-0.81409955, 0.91437590), float2(0.19984126, 0.78641367),
-    float2(0.14383161, -0.14100790)};
+// The blocker search's gathers (2 by 2 texels each) and the filter's comparisons, each on
+// shadowfilter.slang's kShadowDisc16.
+static const uint kSearchTaps = 16;
+static const uint kFilterTaps = 16;
+// The steepest receiver plane the taps follow, metres along the sun per metre across it (76 degrees).
+static const float kMaxSlope = 4.0;
 
 // Where `world` is in cascade `c`: its u and v across the layer and its depth (reverse-Z).
 float3 cascadePoint(ShadowCascade c, float3 world)
@@ -46,15 +49,17 @@ float inside(ShadowFrame s, float texels, float3 at)
 }
 
 // The cascades that hold a point: the finest (first) and the next one (second, when `count` is 2),
-// each by its place in the layer, its parameters and its layer. Found with constant indices, so the
-// cascades are read field by field rather than as an array a run-time index picks from.
+// each by its place in the layer, its parameters, its layer and the receiver plane's depth slope in
+// it. Found with constant indices, so the cascades are read field by field rather than as an array a
+// run-time index picks from.
 struct Held
 {
     uint count;
     float3 at[2];
     float4 params[2];
     uint layer[2];
-    float room;  // the finest one's room (inside)
+    float2 slope[2];  // depth per unit of u and v (receiverSlope); zero without a normal
+    float room;       // the finest one's room (inside)
 };
 
 Held held(ShadowFrame s, float3 world, float3 normal)
@@ -65,6 +70,7 @@ Held held(ShadowFrame s, float3 world, float3 normal)
     h.at[0] = h.at[1] = float3(0.0, 0.0, 0.0);
     h.params[0] = h.params[1] = float4(0.0, 0.0, 0.0, 0.0);
     h.layer[0] = h.layer[1] = 0;
+    h.slope[0] = h.slope[1] = float2(0.0, 0.0);
     const uint count = min(s.counts.x, kShadowMaxCascades);
     [unroll]
     for (uint i = 0; i < kShadowMaxCascades; ++i)
@@ -76,11 +82,15 @@ Held held(ShadowFrame s, float3 world, float3 normal)
         const float room = inside(s, params.z, at);
         if (room < 0.0)
             continue;
+        // The slope's limit in depth per uv: kMaxSlope times the layer's side over its depth range.
+        const float2 slope = receiverSlope(s.cascades[i].toShadow[0].xyz, s.cascades[i].toShadow[1].xyz,
+                                           s.cascades[i].toShadow[2].xyz, normal, kMaxSlope * 2.0 * params.w / params.y);
         if (h.count == 0)
         {
             h.at[0] = at;
             h.params[0] = params;
             h.layer[0] = i;
+            h.slope[0] = slope;
             h.room = room;
         }
         else
@@ -88,59 +98,62 @@ Held held(ShadowFrame s, float3 world, float3 normal)
             h.at[1] = at;
             h.params[1] = params;
             h.layer[1] = i;
+            h.slope[1] = slope;
         }
         ++h.count;
     }
     return h;
 }
 
-// The lit share of a point at `at` in the cascade with `params` in layer `layer`, filtered; `noise`
-// in [0, 1) turns the taps.
-float filterCascade(ShadowFrame s, float3 at, float4 params, uint layer, float noise)
+// The lit share of a point at `at` in the cascade with `params` in layer `layer`, filtered; `slope`
+// is the receiver plane's (Held::slope), `turn` (shadowTurn) turns the taps.
+float filterCascade(ShadowFrame s, float3 at, float4 params, uint layer, float2 slope, float2x2 turn)
 {
-    const float texel = params.x;
     const float texelUv = 1.0 / params.z;
     const float side = 2.0 * params.w;
-    const uint layers = s.refs.x;
-    const float angle = noise * 6.2831853;
-    const float2x2 turn = float2x2(cos(angle), -sin(angle), sin(angle), cos(angle));
+    const uint maps = s.refs.x;
+    const float smallest = s.filter.z * texelUv;
 
-    float radius = s.filter.z * texelUv;
+    float radius = smallest;
     // The widest penumbra an occluder within the search distance casts, as a share of the layer.
     const float search = s.shape.z * s.filter.y / side;
     if (search > 2.0 * texelUv)
     {
         const float searchUv = min(search, s.filter.w * texelUv);
-        // An occluder is nearer the sun than the receiver by more than a texel's depth.
-        const float margin = texel / params.y;
+        // An occluder is nearer the sun than the receiver's plane by more than a texel's depth and the
+        // plane's rise over a texel each way (a gather's texels lie up to one from its tap).
+        const float margin = params.x / params.y + texelUv * (abs(slope.x) + abs(slope.y));
         float sum = 0.0;
         float found = 0.0;
         [loop]
-        for (uint k = 0; k < kTaps; ++k)
+        for (uint k = 0; k < kSearchTaps; ++k)
         {
-            const float2 uv = at.xy + mul(turn, kPoisson[k]) * searchUv;
-            const float d = g_textures2DArray[layers].SampleLevel(g_samplers[s.refs.z], float3(uv, float(layer)), 0.0).r;
-            if (d > at.z + margin)
-            {
-                sum += d;
-                found += 1.0;
-            }
+            const float2 offset = mul(turn, kShadowDisc16[k]) * searchUv;
+            const float plane = at.z + dot(slope, offset);
+            const float4 d = g_textures2DArray[maps].GatherRed(g_samplers[s.refs.z], float3(at.xy + offset, float(layer)));
+            const float4 hit = step(plane + margin, d);
+            sum += dot(hit, d - plane);
+            found += dot(hit, float4(1.0, 1.0, 1.0, 1.0));
         }
         if (found == 0.0)
             return 1.0;
-        // The occluders' mean distance from the receiver along the sun, metres, and its penumbra.
-        const float distance = (sum / found - at.z) * params.y;
-        radius = clamp(distance * s.shape.z / side, s.filter.z * texelUv, s.filter.w * texelUv);
+        if (found == 4.0 * float(kSearchTaps))
+            return 0.0;
+        // The occluders' mean distance above the receiver's plane along the sun, metres, and the
+        // penumbra it casts, no wider than the search (which found no occluder beyond it).
+        const float distance = sum / found * params.y;
+        radius = clamp(distance * s.shape.z / side, smallest, searchUv);
     }
 
     float lit = 0.0;
     [loop]
-    for (uint k = 0; k < kTaps; ++k)
+    for (uint k = 0; k < kFilterTaps; ++k)
     {
-        const float2 uv = at.xy + mul(turn, kPoisson[k]) * radius;
-        lit += g_textures2DArray[layers].SampleCmpLevelZero(g_compareSamplers[s.refs.y], float3(uv, float(layer)), at.z);
+        const float2 offset = mul(turn, kShadowDisc16[k]) * radius;
+        lit += g_textures2DArray[maps].SampleCmpLevelZero(g_compareSamplers[s.refs.y],
+                                                          float3(at.xy + offset, float(layer)), at.z + dot(slope, offset));
     }
-    return lit / float(kTaps);
+    return lit / float(kFilterTaps);
 }
 
 // The share of the sun's light reaching `world` (geometric normal `normal`, or zero), at view depth
@@ -157,19 +170,39 @@ float2 sunShadowParts(ShadowFrame s, float3 world, float3 normal, float viewDept
     const Held h = held(s, world, normal);
     if (h.count == 0)
         return float2(0.0, 1.0);
+    const float2x2 turn = shadowTurn(noise);
     // Across the band at the finest layer's edge the next cascade takes over, or the baked
-    // visibility where none holds the point.
+    // visibility where none holds the point. With the next one, under temporal anti-aliasing
+    // (ShadowFrame::counts.y) each pixel reads one of the two, the next with the band's share, and
+    // the resolve blends them; the pick takes its own bands of the noise, so the pixels reading
+    // either still take every turn. Otherwise both are read and blended. One call site, so the
+    // filter is compiled once.
     const float t = h.room < s.shape.w ? 1.0 - h.room / s.shape.w : 0.0;
-    const uint passes = t > 0.0 && h.count > 1 ? 2u : 1u;
+    uint first = 0;
+    uint passes = 1;
+    float weight = 1.0 - t;      // the finest one's
+    float nextWeight = t;
+    float bakedShare = t;
+    if (t > 0.0 && h.count > 1)
+    {
+        bakedShare = 0.0;
+        if (s.counts.y != 0)
+        {
+            first = frac(noise * 8.0) < t ? 1u : 0u;
+            weight = nextWeight = 1.0;
+        }
+        else
+            passes = 2;
+    }
     float lit = 0.0;
     [loop]
-    for (uint pass = 0; pass < passes; ++pass)
+    for (uint pass = first; pass < first + passes; ++pass)
     {
-        const float v = filterCascade(s, pass == 0 ? h.at[0] : h.at[1], pass == 0 ? h.params[0] : h.params[1],
-                                      pass == 0 ? h.layer[0] : h.layer[1], noise);
-        lit += pass == 0 ? v * (1.0 - t) : v * t;
+        const bool next = pass != 0;
+        const float v = filterCascade(s, next ? h.at[1] : h.at[0], next ? h.params[1] : h.params[0],
+                                      next ? h.layer[1] : h.layer[0], next ? h.slope[1] : h.slope[0], turn);
+        lit += v * (next ? nextWeight : weight);
     }
-    const float bakedShare = passes == 1 ? t : 0.0;
     return float2((1.0 - far) * lit, far + (1.0 - far) * bakedShare);
 }
 

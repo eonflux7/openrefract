@@ -2,6 +2,7 @@
 #include "Shadow.h"
 
 #include "../D3D9Off/Bridge.h"
+#include "../Scene/AntiAliasing.h"
 #include "../Scene/DepthViews.h"
 
 #include <algorithm>
@@ -302,7 +303,9 @@ void beginFrame(const scene::View& camera, const float sun[3], gpu::ShadowFrame&
 
     out.refs = {device->descriptor(s.target), s.compareSampler, s.pointSampler,
                 s.debug ? gpu::kShadowDebugCascades : 0u};
-    out.counts = {count, 0, 0, 0};
+    // The handover is dithered only where a temporal resolve averages enough frames to hide it (SMAA
+    // T2x's two do not).
+    out.counts = {count, aa::ditherPhases() >= 8 ? 1u : 0u, 0, 0};
     out.shape = {reach, std::min(kFarBand, reach * 0.25f), std::tan(kSunRadius), kEdgeBand};
     out.filter = {kNormalOffset, kSearchDistance, kMinFilter, kMaxFilter};
     if (!s.logged)

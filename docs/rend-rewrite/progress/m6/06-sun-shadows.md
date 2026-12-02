@@ -106,3 +106,66 @@ the shading. Left for M6.12: high exceeds the 10 ms p95 at the plant; the shadow
 ground about 0.7 ms even with shadows off (with the call removed the ground drew in 2.84 ms; the
 registers it reserves, not its taps), which pipelines without it for the off setting would recover;
 the far cascade (0.6 to 1.1 ms) could take a larger `sizeScale` or be redrawn less often.
+
+### Follow-up, 2026-12-02: the filter reviewed
+
+A review of the filter (sun and local lights) found, in order of weight:
+
+1. Every tap compared against the depth at the centre. The bias covers about 3 texels (the
+   normal offset and the raster slope bias), while the search reaches up to 12. On a slope the
+   search found the receiver itself as an occluder: penumbrae came out too sharp, and the "nothing
+   found, lit" exit never fired. Wide filters darkened their side nearest the sun. Now every tap
+   compares against the receiver's plane at its own place (`shadowfilter.slang`'s `receiverSlope`,
+   from the geometric normal, followed up to a slope of 4). The search's margin adds the plane's rise
+   over a texel.
+2. 16 point taps covered about 6 % of the search disc, so thin casters (fences, poles, cut-out
+   foliage) could be missed whole and then lit. The search now gathers 2 × 2 texels a tap (4× the
+   texels for the same fetches). When every texel is an occluder the point is shadowed without
+   filtering.
+3. The Poisson set filled a square, not the disc: its farthest tap was at 1.23 radii, its RMS
+   radius 0.92 (a uniform disc's is 0.71). The local lights took its first 12, whose centre is off by
+   a quarter radius. Both now use Vogel discs (`kShadowDisc8/12/16`), centred and inside the unit
+   disc.
+4. A blocker found beyond the search distance gave a radius wider than the search, so a pixel next
+   to one whose search found nothing jumped from lit to wide. The radius is now kept within the
+   search's.
+5. The local lights averaged the occluders' reverse-Z depths before converting them; they now
+   average distances.
+6. One turn of the taps is computed per point. The handover band between cascades reads one cascade
+   per pixel under temporal anti-aliasing (`ShadowFrame::counts.y`, set when the resolve averages 8
+   or more frames, so not under SMAA T2x), instead of both. One filter call site keeps the filter
+   compiled once.
+
+Tried and dropped: `[unroll]` on the tap loops. It cost 0.4 to 0.9 ms of GPU time in every view (the
+plant's p95 rose from 12.49 to 13.44 ms), the air view included, where almost no pixel runs the
+filter: registers, not taps. The loops stay `[loop]`.
+
+**Checks** (RelWithDebInfo with validation, `out/build/rend-vk`, 1080p, AA off unless noted):
+`shadows` and `lights` against baselines recorded from the previous code (run
+`20261202-153256-pcss-before`): `shadows` 13 captures, none over 6 (max 3.8). The differences are
+one-texel shifts along shadow edges and foliage moving in the wind. In `lights`, the lamp and fade
+views are under 6. The shot and throw views differ by about 20 only because the soldier spawned
+facing the other way down the alley. `shadows` under temporal anti-aliasing
+(`20261202-153957-pcss-taa`) shows no band at the handover. Validation 0/0 in every run. The test
+views have no wide penumbra on a steep slope, so item 1's case was not shown directly.
+
+**Pipelines** (`BF2_REND_VK_PIPELINE_STATS=1`, runs `pcss-stats-old`, `pcss-stats-tables`), fragment
+stage: the ground 245 → 252 registers and 192 → 0 bytes of local memory; the lit foliage and
+impostors 227–248 → 252–255; the unlit foliage 211 → 168; the other unlit pipelines unchanged
+(166–168). The lit code is 15–20 % larger.
+
+**Cost**, `--timing shadows`, GPU ms p50 / p95. Two runs of the same build differ by up to 1 ms at the
+plant, so no change shows beyond that:
+
+| Build                                | Plant         | Vehicle       | Stand         | Far           | Air          |
+| ------------------------------------ | ------------- | ------------- | ------------- | ------------- | ------------ |
+| before (`pcss-before-timing`)        | 10.41 / 12.49 | 11.23 / 11.76 | 10.44 / 10.94 | 9.86 / 10.21  | 8.19 / 9.03  |
+| `[unroll]` (`pcss-after-timing`)     | 10.87 / 13.44 | 11.77 / 12.57 | 10.72 / 11.54 | 10.18 / 10.69 | 8.93 / 9.27  |
+| final, run 1 (`pcss-tables-timing`)  | 12.62 / 13.51 | 12.33 / 12.95 | 10.58 / 11.18 | 10.37 / 10.48 | 7.72 / 8.89  |
+| final, run 2 (`pcss-tables-timing2`) | 11.30 / 13.54 | 11.78 / 13.10 | 10.47 / 11.37 | 10.05 / 10.99 | 8.49 / 9.08  |
+| computed taps, run 1                 | 10.32 / 12.38 | 11.17 / 11.93 | 10.31 / 10.86 | 10.49 / 11.75 | 8.61 / 9.41  |
+| computed taps, run 2                 | 10.67 / 12.63 | 11.30 / 12.10 | 10.31 / 11.07 | 10.31 / 10.49 | 8.13 / 9.33  |
+
+The computed-taps build (the Vogel taps as a formula instead of tables) compiles to the same
+registers and local memory as the final one (its binary 128 bytes smaller), so the gap between their
+rows is noise too. A Release timing for M6.12 should take more than one run per build.

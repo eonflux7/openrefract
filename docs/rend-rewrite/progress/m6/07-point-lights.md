@@ -177,3 +177,12 @@ plant. Option 2 of the cost check, the frame constants from a uniform buffer, is
 may lower both pipelines. Validation 0/0 in `lights`, `lights-debug` and `lights-cleansweep`; the
 ground's check (`BF2_REND_VK_GROUND_CHECK=1`) found its eight lists matching the CPU's selection in
 every frame.
+
+### Follow-up, 2026-12-02: the filter reviewed
+
+The local lights' filter follows the sun's changes (M6.6's follow-up of the same date):
+receiver-plane taps in the face, a search of 8 gathers, Vogel discs (the first 12 Poisson taps were
+off-centre by a quarter radius), the occluders' distances averaged rather than their depths, the
+filter radius kept within the search's, and a point shadowed outright when every searched texel is
+an occluder. The "gather the blocker search (measure first)" left above is done; `lights` shows the
+lamp views unchanged.

@@ -42,7 +42,9 @@ RVK_PUBLIC struct ShadowFrame
     // (greater-equal, linear, clamped); z: a point sampler, clamped, for the blocker search; w:
     // kShadowDebug* bits
     RVK_PUBLIC uint4 refs;
-    // x: the cascades in use (0: none, the baked visibility everywhere); y, z, w unused
+    // x: the cascades in use (0: none, the baked visibility everywhere); y: 1 when the handover between
+    // two cascades may be dithered per pixel (temporal anti-aliasing resolves it), 0 to blend them;
+    // z, w unused
     RVK_PUBLIC uint4 counts;
     // x: the reach, the view depth in metres beyond which the baked visibility has taken over; y: the
     // band before it over which it takes over, metres; z: the tangent of the sun's angular radius; w:
