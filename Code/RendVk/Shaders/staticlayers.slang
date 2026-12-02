@@ -29,13 +29,16 @@ float4 sampleOr(uint texture, uint sampler, float2 uv, float4 absent)
     return g_textures2D[texture].Sample(g_samplers[sampler], uv);
 }
 
-// Whether a cut-out block discards the point with base coordinates `base`: evaluateStaticLayers's
-// `clipped` with only the base colour sampled, for the cut-out prepass.
-public bool staticLayersClipped(StaticLayers m, float2 base)
+// Whether a cut-out block discards the point with base and detail coordinates `base` and `detail`:
+// evaluateStaticLayers's `clipped` with only the base and detail colours sampled, for the cut-out
+// prepass.
+public bool staticLayersClipped(StaticLayers m, float2 base, float2 detail)
 {
     if (m.maps.w != kAlphaCutout)
         return false;
-    return sampleOr(m.colours.x, m.maps.z, base, float4(1.0, 1.0, 1.0, 1.0)).a < m.surface.z;
+    const float4 one = float4(1.0, 1.0, 1.0, 1.0);
+    return sampleOr(m.colours.x, m.maps.z, base, one).a * sampleOr(m.colours.y, m.maps.z, detail, one).a <
+           m.surface.z;
 }
 
 // The surface's inputs at `p` (`p.uv` unused: the layers' coordinates are in `uv`). Composited as
@@ -81,8 +84,10 @@ public SurfaceInputs evaluateStaticLayers(StaticLayers m, SurfacePoint p, Static
     s.occlusion = 1.0;
     s.alpha = 1.0;
     s.clipped = false;
+    // Retail's alpha test reads the base times the detail alpha (RaShaderSTM.fx, getCompositeDiffuse);
+    // without it the alpha is the base colour's.
     if (m.maps.w == kAlphaCutout)
-        s.clipped = colour.a < m.surface.z;
+        s.clipped = colour.a * detail.a < m.surface.z;
     else if (m.maps.w == kAlphaBlended)
         s.alpha = colour.a;
     return s;

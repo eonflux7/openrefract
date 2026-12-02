@@ -108,3 +108,23 @@ lose their history to the clip. The flutter now runs at 1 Hz (`Wind/Wind.h`); it
 the undergrowth's (2 cm) are unchanged. `BF2_REND_VK_WIND` also takes the sway's and the flutter's
 frequencies.
 
+### 2026-12-02 — the wire fences' cut-out and the terrain's sun sheen
+
+The owner saw Dalian Plant's wire fences drawn solid black and the sunlit terrain look plastic. The
+fences (`wirefence_*`, `BaseDetailNDetail` with alpha mode 1) keep their cut-out in the detail map's
+alpha (`common_alpha_01_de.dds`); retail's alpha test reads the base times the detail alpha
+(`RaShaderSTM.fx`, `getCompositeDiffuse`), ours read the base's alone. The standard surface gains
+`alphaTimesDetail` (`kStandardAlphaTimesDetail`), which the static import sets on cut-out materials
+with a detail map (bundled meshes put a GI map in that slot, so it is not the default); the retail
+static layers multiply the detail alpha into their cut-out test. The cut-out prepass and the local
+views sample the detail too.
+
+Retail's terrain is lit diffusely (`TerrainShader_Hi.fx`; only the environment-mapped layers
+reflect), and most of its detail maps are DXT1, so there is no gloss to carry over as on the
+statics. At roughness 0.8 to 0.95 the sun lobe still reaches full Fresnel at a grazing view towards
+the sun, and with specular occlusions of 0.35 (grass) and 0.5 (tarmac, rock) it washed the ground out
+to a flat grey sheen next to its diffuse albedo of about 0.1. The dry classes' specular occlusion is
+now 0.1 (grass, default and far), 0.15 (sand, beach, gravel), 0.2 (tarmac, concrete, cobble, rock,
+stone), 0.3 (mud) and 0.5 (snow); the wet layers keep 1. Checked on Dalian Plant with held views
+facing the fences and towards, across and away from the sun, before and after: the fence shows its
+wire with the container behind it, and the paved ground towards the sun keeps its texture.

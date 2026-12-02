@@ -720,7 +720,9 @@ the only code that knows the static-mesh technique bits; nothing native names it
   6 crack normal, fixed by `StaticMeshStateManager::createMaterial`). Without dirt or crack it
   becomes a standard surface: base and detail colour (detail on its own texture coordinate set, a
   straight multiply), the normal map as the base normal (`nbase`) or the detail normal (`ndetail`,
-  and parallax detail drawn as plain detail), alpha modes 1 and 2 as cutout at 0.5. With dirt or
+  and parallax detail drawn as plain detail), alpha modes 1 and 2 as cutout at 0.5 on the base
+  times the detail alpha, as retail's alpha test reads them (`alphaTimesDetail`; the wire fences'
+  cut-out is in their detail map). With dirt or
   crack it becomes an instance of the **retail static layers** (`Import/StaticLayersBlock.h`,
   `Shaders/staticlayers.slang` and its scene entry `staticlayersscene.slang`), a model the import
   registers: base times detail times dirt, crack blended over by its alpha, each on its own set; the
@@ -919,8 +921,9 @@ textures and tiling. Each detail texture becomes a layer of the surface: its col
 channel of the patch's detail maps (layer i: map i / 3, channels blue, green, red; in the stitched
 weights slice i / 3, channel i % 3), top-mapped or, plane-mapped, triplanar, with retail's tiling turned into scales per metre; retail's detail factor
 of 2 in gamma space is a linear colour factor of 2^2.2. Roughness and specular occlusion come from
-a class table on the texture names (decision 11 as amended; grass and the default 0.35, rock and
-tarmac 0.5), and the environment-mapped layers, whose reflection is dropped, are classed wet
+a class table on the texture names (decision 11 as amended; grass and the default 0.1, sand and
+gravel 0.15, rock and tarmac 0.2, mud 0.3, snow 0.5: retail's terrain has no sun highlight, and
+since 2026-12-02 dry ground keeps little of one), and the environment-mapped layers, whose reflection is dropped, are classed wet
 (occlusion 1). Since M4.3 the patches' maps are stitched into whole-terrain textures
 (`Import/TerrainMaps.{h,cpp}`, with texture composition, a patch a cell): the colour maps are the
 macro colour, the detail maps the weights (each patch's layers only, normalised), the low-detail maps
@@ -1656,7 +1659,8 @@ materials, Retail import above), as do the material spheres (M3.4).
   on a difference, since C++ and the shaders would then disagree on the blocks. It logs
   `[rend-vk] material: check: 4 standard-surface cases evaluate on the GPU as expected`.
 - Since M3.11 the standard surface has options: the alpha from the base colour's brightness
-  (`alphaFromBrightness`, for content whose alpha holds something else) and animated main texture
+  (`alphaFromBrightness`, for content whose alpha holds something else; since 2026-12-02 also
+  times the detail colour's alpha, `alphaTimesDetail`) and animated main texture
   coordinates (`animationSet`, GPU scene above). Since 2026-12-01 it also has a **mask** (`mask`):
   a smoothness channel, the base colour's, the detail colour's or the normal map's alpha, that
   moves the roughness (in place of the ORM texture's green) and the specular occlusion together

@@ -69,6 +69,8 @@ struct Desc
     Mask mask = Mask::none;
     // The alpha from the base colour's brightness (kStandardAlphaFromBrightness).
     bool alphaFromBrightness = false;
+    // The alpha also times the detail colour texture's alpha (kStandardAlphaTimesDetail).
+    bool alphaTimesDetail = false;
 
     // Texture coordinates: the set the geometry provides (0 to 7) and its transform, uv * xy + zw.
     // With an animation set (0 to 7), the main coordinates are animated: set texcoordSet plus set

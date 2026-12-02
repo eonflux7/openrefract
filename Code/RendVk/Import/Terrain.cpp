@@ -48,9 +48,11 @@ constexpr float kGamma = 2.2f;
 constexpr float kSideV = -0.0061514801f;
 
 // Roughness and specular occlusion by the detail texture's name (decision 11 as amended). Retail's
-// terrain has no gloss; the specular occlusion is how much of its reflection a surface's small-scale
-// geometry hides: most for grass and other vegetation, least for wet and smooth surfaces. Tuned by
-// eye.
+// terrain has no gloss and no sun highlight (TerrainShader_Hi.fx lights it diffusely, the
+// environment-mapped layers aside); the specular occlusion is how much of its reflection a surface's
+// small-scale geometry hides: most for grass and other vegetation, least for wet and smooth surfaces.
+// Kept low on dry ground, whose sun lobe at a grazing view towards the sun otherwise washes it out to
+// a flat sheen (2026-12-02). Tuned by eye.
 struct SurfaceClass
 {
     const char* pattern;
@@ -58,14 +60,14 @@ struct SurfaceClass
     float specularOcclusion;
 };
 const SurfaceClass kClasses[] = {
-    {"tarmac", 0.8f, 0.5f},  {"concrete", 0.8f, 0.5f}, {"cobble", 0.8f, 0.5f}, {"rock", 0.85f, 0.5f},
-    {"stone", 0.85f, 0.5f},  {"snow", 0.6f, 0.8f},     {"mud", 0.8f, 0.6f},    {"sand", 0.9f, 0.4f},
-    {"beach", 0.9f, 0.4f},   {"gravel", 0.9f, 0.4f},
+    {"tarmac", 0.8f, 0.2f},  {"concrete", 0.8f, 0.2f}, {"cobble", 0.8f, 0.2f}, {"rock", 0.85f, 0.2f},
+    {"stone", 0.85f, 0.2f},  {"snow", 0.6f, 0.5f},     {"mud", 0.8f, 0.3f},    {"sand", 0.9f, 0.15f},
+    {"beach", 0.9f, 0.15f},  {"gravel", 0.9f, 0.15f},
 };
-const SurfaceClass kDefaultClass = {"", 0.95f, 0.35f};  // grass, dirt, leaves, fields
-const SurfaceClass kWetClass = {"", 0.35f, 1.0f};       // the environment-mapped layers
-constexpr float kDefaultRoughness = 0.95f;              // kDefaultClass's, also the far terrain's
-constexpr float kDefaultSpecularOcclusion = 0.35f;
+const SurfaceClass kDefaultClass = {"", 0.95f, 0.1f};  // grass, dirt, leaves, fields
+const SurfaceClass kWetClass = {"", 0.35f, 1.0f};      // the environment-mapped layers
+constexpr float kDefaultRoughness = 0.95f;             // kDefaultClass's, also the far terrain's
+constexpr float kDefaultSpecularOcclusion = 0.1f;
 
 const SurfaceClass& surfaceClass(const dx9rend::EngineTexture* texture, bool wet)
 {

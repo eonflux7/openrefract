@@ -70,6 +70,9 @@ RVK_PUBLIC struct StandardSurface
 // The alpha is the base colour's brightness (red + green + blue, at most 1), for content whose
 // base colour alpha holds something else.
 RVK_PUBLIC static const uint kStandardAlphaFromBrightness = 0x2000000;
+// The alpha is also times the detail colour texture's alpha (1 without it), as retail's alpha-tested
+// static meshes combine them: a fence's wire cut-out is in its detail map.
+RVK_PUBLIC static const uint kStandardAlphaTimesDetail = 0x1000000;
 // The mask: a texture channel, 0..1, that drives the roughness (surface.x to .y, in place of the
 // ORM texture's green) and the specular occlusion (detailColour.w to scales.w) together, for
 // content that packs a smoothness mask into a texture's alpha. Its source, in params.z bits 26-27:

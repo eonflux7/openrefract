@@ -328,6 +328,9 @@ material::standard::Desc standardDesc(const geom::StaticMeshTemplate& t, const S
     d.texcoordSet = 0;
     d.detailTexcoordSet = static_cast<uint8_t>(s.detailSet > 0 ? s.detailSet : 0);
     d.state.alpha = s.cutout ? material::AlphaMode::cutout : material::AlphaMode::opaque;
+    // Retail's alpha test reads the base times the detail alpha (RaShaderSTM.fx, getCompositeDiffuse):
+    // the wire fences' cut-out is in their detail map.
+    d.alphaTimesDetail = s.cutout && s.detailSet >= 0;
     // A road's surface is drawn into the ground overlay (M5.7), blended by its base colour's alpha as
     // retail's road shader blends it, or whole for the "noBlend" ones.
     if (t.m_isRoad)

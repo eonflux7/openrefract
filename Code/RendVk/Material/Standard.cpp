@@ -71,6 +71,8 @@ gpu::StandardSurface block(const Desc& desc)
     b.params.z |= mask << gpu::kStandardMaskShift;
     if (desc.alphaFromBrightness)
         b.params.z |= gpu::kStandardAlphaFromBrightness;
+    if (desc.alphaTimesDetail)
+        b.params.z |= gpu::kStandardAlphaTimesDetail;
     b.params.w = alphaMode(desc.state.alpha);
 
     gfx::Device* const device = bridge::device();

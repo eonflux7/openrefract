@@ -111,7 +111,7 @@ SceneOut psMainUnlit(VsOut i, bool front : SV_IsFrontFace)
 void psDepth(VsOut i)
 {
     const MeshDraw d = loadMeshDraw(push, i.draw);
-    if (meshDithered(push, d, i.position) || staticLayersClipped(loadStaticLayers(push.materialBuffer, d.material), i.base))
+    if (meshDithered(push, d, i.position) || staticLayersClipped(loadStaticLayers(push.materialBuffer, d.material), i.base, i.detail))
         discard;
 }
 
@@ -171,6 +171,6 @@ VsOut vsLocal(uint vertex : SV_VulkanVertexID, uint draw : SV_VulkanInstanceID, 
 void psLocal(VsOut i)
 {
     const MeshDraw d = loadMeshDraw(push, i.draw);
-    if (staticLayersClipped(loadStaticLayers(push.materialBuffer, d.material), i.base))
+    if (staticLayersClipped(loadStaticLayers(push.materialBuffer, d.material), i.base, i.detail))
         discard;
 }

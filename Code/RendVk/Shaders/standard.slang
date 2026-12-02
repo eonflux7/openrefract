@@ -32,27 +32,42 @@ float4 sampleOr(uint texture, uint sampler, float2 uv, float2 dx, float2 dy, flo
     return g_textures2D[texture].SampleGrad(g_samplers[sampler], uv, dx, dy);
 }
 
-// The surface's alpha from its base colour sample `base` (Material/Standard.h): the base colour's
-// alpha, or its brightness (kStandardAlphaFromBrightness), or the block's alpha when the texture's
-// alpha holds the roughness instead.
-float standardAlpha(StandardSurface m, float4 base)
+// The surface's alpha from its base colour sample `base` and detail colour sample `detail`
+// (Material/Standard.h): the base colour's alpha, or its brightness (kStandardAlphaFromBrightness),
+// or the block's alpha when the texture's alpha holds the roughness instead; times the detail's
+// alpha with kStandardAlphaTimesDetail.
+float standardAlpha(StandardSurface m, float4 base, float4 detail)
 {
+    float alpha;
     if ((m.params.z & kStandardAlphaFromBrightness) != 0)
-        return min(base.r + base.g + base.b, 1.0);
-    const uint mask = (m.params.z & kStandardMaskBits) >> kStandardMaskShift;
-    return mask == kStandardMaskBaseAlpha ? m.baseColour.a : base.a;
+        alpha = min(base.r + base.g + base.b, 1.0);
+    else
+    {
+        const uint mask = (m.params.z & kStandardMaskBits) >> kStandardMaskShift;
+        alpha = mask == kStandardMaskBaseAlpha ? m.baseColour.a : base.a;
+    }
+    if ((m.params.z & kStandardAlphaTimesDetail) != 0)
+        alpha *= detail.a;
+    return alpha;
 }
 
-// Whether a cut-out surface discards the point with main texture coordinates `uv` (SurfacePoint.uv):
-// evaluateStandard's `clipped` with only the base colour sampled, for the cut-out prepass.
-public bool standardClipped(StandardSurface m, float2 pointUv)
+// Whether a cut-out surface discards the point with main and detail texture coordinates `pointUv`
+// and `pointDetailUv` (SurfacePoint.uv, .detailUv): evaluateStandard's `clipped` with only the
+// colour textures sampled, for the cut-out prepass.
+public bool standardClipped(StandardSurface m, float2 pointUv, float2 pointDetailUv)
 {
     if (m.params.w != kAlphaCutout)
         return false;
     const float2 uv = pointUv * m.uvTransform.xy + m.uvTransform.zw;
     const float4 one = float4(1.0, 1.0, 1.0, 1.0);
     const float4 base = m.baseColour * sampleOr(m.textures.x, m.params.y, uv, ddx(uv), ddy(uv), one);
-    return standardAlpha(m, base) < m.scales.z;
+    float4 detail = one;
+    if ((m.params.z & kStandardAlphaTimesDetail) != 0)
+    {
+        const float2 detailUv = pointDetailUv * m.detailUvTransform.xy + m.detailUvTransform.zw;
+        detail = sampleOr(m.textures.w, m.params.y, detailUv, ddx(detailUv), ddy(detailUv), one);
+    }
+    return standardAlpha(m, base, detail) < m.scales.z;
 }
 
 // The surface's inputs at `p` (Material/Standard.h gives the formulas). Textures are sampled with
@@ -101,7 +116,7 @@ public SurfaceInputs evaluateStandard(StandardSurface m, SurfacePoint p)
     s.occlusion = lerp(1.0, orm.r, m.surface.w);
     s.specularOcclusion = masked ? lerp(m.detailColour.w, m.scales.w, mask) : m.scales.w;
 
-    const float alpha = standardAlpha(m, base);
+    const float alpha = standardAlpha(m, base, detail);
     s.alpha = 1.0;
     s.clipped = false;
     if (m.params.w == kAlphaCutout)
