@@ -7,6 +7,7 @@ find_package(SDL3 CONFIG REQUIRED)
 get_filename_component(BF2_HOST_TEST_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../BF2" ABSOLUTE)
 set(BF2_HOST_TEST_SOURCES
     "${BF2_HOST_TEST_ROOT}/Platform/InputScript.cpp"
+    "${BF2_HOST_TEST_ROOT}/Platform/DebugCamera.cpp"
     "${BF2_HOST_TEST_ROOT}/Platform/Linux/SDLInputScript.cpp"
     "${BF2_HOST_TEST_ROOT}/Platform/Linux/SDLHost.cpp"
     "${BF2_HOST_TEST_ROOT}/Platform/Host/KeyMap.cpp"

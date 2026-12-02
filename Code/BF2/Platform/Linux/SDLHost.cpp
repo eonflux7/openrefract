@@ -7,6 +7,7 @@
 #include "../Host/Gamepad.h"
 #include "../Host/CursorFile.h"
 #include "../InputScript.h"
+#include "../DebugCamera.h"
 #include "ClientFilePaths.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -199,6 +200,13 @@ struct ClientHost::Impl : inputscript::IInputScriptSink
     unsigned scriptButtons = 0;
     SDL_MouseMotionEvent pendingMotion{};
     bool motionPending = false;
+    // [CHOSEN, not recovered] The debug freecam (F8, DebugCamera.h): while it is on, the mouse and
+    // its movement keys go to it, not the game, and the window keeps relative mouse mode.
+    // freecamOn is the state the host last applied; heldKeys/heldButtons are what the game has
+    // seen pressed, so turning the camera on can release them.
+    bool freecamOn = false;
+    bool heldKeys[256] = {};
+    bool heldButtons[32] = {};
 
     template<class Callback> void dispatch(Callback callback)
     {
@@ -206,7 +214,34 @@ struct ClientHost::Impl : inputscript::IInputScriptSink
         for (IHostEventListener* listener : snapshot)
             if (std::find(listeners.begin(), listeners.end(), listener) != listeners.end()) callback(*listener);
     }
-    bool captured() const { return focused && (scripted ? relative : window && SDL_GetWindowRelativeMouseMode(window)); }
+    bool captured() const
+    {
+        return focused && (scripted || freecamOn ? relative : window && SDL_GetWindowRelativeMouseMode(window));
+    }
+    bool wantRelative() const { return (relative || freecamOn) && focused; }
+    void syncFreecam()
+    {
+        const bool on = debugcamera::debugCamera().active();
+        if (on == freecamOn) return;
+        freecamOn = on;
+        if (on) {
+            const unsigned time = ClientHost::tickCountMs();
+            for (int dik = 0; dik < 256; ++dik) {
+                if (!heldKeys[dik] || !debugcamera::DebugCamera::isCameraKey(static_cast<unsigned char>(dik))) continue;
+                heldKeys[dik] = false;
+                const HostKeyEvent up{static_cast<unsigned char>(dik), false, false, modifiers(SDL_GetModState()), time};
+                dispatch([&](IHostEventListener& listener) { listener.onKey(up); });
+            }
+            for (int button = 0; button < 32; ++button) {
+                if (!heldButtons[button]) continue;
+                heldButtons[button] = false;
+                const HostMouseButtonEvent up{button, false, 1, 0.0f, 0.0f, captured(), time};
+                dispatch([&](IHostEventListener& listener) { listener.onMouseButton(up); });
+            }
+        }
+        if (window && !scripted && !SDL_SetWindowRelativeMouseMode(window, wantRelative())) report("freecam relative mouse");
+        updateCursor();
+    }
     void updateCursor()
     {
         if (!initialized || scripted) return;
@@ -222,7 +257,7 @@ struct ClientHost::Impl : inputscript::IInputScriptSink
             }
             SDL_SetCursor(cursor->frames[frame]);
         }
-        if (captured() || (focused && (hidden || cursorCount < 0))) SDL_HideCursor();
+        if (captured() || (focused && (freecamOn || hidden || cursorCount < 0))) SDL_HideCursor();
         else SDL_ShowCursor();
     }
     void focus(bool value)
@@ -230,8 +265,8 @@ struct ClientHost::Impl : inputscript::IInputScriptSink
         if (scriptedFocus) value = true;
         if (focused == value) return;
         focused = value;
-        if (!value) { ++deactivations; enter[0] = enter[1] = enterPressed = false; }
-        if (window && !scripted && !SDL_SetWindowRelativeMouseMode(window, relative && focused)) report("relative mouse focus");
+        if (!value) { ++deactivations; enter[0] = enter[1] = enterPressed = false; debugcamera::debugCamera().releaseKeys(); }
+        if (window && !scripted && !SDL_SetWindowRelativeMouseMode(window, wantRelative())) report("relative mouse focus");
         dispatch([=](IHostEventListener& listener) { listener.onAppActivationChanged(value); });
         dispatch([=](IHostEventListener& listener) { listener.onFocusChanged(value, value); });
         updateCursor();
@@ -264,6 +299,7 @@ struct ClientHost::Impl : inputscript::IInputScriptSink
     // (WindowMessageSource::onMouseMove), so there is nothing to merge it for.
     void sendMotion(const SDL_MouseMotionEvent& motion)
     {
+        if (freecamOn) { debugcamera::debugCamera().mouseMotion(motion.xrel, motion.yrel); return; }
         HostMouseMoveEvent translated{motion.xrel, motion.yrel, motion.x, motion.y, false, captured(),
                                       static_cast<unsigned>(motion.timestamp / 1000000)};
         position(translated.x, translated.y);
@@ -326,13 +362,24 @@ struct ClientHost::Impl : inputscript::IInputScriptSink
                 const char* directory = std::getenv("BF2_CAPTURE_DIR");
                 if (directory && *directory) inputscript::inputScript().requestCapture("manual");
             }
+            // F8 toggles the debug freecam and never reaches the game.
+            if (key.scancode == SDL_SCANCODE_F8) {
+                if (key.down && !key.repeat) {
+                    debugcamera::debugCamera().toggle();
+                    syncFreecam();
+                }
+                break;
+            }
             const unsigned char dik = dikFromScancode(key.scancode);
+            syncFreecam();
+            if (freecamOn && debugcamera::debugCamera().key(dik, key.down)) break;
             if (key.scancode == SDL_SCANCODE_RETURN || key.scancode == SDL_SCANCODE_KP_ENTER) {
                 enter[key.scancode == SDL_SCANCODE_KP_ENTER] = key.down;
                 if (key.down && !key.repeat) enterPressed = true;
             }
             if (dik) {
                 HostKeyEvent translated{dik, key.down, key.repeat, modifiers(key.mod), time};
+                heldKeys[dik] = key.down;
                 dispatch([&](IHostEventListener& listener) { listener.onKey(translated); });
             }
             if (!key.down) break;
@@ -353,14 +400,20 @@ struct ClientHost::Impl : inputscript::IInputScriptSink
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP: {
+            if (freecamOn) break;
             const int button = event.button.button == SDL_BUTTON_LEFT ? 0 : event.button.button == SDL_BUTTON_RIGHT ? 1 :
                                event.button.button == SDL_BUTTON_MIDDLE ? 2 : event.button.button - 1;
             HostMouseButtonEvent translated{button, event.button.down, event.button.clicks, event.button.x, event.button.y, captured(), time};
             position(translated.x, translated.y);
+            if (button >= 0 && button < 32) heldButtons[button] = translated.down;
             dispatch([&](IHostEventListener& listener) { listener.onMouseButton(translated); });
             break;
         }
         case SDL_EVENT_MOUSE_WHEEL: {
+            if (freecamOn) {
+                debugcamera::debugCamera().wheel(event.wheel.y * (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f));
+                break;
+            }
             wheelRemainder += event.wheel.y * (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -120 : 120);
             const int delta = static_cast<int>(wheelRemainder);
             wheelRemainder -= delta;
@@ -543,6 +596,7 @@ unsigned ClientHost::deactivationCount() const { return m_impl->deactivations; }
 bool ClientHost::pumpEvents()
 {
     SDL_Event event;
+    m_impl->syncFreecam();                  // the renderer turns the freecam off when the level goes
     while (SDL_PollEvent(&event)) m_impl->event(event);
     m_impl->flushMotion();
     if (m_impl->scripted) inputscript::inputScript().tick(*m_impl);
@@ -646,7 +700,7 @@ void ClientHost::setCursor(void* handle)
 void ClientHost::setRelativeMouseMode(bool enabled)
 {
     m_impl->relative = enabled;
-    if (hasWindow() && !m_impl->scripted && !SDL_SetWindowRelativeMouseMode(m_impl->window, enabled && hasFocus())) report("relative mouse");
+    if (hasWindow() && !m_impl->scripted && !SDL_SetWindowRelativeMouseMode(m_impl->window, m_impl->wantRelative())) report("relative mouse");
     m_impl->updateCursor();
 }
 bool ClientHost::relativeMouseMode() const { return m_impl->captured(); }

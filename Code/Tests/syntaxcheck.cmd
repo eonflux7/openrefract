@@ -782,6 +782,9 @@ if errorlevel 1 set /a RC+=1
 @rem [TEMP] [CHOSEN, not recovered] BF2_INPUT_SCRIPT test tool; empty in the server image.
 cl %FLAGS% "%~dp0..\BF2\Platform\InputScript.cpp"
 if errorlevel 1 set /a RC+=1
+@rem [CHOSEN, not recovered] debug freecam (F8); empty in the server image.
+cl %FLAGS% "%~dp0..\BF2\Platform\DebugCamera.cpp"
+if errorlevel 1 set /a RC+=1
 cl %FLAGS% "%~dp0..\BF2\Platform\Windows\WinInputScript.cpp"
 if errorlevel 1 set /a RC+=1
 @rem [CHOSEN, not recovered] macOS renderer backend boundary; empty on Windows.
@@ -1573,6 +1576,9 @@ cl %FLAGS0% "%~dp0..\BF2\IO\Input\MouseDevice.cpp"
 if errorlevel 1 set /a RC+=1
 @rem [TEMP] [CHOSEN, not recovered] BF2_INPUT_SCRIPT test tool (client images only).
 cl %FLAGS0% "%~dp0..\BF2\Platform\InputScript.cpp"
+if errorlevel 1 set /a RC+=1
+@rem [CHOSEN, not recovered] debug freecam (F8); empty in the server image.
+cl %FLAGS0% "%~dp0..\BF2\Platform\DebugCamera.cpp"
 if errorlevel 1 set /a RC+=1
 cl %FLAGS0% "%~dp0..\BF2\Platform\Windows\WinInputScript.cpp"
 if errorlevel 1 set /a RC+=1

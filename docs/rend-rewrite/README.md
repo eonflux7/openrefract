@@ -182,6 +182,23 @@ destroyed. The device is destroyed only when the game quits through the menu's Q
 window's close button, and the launcher's `--seconds` limit, end the process before the
 renderer shuts down.
 
+### Debug freecam
+
+F8 in a loaded level turns on a free-flying camera that starts at the current view; F8 again
+returns to the player's view. Mouse to look, W/A/S/D to move, Space or E up, Ctrl or Q down,
+Shift five times faster, Alt five times slower, and the wheel scales the base speed (20 m/s to
+start; each change is logged as `[freecam] speed`). The HUD is hidden while it is on
+(`renderer.drawHud 0`; the row's earlier value comes back when it goes off). It works with both
+renderer flavours.
+
+The camera is client-only (`Platform/DebugCamera.h`): `BF2Render::render` draws from it in
+place of the player's view, after the input script's camera, which takes precedence. The player,
+the server and the game state do not move, so sound stays at the player and the server only
+updates objects near the player. While it is on, the SDL host keeps the mouse, its buttons and
+the camera's keys from the game, releasing any of them the game held when it turned on; other
+keys still reach the game. F8 itself never does, so seat 8 has no key. The camera keeps the mouse
+captured, so turn it off before using the in-game menu. Unloading the level turns it off.
+
 ### Script runs
 
 `tools/rendvk/run.py` runs the input scripts below and gives one verdict per run. It builds

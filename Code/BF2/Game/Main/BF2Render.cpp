@@ -36,6 +36,8 @@
 #include "../../Physics/LatencyCompensation.h"   // the two frame-telemetry words render publishes
 #include "../../Physics/CollisionManager.h"
 #include "../../Platform/InputScript.h"           // [TEMP] the script camera (BF2_INPUT_SCRIPT)
+#include "../../Platform/DebugCamera.h"           // [CHOSEN, not recovered] the debug freecam (F8)
+#include "../../IO/Console/Console.h"             // io::mainConsole - the freecam hides the HUD
 
 #include <algorithm>                              // std::find - listScreenModes' discarded search
 #include <cassert>
@@ -305,6 +307,30 @@ void BF2Render::shutdown()
 Mat4 g_demoTraceCameraMatrix;
 bool g_demoTraceCameraValid = false;
 
+#if defined(_WIN32) || defined(__APPLE__) || defined(BF2_LINUX_CLIENT)
+namespace {
+// [CHOSEN, not recovered] Hides the HUD while the debug freecam is on and puts renderer.drawHud back
+// as it was when the camera goes off.
+void syncFreecamHud(bool on)
+{
+    static bool hidden = false;
+    static bool hudWasOn = true;
+    if (on == hidden || !io::mainConsole)
+        return;
+    std::string out;
+    if (on)
+    {
+        io::mainConsole->executeLine("renderer.drawHud", out, false, false, false, false, false);
+        hudWasOn = out.empty() || out[0] != '0';
+        io::mainConsole->executeLine("renderer.drawHud 0", out, false, false, false, false, false);
+    }
+    else if (hudWasOn)
+        io::mainConsole->executeLine("renderer.drawHud 1", out, false, false, false, false, false);
+    hidden = on;
+}
+} // namespace
+#endif
+
 bool BF2Render::render(double frameTime, DemoRecorder* recorder)
 {
     // : the module handle decides, not the renderer pointer.
@@ -313,7 +339,13 @@ bool BF2Render::render(double frameTime, DemoRecorder* recorder)
 
     // : nothing is drawn until the level is in - and that counts as a rendered frame.
     if (gameLogic && !gameLogic->isLevelLoaded())
+    {
+#if defined(_WIN32) || defined(__APPLE__) || defined(BF2_LINUX_CLIENT)
+        debugcamera::debugCamera().levelGone();      // [CHOSEN, not recovered] debug freecam
+        syncFreecamHud(false);
+#endif
         return true;
+    }
 
     if (recorder && recorder->isOpenForPlayback())
     {
@@ -355,6 +387,16 @@ bool BF2Render::render(double frameTime, DemoRecorder* recorder)
                 m_renderer->getRenderView()->setAdjustedFov(fov);
             m_renderer->getRenderView()->setViewMatrix(scripted);
         }
+    }
+    // [CHOSEN, not recovered] The debug freecam (F8, Platform/DebugCamera.h) sees the view chosen
+    // above and, while it is on, replaces it. The player's field of view stays. The HUD is hidden
+    // through renderer.drawHud while it is on, and that row's value is restored when it goes off.
+    {
+        float freecam[16];
+        const bool on = debugcamera::debugCamera().view(m_renderer->getRenderView()->getViewMatrixPtr()->m, freecam);
+        if (on)
+            m_renderer->getRenderView()->setViewMatrix(freecam);
+        syncFreecamHud(on);
     }
 #endif
 
