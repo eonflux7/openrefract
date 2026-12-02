@@ -145,6 +145,8 @@ constexpr uint32_t kFlagWorldDecals = 1u << 4;
 // The instance is settled (M6.7, GpuScene.h): the local views' cached faces draw it, the live ones
 // draw it only when they have no cache.
 constexpr uint32_t kFlagSettled = 1u << 5;
+// The instance is also culled by its radius on screen in pixels (Cull::byPixels, M6.11).
+constexpr uint32_t kFlagByPixels = 1u << 6;
 
 // The data table holds the instances' joints and texture transforms, in runs of 16-byte rows.
 struct DataRow
@@ -248,7 +250,7 @@ struct CullConstants
     float planes[6][4];
     float camera[4];
     float lod[4];
-    float view[4];  // the zoom, the range, unused, unused
+    float view[4];  // the zoom, the range, the minimum radius on screen in pixels, unused
     float depth[4];  // M6.5: 1 for a depth view, its size scale, 1 for casters only, unused
 };
 static_assert(sizeof(CullConstants) == 160, "CullConstants matches cull.slang");
@@ -696,6 +698,12 @@ struct LocalOutput
 
 struct State
 {
+    // setMinPixels; BF2_REND_VK_CULL_PIXELS sets it at start-up, to tune it.
+    float minPixels = [] {
+        const char* env = std::getenv("BF2_REND_VK_CULL_PIXELS");
+        const float v = env ? float(std::atof(env)) : 0.0f;
+        return v > 0.0f ? v : 2.0f;
+    }();
     Table<MeshRecord> meshRecords{"gpuscene meshes"};
     Table<PartRecord> partRecords{"gpuscene parts"};
     Table<InstanceRecord> instanceRecords{"gpuscene instances"};
@@ -1264,7 +1272,7 @@ void refresh(uint32_t index)
     }
 
     InstanceRecord& r = s.instanceRecords.rows[index];
-    uint32_t flags = r.flags & (kFlagCastsShadow | kFlagWorldDecals | kFlagSettled);
+    uint32_t flags = r.flags & (kFlagCastsShadow | kFlagWorldDecals | kFlagSettled | kFlagByPixels);
     if (world)
         flags |= kFlagCulled;
     if (!shown)
@@ -1883,7 +1891,8 @@ InstanceId addInstance(const InstanceDesc& desc)
     r.cull[1] = desc.cull.size;
     r.cull[2] = desc.cull.keepDistance;
     r.cull[3] = desc.cull.fadeBand;
-    r.flags = (desc.castsShadow ? kFlagCastsShadow : 0u) | (desc.worldDecals ? kFlagWorldDecals : 0u);
+    r.flags = (desc.castsShadow ? kFlagCastsShadow : 0u) | (desc.worldDecals ? kFlagWorldDecals : 0u) |
+              (desc.cull.byPixels ? kFlagByPixels : 0u);
     s.instanceRecords.mark(index);
     ++s.liveInstances;
     unsettle(index);
@@ -2103,10 +2112,23 @@ void setCull(InstanceId id, const Cull& cull)
         return;
     InstanceRecord& r = s.instanceRecords.rows[id.index];
     const float values[4] = {cull.radius, cull.size, cull.keepDistance, cull.fadeBand};
-    if (std::memcmp(values, r.cull, sizeof(values)) == 0 || dry(id, "cull"))
+    const uint32_t flags = cull.byPixels ? r.flags | kFlagByPixels : r.flags & ~kFlagByPixels;
+    if ((std::memcmp(values, r.cull, sizeof(values)) == 0 && flags == r.flags) || dry(id, "cull"))
         return;
     std::memcpy(r.cull, values, sizeof(values));
+    r.flags = flags;
     s.instanceRecords.mark(id.index);
+}
+
+void setMinPixels(float pixels)
+{
+    if (pixels > 0.0f)
+        state().minPixels = pixels;
+}
+
+float minPixels()
+{
+    return state().minPixels;
 }
 
 void setHidden(InstanceId id, bool hidden)
@@ -2513,6 +2535,7 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& camera, c
     if (ignoreZoom)
         constants.view[0] = 1.0f;
     constants.view[1] = camera.range;
+    constants.view[2] = s.minPixels;
     if (depth)
     {
         constants.depth[0] = 1.0f;

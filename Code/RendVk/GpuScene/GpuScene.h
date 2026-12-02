@@ -173,13 +173,27 @@ struct Visibility
 // size, radius sqrt(z) / d, falls below `size`, unless it is within keepDistance sqrt(z). Between
 // the two it fades, by a dither, without blending. A size of 0 culls nothing by size. Every view
 // also culls what lies beyond its range plus the radius.
+//
+// An instance `byPixels` is also culled by its radius on screen in pixels (since M6.11): with the
+// camera's projection p (pixels per unit at distance 1, so the resolution and the field of view
+// count, zoom included) and the scene's minimum m (setMinPixels), it draws fully while d^2 stays
+// within (1 - fadeBand) u and is culled beyond (1 + fadeBand) u, where u = (radius p / m)^2, fading
+// between, and whichever of the two culls draws it less wins. Neither applies to an orthographic
+// camera.
 struct Cull
 {
     float radius = 0.0f;
     float size = 0.0f;
     float keepDistance = 0.0f;
     float fadeBand = 0.2f;  // of t on either side of it; 0 for no fade
+    bool byPixels = false;
 };
+
+// The smallest radius on screen, in the camera's pixels, at which an instance culled byPixels still
+// draws fully (Cull); 2 at start-up, or BF2_REND_VK_CULL_PIXELS. A depth view multiplies it by its size scale. Values at or below
+// 0 are ignored.
+void setMinPixels(float pixels);
+float minPixels();
 
 struct InstanceDesc
 {

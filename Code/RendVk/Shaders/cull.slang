@@ -61,7 +61,7 @@ struct CullConstants
     float4 camera;     // xyz: the camera's position; w: the near plane's distance
     float4 lod;        // x: pixels per unit of error at distance 1; y: 1 for a perspective view;
                        // z: the largest projected error drawn; w: the crossfade band
-    float4 view;       // x: the zoom; y: the range (0: none)
+    float4 view;       // x: the zoom; y: the range (0: none); z: the minimum radius on screen, pixels
     float4 depth;      // a depth view's (M6.5): x 1 for one; y its size scale; z 1 for casters only
 };
 
@@ -92,6 +92,7 @@ static const uint kInstanceFlagsOffset = 224;
 static const uint kFlagCulled = 1;
 static const uint kFlagCastsShadow = 2;
 static const uint kFlagStream = 8;
+static const uint kFlagByPixels = 64;
 static const uint kMeshBytes = 272;  // meshscene.slang
 static const uint kPartBytes = 32;
 static const uint kDrawRecordBytes = 16;
@@ -119,9 +120,17 @@ void add(uint buffer, uint address, uint value)
     g_rw[buffer].InterlockedAdd(address, value, ignored);
 }
 
-// The instance's fade by its size on screen (GpuScene.h, Cull; GpuScene.cpp, cullFade): 1 drawn
-// fully, 0 culled.
-float cullFade(CullConstants c, float3 centre, float4 cull)
+// The fade of an instance at squared distance `d2` against the threshold `t`, with `band` of it on
+// either side (GpuScene.h, Cull): 1 drawn fully, 0 culled.
+float thresholdFade(float d2, float t, float band)
+{
+    if (band <= 0.0)
+        return d2 <= t ? 1.0 : 0.0;
+    return saturate(((1.0 + band) * t - d2) / (2.0 * band * t));
+}
+
+// The instance's fade by its size on screen (GpuScene.h, Cull): 1 drawn fully, 0 culled.
+float cullFade(CullConstants c, float3 centre, float4 cull, bool byPixels)
 {
     const float radius = cull.x;
     const float size = cull.y;
@@ -131,14 +140,22 @@ float cullFade(CullConstants c, float3 centre, float4 cull)
     const float d2 = max(dot(d, d) - radius * radius, 0.0);
     if (c.view.y > 0.0 && d2 > (radius + c.view.y) * (radius + c.view.y))
         return 0.0;
-    if (c.lod.y <= 0.0 || size <= 0.0)
+    if (c.lod.y <= 0.0)
         return 1.0;
-    const float zoom = c.view.x;
-    const float scaled = size * (c.depth.x > 0.0 ? c.depth.y : 1.0);
-    const float t = max(radius * radius * zoom / (scaled * scaled), zoom * keep * keep);
-    if (band <= 0.0)
-        return d2 <= t ? 1.0 : 0.0;
-    return saturate(((1.0 + band) * t - d2) / (2.0 * band * t));
+    const float viewScale = c.depth.x > 0.0 ? c.depth.y : 1.0;
+    float fade = 1.0;
+    if (size > 0.0)
+    {
+        const float zoom = c.view.x;
+        const float scaled = size * viewScale;
+        fade = thresholdFade(d2, max(radius * radius * zoom / (scaled * scaled), zoom * keep * keep), band);
+    }
+    if (byPixels && c.view.z > 0.0)
+    {
+        const float reach = radius * c.lod.x / (c.view.z * viewScale);
+        fade = min(fade, thresholdFade(d2, reach * reach, band));
+    }
+    return fade;
 }
 
 // Appends the draws of `partCount` parts from `firstPart`, keeping dither values in [lo, hi): to
@@ -256,7 +273,7 @@ void csMain(uint3 id: SV_DispatchThreadID)
             return;
     }
     const float4 cull = asfloat(g_rw[push.instanceBuffer].Load4(at + kInstanceCullOffset));
-    const float fade = cullFade(c, float3(column[0].w, column[1].w, column[2].w), cull);
+    const float fade = cullFade(c, float3(column[0].w, column[1].w, column[2].w), cull, (flags & kFlagByPixels) != 0);
     if (fade <= 0.0)
         return;
     add(push.countBuffer, push.statsOffset + kStatVisible, 1);

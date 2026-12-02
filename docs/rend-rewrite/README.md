@@ -537,7 +537,11 @@ and the culling pass only removed those outside the view. Occlusion culling is M
 - *Culling by projected size* (`gpuscene::Cull`): each instance carries a radius, a cull size, a
   keep distance and a fade band; each view gives its zoom and its range. Retail's distance cull is
   converted into it per object (`SceneWalk.cpp`), and the fade is a stateless dither around the
-  threshold.
+  threshold. Since M6.11 an instance may instead be culled by its radius on screen in the camera's
+  pixels (`Cull::byPixels`, below `gpuscene::setMinPixels`, 2 by default,
+  `BF2_REND_VK_CULL_PIXELS` to tune), so it draws to the range once it is a few pixels across.
+  The walk gives that to static and bundled meshes; soldiers, vehicles, what hangs below them and
+  skinned meshes keep retail's cull, since the engine updates only what its own walk visits.
 - *Bins with an upper bound*: each bin's space is the most draws its instances (and streams) can
   write there in a frame, kept with the scene's changes and laid out when a bin outgrows its space;
   the culling pass fills it with atomics, so the CPU does no per-frame work for it and no draw is

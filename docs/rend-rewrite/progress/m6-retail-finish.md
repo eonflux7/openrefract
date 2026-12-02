@@ -174,3 +174,22 @@ the deferred pass, so every object faded at half retail's distance. The adapter'
 now notes the constants for the walk (`sceneWalkNoteCullConstants`), which logs them when they
 change. Checked on Dragon Valley at high quality: `cull constants 8, 10 for soldiers and vehicles,
 minimum 80 m`.
+
+### 2026-12-02 — statics and bundled meshes culled by pixels on screen
+
+With the constants fixed, retail's cull still hides an object once its cull radius covers about
+20 pixels at 1080p (high quality; twice that at low), a cut-off set for 2005's draw-call budgets.
+The GPU scene gains a cull by the radius on screen in the camera's pixels (`Cull::byPixels`, with
+`gpuscene::setMinPixels`, 2 by default, `BF2_REND_VK_CULL_PIXELS` to tune; the same fade band, the
+camera's projection so the resolution, field of view and zoom count, a depth view's size scale on
+top). The walk gives it to static and bundled meshes, with the template's cull-radius scale; soldiers,
+vehicles, what hangs below them and skinned meshes keep retail's cull, since the engine updates only
+what its own walk visits (M7's draw distance takes them on). Video options (M6.12) can drive the
+minimum.
+
+Checked on Dragon Valley from 125 to 140 m up looking over the village (scratch views; medians of
+the held frames): at 2 pixels 296 to 790 instances visible and at most 6 fading, at 20 pixels 229 to
+762 with up to 20 fading, so at 2 pixels the statics reach the 500 m range, where the fog already
+hides them. The fly-over's timing run: interval 4.89 / 7.36 ms p50 / p95 (run
+`20261202-200407-pixelcull-timing`), within decision 6's 10 ms.
+

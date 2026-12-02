@@ -8,8 +8,10 @@
 // in the object manager's grids, handing each geometry over through its type's sync. An object is
 // drawn only while it and every object above it are enabled and visible, as the engine's walk
 // prunes its trees. Objects the engine's walk did not visit get the transform push it would have
-// made (without the decal call), so their geometries see their current matrices. Each object's cull
-// is retail's distance cull converted into the scene's terms (gpuscene::Cull).
+// made (without the decal call), so their geometries see their current matrices. Soldiers, vehicles,
+// the objects below them and every skinned mesh are culled by retail's distance cull converted into
+// the scene's terms (gpuscene::Cull), with the constants the engine's walk used; static and bundled
+// meshes elsewhere by the scene's own cull by pixels on screen, up to the view's range (M6.11).
 //
 // Since M5.3 the walk syncs only the trees that can change each frame: those holding an object of
 // the object manager's update lists (whose simulation or per-frame update runs), those the engine's

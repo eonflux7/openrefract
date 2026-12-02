@@ -49,6 +49,7 @@ struct CullScope
 {
     float mainArea = 0.0f;  // c^2 of the main constants: the PCO constant's for soldiers and vehicles
     float threshold = 0.0f;  // 0.8 times the cull radius of the object that set the scope
+    bool controlled = false;  // set by a soldier or a player-controlled object
 };
 
 struct Constants
@@ -172,6 +173,7 @@ CullScope scopeOf(const world::IObject* object, const Constants& k)
     const float c = isControlled(object) ? k.cullConstPco : k.cullConst;
     scope.mainArea = c * c;
     scope.threshold = 0.8f * cullRadius(object);
+    scope.controlled = isControlled(object);
     return scope;
 }
 
@@ -189,6 +191,21 @@ gs::Cull cullOf(const world::IObject* object, const CullScope& scope, const Cons
     cull.size = area > 0.0f ? 1.0f / std::sqrt(10.0f * 3.1415927f * area) : 0.0f;
     cull.keepDistance = main ? k.minCull : 0.5f * k.minCull;
     cull.fadeBand = 0.2f;
+    return cull;
+}
+
+// The scene's own cull (M6.11) for what does not move: drawn while its cull radius covers the
+// scene's minimum of pixels on screen (gpuscene::Cull::byPixels), up to the view's range. The
+// template's cull-radius scale still widens it, as the content's authors meant. Soldiers, vehicles
+// and everything below them, and every skinned mesh, keep retail's cull: the engine updates them
+// only while its own walk, culling with retail's constants, visits them, so drawn further they
+// would stand still (README, the scene walk).
+gs::Cull staticCullOf(const world::IObject* object)
+{
+    gs::Cull cull;
+    cull.radius = cullRadius(object);
+    cull.fadeBand = 0.2f;
+    cull.byPixels = true;
     return cull;
 }
 
@@ -214,8 +231,9 @@ void shown(Walk& w, gs::InstanceId id)
 }
 
 // One geometry of an object's chain: its type's sync, or nothing for a geometry that is not a mesh
-// (the compiled roads, logged by the adapter's deferred pass).
-void sync(Walk& w, void* geometry, const gs::Cull& cull)
+// (the compiled roads, logged by the adapter's deferred pass). Static and bundled meshes take
+// `staticCull`, skinned ones `cull` (staticCullOf).
+void sync(Walk& w, void* geometry, const gs::Cull& cull, const gs::Cull& staticCull)
 {
     typedef void* (__thiscall* GetTemplateFn)(void*);
     void** const vtbl = *reinterpret_cast<void***>(geometry);
@@ -224,9 +242,9 @@ void sync(Walk& w, void* geometry, const gs::Cull& cull)
     const unsigned int id = t ? t->getClassId() : 0u;
     ++w.geometries;
     if (id == kStaticClass)
-        shown(w, staticMeshSync(static_cast<StaticMesh*>(geometry), cull));
+        shown(w, staticMeshSync(static_cast<StaticMesh*>(geometry), staticCull));
     else if (id == kBundledClass)
-        shown(w, bundledMeshSync(static_cast<BundledMesh*>(geometry), cull));
+        shown(w, bundledMeshSync(static_cast<BundledMesh*>(geometry), staticCull));
     else if (id == kSkinnedClass)
         shown(w, skinnedMeshSync(static_cast<SkinnedMesh*>(geometry), cull));
 }
@@ -267,11 +285,12 @@ void visit(Walk& w, world::IObject* object, CullScope scope, bool root)
     if (geometry)
     {
         const gs::Cull cull = cullOf(object, scope, w.constants);
+        const gs::Cull staticCull = scope.controlled ? cull : staticCullOf(object);
         typedef void* (__thiscall* NextFn)(void*);
         for (void* g = geometry; g; g = reinterpret_cast<NextFn>((*reinterpret_cast<void***>(g))[0xCC / 4])(g))
         {
             w.checkObject = object;
-            sync(w, g, cull);
+            sync(w, g, cull, staticCull);
         }
     }
 }
