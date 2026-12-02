@@ -94,8 +94,8 @@ still loaded whole from the material's storage buffer (`terrainsurface.slang`).
   `20261202-161629-m611-ground`).
 - **One pipeline.** The unlit variant now had more registers than the lit one: drawing every node
   lit saved another 0.7–0.9 ms (FuShe Pass p95 9.83 → 8.74 ms, the firefight 10.02 → 9.18; run
-  `m611-litonly`). `psGroundUnlit` is gone; both halves of the lists draw in one call. The
-  selection still splits the lists by light; nothing needs the split now.
+  `m611-litonly`). `psGroundUnlit` is gone, and with it the selection's split of the lists by
+  light: four lists (one per kind) instead of eight, and the selection no longer tests the lights.
 - **The ground after the opaque bucket** (`Scene/BF2RenderWorld.inc`): the ground's pixels cost the
   most, and drawn first it was shaded under every building, tree and plant. Budget views (below),
   GPU p50 per map before → after: Dalian Plant 8.18 → 6.92 ms, FuShe Pass 8.37 → 7.54, Strike at
@@ -155,5 +155,5 @@ inside it the object drawer's walk and the GPU scene's culling, and the particle
 The ground is still the largest GPU part, with the sun's cascades next (the far cascade 0.4 to 0.7 ms
 p50). Left unused because the target holds: the cascades in D16, the far cascade redrawn less often
 or from cached static casters (M6.6), the per-light shading cost and Clean Sweep's movers (M6.7),
-occlusion culling (stays in M7), and dropping the ground selection's lit/unlit split, which nothing
-needs now. The quality numbers of M6.6 and M6.7 stay as they are for the video options (M6.12).
+and occlusion culling (stays in M7). The quality numbers of M6.6 and M6.7 stay as they are for the
+video options (M6.12).

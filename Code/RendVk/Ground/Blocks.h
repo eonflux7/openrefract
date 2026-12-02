@@ -39,11 +39,9 @@ RVK_PUBLIC static const uint kGroundItemQuarter = 0x100;
 // A node list's items come in four kinds: full nodes and quarters, each with the anti-diagonal and the
 // main-diagonal split. Kind = (quarter ? 2 : 0) + (main split ? 1 : 0).
 RVK_PUBLIC static const uint kGroundKinds = 4;
-// Since M6.7 each kind is two lists, one indexed indirect draw each: the nodes a listed local light
-// reaches (drawn with the local lights), then those none reaches (drawn without them, Scene.h
-// kUnlitPass). List = kind + (unlit ? kGroundKinds : 0). Since M6.11 both draw through the lit
-// pipeline, in one call (Ground.cpp, draw); nothing needs the split any more, and it can go.
-RVK_PUBLIC static const uint kGroundLists = 2 * kGroundKinds;
+// One list per kind, one indexed indirect draw each; every node draws with the local lights (M6.11:
+// the lit/unlit split of M6.7 is gone, see Ground.cpp, draw).
+RVK_PUBLIC static const uint kGroundLists = kGroundKinds;
 
 // A node list's layout, in bytes: the lists' draws (DrawIndexedArgs of 20 bytes, one after another;
 // a draw's instance count is its number of items and its first instance its list times the
@@ -52,10 +50,10 @@ RVK_PUBLIC static const uint kGroundLists = 2 * kGroundKinds;
 // bytes: the node and the level word. Item `i` of the whole array is drawn as instance `i`.
 RVK_PUBLIC static const uint kGroundListArgs = 0;
 RVK_PUBLIC static const uint kGroundArgsBytes = 20;
-RVK_PUBLIC static const uint kGroundListDrawCount = 160;
-RVK_PUBLIC static const uint kGroundListDropped = 164;
-RVK_PUBLIC static const uint kGroundListVisible = 168;
-RVK_PUBLIC static const uint kGroundListItems = 176;
+RVK_PUBLIC static const uint kGroundListDrawCount = 80;
+RVK_PUBLIC static const uint kGroundListDropped = 84;
+RVK_PUBLIC static const uint kGroundListVisible = 88;
+RVK_PUBLIC static const uint kGroundListItems = 96;
 RVK_PUBLIC static const uint kGroundItemBytes = 8;
 
 // One node: a square of the ground.

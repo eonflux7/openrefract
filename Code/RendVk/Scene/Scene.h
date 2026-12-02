@@ -91,7 +91,7 @@ constexpr const char* kCutoutShadeUnlitPass = "scene cut-out shade unlit";
 
 // The frame's listed local lights as the culling passes test them (M6.7, Shaders/lightreach.slang):
 // a surface no light's sphere reaches is drawn with its unlit pipeline. Set by begin from the
-// lights' frame (Lights/Lights.h) before the GPU scene's culling and the ground's selection.
+// lights' frame (Lights/Lights.h) before the GPU scene's culling.
 struct LightReach
 {
     uint32_t buffer = 0;  // bindless buffer of the lights' rows (Lights/Blocks.h, LocalLight); 0: none

@@ -1,10 +1,10 @@
 // rend-rewrite M6.7: whether any of the frame's listed local lights reaches a box, for the culling
-// passes that choose between a surface's lit and unlit pipelines (GpuScene's cull.slang, the ground's
-// groundpasses.slang; Scene.h, LightReach). An unlit pipeline leaves the light walk
-// (locallight.slang) out, and with it the registers the walk holds. The test is conservative: a light
-// reaches a box when its sphere (its range) meets the box; a baked-fallback light only where the box
-// also comes within the fade distance of the camera, beyond which its weight is 0
-// (locallight.slang, localBakedFade). Imported; no entry points of its own. Native (README, Rules).
+// pass that chooses between a surface's lit and unlit pipelines (GpuScene's cull.slang; Scene.h,
+// LightReach). An unlit pipeline leaves the light walk (locallight.slang) out, and with it the
+// registers the walk holds. The test is conservative: a light reaches a box when its sphere (its
+// range) meets the box; a baked-fallback light only where the box also comes within the fade
+// distance of the camera, beyond which its weight is 0 (locallight.slang, localBakedFade).
+// Imported; no entry points of its own. Native (README, Rules).
 // Design: docs/rend-rewrite/ (M6.7).
 module lightreach;
 

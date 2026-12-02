@@ -43,7 +43,6 @@ struct SelectPush
     uint32_t viewOffset;
     uint32_t nodes;
     uint32_t list;
-    scene::LightReach lights;  // M6.7; none for a depth view
 };
 
 // Shaders/groundpasses.slang, DebugPush.
@@ -584,7 +583,7 @@ void checkList(const GroundView& g, const uint8_t* bytes, uint64_t frame)
     uint32_t misfiled = 0;  // items in a list of the wrong kind
     for (uint32_t list = 0; list < gpu::kGroundLists; ++list)
     {
-        const uint32_t kind = list % gpu::kGroundKinds;
+        const uint32_t kind = list;
         const uint8_t* at = bytes + gpu::kGroundListItems + list * capacity * gpu::kGroundItemBytes;
         for (uint32_t i = 0, n = kindCount(bytes, list, capacity); i < n; ++i)
         {
@@ -730,7 +729,7 @@ void checkDraw(const GroundView& g, const uint8_t* list, const float* vertices, 
     bool truncated = false;
     for (uint32_t l = 0; l < gpu::kGroundLists; ++l)
     {
-        const uint32_t kind = l % gpu::kGroundKinds;
+        const uint32_t kind = l;
         const uint32_t n = kindCount(list, l, capacity);
         truncated |= n > kCheckItems;
         for (uint32_t i = 0; i < std::min(n, kCheckItems); ++i)
@@ -889,7 +888,7 @@ void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view,
             {
                 s.last.full = s.last.quarters = 0;
                 for (uint32_t l = 0; l < gpu::kGroundLists; ++l)
-                    (l % gpu::kGroundKinds >= 2 ? s.last.quarters : s.last.full) += kindCount(bytes, l, ~0u);
+                    (l >= 2 ? s.last.quarters : s.last.full) += kindCount(bytes, l, ~0u);
                 std::memcpy(&s.last.dropped, bytes + gpu::kGroundListDropped, 4);
                 std::memcpy(&s.last.visible, bytes + gpu::kGroundListVisible, 4);
                 if (!s.firstLogged)
@@ -956,7 +955,7 @@ void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view,
     uint8_t bytes[gpu::kGroundListItems] = {};
     for (uint32_t list = 0; list < gpu::kGroundLists; ++list)
     {
-        const uint32_t kind = list % gpu::kGroundKinds;
+        const uint32_t kind = list;
         gfx::DrawIndexedArgs args{};
         args.indexCount = s.ranges[kind].count;
         args.firstIndex = s.ranges[kind].first;
@@ -972,8 +971,6 @@ void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view,
     push.viewOffset = static_cast<uint32_t>(constants.offset);
     push.nodes = device.descriptor(s.table);
     push.list = device.descriptor(v.list);
-    if (index == 0)
-        push.lights = scene::lightReach();
     cmd.copy(header.buffer, header.offset, v.list, 0, gpu::kGroundListItems);
     cmd.dispatch(s.selectPipeline, &push, sizeof(push), (capacity + 63) / 64, 1, 1,
                  index == 0 ? "ground select" : "ground select depth view");
@@ -1282,10 +1279,9 @@ void draw(gfx::CommandList& cmd, const scene::FrameRef& frame, float zoom)
     cmd.setPipeline(s.drawPipeline);
     cmd.setIndexBuffer(s.grid, 0, gfx::IndexType::uint16);
     cmd.pushConstants(&push, sizeof(push));
-    // Both halves of the lists (the nodes a listed light reaches and those none reaches) in one call,
-    // through the lit pipeline: an unlit pipeline without the light walk took more registers than
-    // the lit one once the frame constants and surfaces came from uniform buffers, and drew slower
-    // (M6.11).
+    // Every node through the lit pipeline, in one call: an unlit pipeline without the light walk took
+    // more registers than the lit one once the frame constants and surfaces came from uniform
+    // buffers, and drew slower (M6.11), so the selection no longer splits the lists by light.
     cmd.drawIndexedIndirect(v.list, gpu::kGroundListArgs, v.list, gpu::kGroundListDrawCount, gpu::kGroundLists);
     cmd.endTiming();
 }

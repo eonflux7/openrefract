@@ -2015,11 +2015,12 @@ decision 3) every point and spot light lights every surface at runtime and casts
   (`BF2_REND_VK_PIPELINE_STATS=1` logs every pipeline's statistics). So every lit material has a
   second pipeline without it: the passes `kUnlitPass` and `kCutoutShadeUnlitPass` (Scene.h), the
   entries `psMainUnlit`/`psShadeUnlit` (`meshShade`'s `localLit` false), and the ground's
-  `psGroundUnlit` (dropped in M6.11: with the frame constants in a uniform buffer it took more registers than the lit shader; every node draws lit). The culling passes test each instance's box (`cull.slang`) and each ground node's
-  (`groundpasses.slang`) against the listed lights' spheres (`lightreach.slang`, `scene::LightReach`;
-  a baked-fallback light only within the fade distance of the camera): what none reaches goes to its
-  bin's unlit twin (`BinRecord::unlit`, the same space and prepass; drawn in the camera's view only)
-  or to its ground kind's unlit list (`kGroundLists`, eight). Depth views, light faces, the
+  `psGroundUnlit` (dropped in M6.11 with the ground's unlit lists: with the frame constants in a
+  uniform buffer it took more registers than the lit shader; every ground node draws lit). The
+  culling pass tests each instance's box (`cull.slang`) against the listed lights' spheres
+  (`lightreach.slang`, `scene::LightReach`; a baked-fallback light only within the fade distance of
+  the camera): what none reaches goes to its bin's unlit twin (`BinRecord::unlit`, the same space
+  and prepass; drawn in the camera's view only). Depth views, light faces, the
   first-person overlay, water and the blended draws keep the lit pipeline. In a daytime view almost
   nothing is lit, and the walk costs nothing there.
 - **Shadows: local views.** A light's faces (a cube of six; one for a spot of 90° or less) are
