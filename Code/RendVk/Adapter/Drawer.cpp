@@ -190,6 +190,7 @@ void RD9_THUNK dr_updateVisible(void* p RD9_THUNK_EDX, float time)
     Drawer* const d = self(p);
     d->visible.clear();
     ObjectDrawerFlagPredicator predicator(world::IObject::OFIsVisible);
+    sceneWalkNoteCullConstants();
     objectDrawerQueryGrid(true, d->view->getFrustumPtr(), d->visible, &predicator, time);
     objectDrawerVisualDistanceUpdate(d->alternateFrames, d->view, d->visible, time);
     d->visibleRan = true;

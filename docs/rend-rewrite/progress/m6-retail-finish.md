@@ -162,3 +162,15 @@ Four of the owner's reports, each traced to its cause:
 
 The owner swapped M6.11 and M6.12: the frame budget comes first, so the video options wire the
 qualities with the numbers it tunes. References to either task were renumbered with it.
+
+### 2026-12-02 — the scene walk culled with the object manager's own constants
+
+The owner saw statics, bundled meshes and soldiers fade in well inside the fog, most of all from a
+helicopter. The walk (`Adapter/SceneWalk.cpp`) converts retail's distance cull with the object
+manager's constants, and read them in the deferred pass. The renderer swaps its own set, the
+geometry quality's (`VideoOptions::apply`: 6/6/40, 7/8/60, 8/10/80), into the object manager only
+around the drawer's visibility update and draw, and restores the object manager's 4/5/100 before
+the deferred pass, so every object faded at half retail's distance. The adapter's visibility update
+now notes the constants for the walk (`sceneWalkNoteCullConstants`), which logs them when they
+change. Checked on Dragon Valley at high quality: `cull constants 8, 10 for soldiers and vehicles,
+minimum 80 m`.

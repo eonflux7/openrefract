@@ -48,6 +48,12 @@ class SkinnedMesh;
 ::rendvk::gpuscene::InstanceId bundledMeshSync(BundledMesh* mesh, const ::rendvk::gpuscene::Cull& cull);
 ::rendvk::gpuscene::InstanceId skinnedMeshSync(SkinnedMesh* mesh, const ::rendvk::gpuscene::Cull& cull);
 
+// Notes the object manager's distance-cull constants for the next walk; called from the adapter's
+// visibility update (+0x14). The renderer swaps its own constants (the geometry quality's) into the
+// object manager only around that update and the draw (+0x10), and restores the object manager's
+// before the deferred pass, so the walk reads them here, as the engine's walk used them.
+void sceneWalkNoteCullConstants();
+
 // The walk, at the end of the adapter's deferred pass: `visited` holds the objects the engine's walk
 // handed objectDrawerDrawObject this frame (both of the adapter's sets).
 void sceneWalk(const std::vector<world::IObject*>& visible, const std::vector<world::IObject*>& drawn);

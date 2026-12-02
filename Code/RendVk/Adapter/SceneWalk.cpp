@@ -131,6 +131,8 @@ struct Walk
     world::IObject* root = nullptr;          // the root being synced
     Constants constants;
     bool constantsKnown = false;
+    Constants noted;           // the last sceneWalkNoteCullConstants's
+    bool notedValid = false;
     uint32_t objects = 0;
     uint32_t geometries = 0;
     uint32_t pushes = 0;
@@ -454,6 +456,18 @@ void check(Walk& w, world::ObjectManager* manager)
 
 } // namespace
 
+void sceneWalkNoteCullConstants()
+{
+    world::ObjectManager* const manager = static_cast<world::ObjectManager*>(static_cast<void*>(objectManager));
+    if (!manager)
+        return;
+    Walk& w = walk();
+    w.noted.cullConst = manager->getDistanceCullConst();
+    w.noted.cullConstPco = manager->getDistanceCullConstPCO();
+    w.noted.minCull = manager->getMinCullDistance();
+    w.notedValid = true;
+}
+
 void sceneWalk(const std::vector<world::IObject*>& visible, const std::vector<world::IObject*>& drawn)
 {
     world::ObjectManager* const manager = static_cast<world::ObjectManager*>(static_cast<void*>(objectManager));
@@ -468,12 +482,25 @@ void sceneWalk(const std::vector<world::IObject*>& visible, const std::vector<wo
     w.visited.insert(w.visited.end(), drawn.begin(), drawn.end());
     std::sort(w.visited.begin(), w.visited.end());
 
+    // The constants the engine's walk last culled with (sceneWalkNoteCullConstants), else, before its
+    // first, the object manager's own.
     Constants k;
-    k.cullConst = manager->getDistanceCullConst();
-    k.cullConstPco = manager->getDistanceCullConstPCO();
-    k.minCull = manager->getMinCullDistance();
+    if (w.notedValid)
+        k = w.noted;
+    else
+    {
+        k.cullConst = manager->getDistanceCullConst();
+        k.cullConstPco = manager->getDistanceCullConstPCO();
+        k.minCull = manager->getMinCullDistance();
+    }
     const bool constantsChanged = !w.constantsKnown || k.cullConst != w.constants.cullConst
                                   || k.cullConstPco != w.constants.cullConstPco || k.minCull != w.constants.minCull;
+    if (constantsChanged)
+    {
+        std::fprintf(stderr, "[rend-vk] scene walk: cull constants %g, %g for soldiers and vehicles, minimum %g m\n",
+                     k.cullConst, k.cullConstPco, k.minCull);
+        std::fflush(stderr);
+    }
     w.constants = k;
     w.constantsKnown = true;
 
