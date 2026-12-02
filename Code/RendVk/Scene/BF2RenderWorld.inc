@@ -91,6 +91,8 @@
                 // The light manager's point and spot lights as native lights (M6.7), after the walk
                 // so a flash finds its carriers' instances.
                 ::rendvk::retail::lightsUpdate();
+                // The video options' native settings (M6.12), before the scene reads them.
+                ::rendvk::retail::videoOptionsUpdate();
                 sceneCommands = ::rendvk::scene::begin(sceneView, ::rendvk::scene::readLighting());
             }
             if (!sceneCommands)

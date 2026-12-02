@@ -182,6 +182,11 @@ public:
     // for a setting that changes, not for every frame.
     void setDetailBias(float bias);
 
+    // The most anisotropy any sampler gets, 1 to 16, whatever its SamplerDesc asks for (the texture
+    // filtering setting, M6.12); 0, the default, leaves each sampler its own. A change waits for the
+    // GPU and replaces the anisotropic samplers at their table indices, as setDetailBias does.
+    void setAnisotropyCap(uint8_t cap);
+
     // Copies `size` bytes into a gpu buffer at `offset` through staging memory. The copy is
     // recorded now and runs before the next frame, or at flushUploads; `data` can be reused at
     // once. Returns false, after logging why, for a stale handle, a range outside the buffer, or a

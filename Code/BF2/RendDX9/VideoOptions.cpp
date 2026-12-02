@@ -756,6 +756,24 @@ void buildAAList(VideoOptions* vo, Mode40* rec)
     vo->aaDescriptors.clear();
     if (!rec)
         return;
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.12: the Vulkan renderer has no multisampling; its four anti-aliasing settings
+    // are offered under the localisation keys the content already has (VIDEOSETTINGS_Off, _Low,
+    // _Medium, _High), each with a no-multisample descriptor. Adapter/VideoOptions.cpp maps the
+    // selected name onto off, SMAA, SMAA T2x and temporal.
+    {
+        static const char* const kNames[4] = {"Off", "Low", "Medium", "High"};
+        for (int i = 0; i < 4; ++i)
+        {
+            MultiSample8 none;
+            none.type    = 0;
+            none.quality = 0;
+            vo->aaDescriptors.push_back(none);
+            vo->aaList.push_back(::std::string(kNames[i]));
+        }
+        return;
+    }
+#endif
     RendDX9Base* b = baseOfVo(vo);
     fillMultiSample(b, rec);
 

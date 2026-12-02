@@ -14,8 +14,9 @@
 // widens the filter by the penumbra the sun's size gives (a blocker search) and blends to the next
 // cascade at a cascade's edge, and to the receiver's baked visibility over a band before the reach.
 //
-// The quality sets the count, size and reach (Quality). Until the video options set it (M6.12) it
-// comes from BF2_REND_VK_SHADOWS=off|low|medium|high (high by default). Checks:
+// The quality sets the count, size and reach (Quality): the dynamic shadows video option
+// (Adapter/VideoOptions.cpp), or BF2_REND_VK_SHADOWS=off|low|medium|high, which pins it (high until
+// either sets it). Checks:
 // BF2_REND_VK_SHADOW_DEBUG=1 tints every surface by the cascade it reads (red, green, blue, yellow;
 // unchanged where the baked visibility is read); BF2_REND_VK_SHADOW_SPLIT=<0..1> sets the split
 // scheme's share of logarithmic splits (0.8 by default); BF2_REND_VK_SHADOW_BIAS=<slope> the

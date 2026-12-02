@@ -17,3 +17,6 @@ The join, rejoin and map change work, and the stability run passes with its conf
 length in the notes.
 
 ## Notes
+
+- 2026-12-03: dropped by the owner (index, "the session dropped"): networked play with bots was
+  tested by hand on the Vulkan build.

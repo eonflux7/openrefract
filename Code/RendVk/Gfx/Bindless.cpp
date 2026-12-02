@@ -572,7 +572,10 @@ VkSampler Device::Impl::makeSampler(const SamplerDesc& desc)
     info.addressModeV = vkAddress(desc.addressV);
     info.addressModeW = vkAddress(desc.addressW);
     info.mipLodBias = desc.mipBias + (desc.detailBias ? detailBias : 0.0f);
-    const float anisotropy = std::min(static_cast<float>(std::max<uint8_t>(desc.maxAnisotropy, 1)), maxAnisotropy);
+    uint8_t wanted = std::max<uint8_t>(desc.maxAnisotropy, 1);
+    if (anisotropyCap)
+        wanted = std::min(wanted, anisotropyCap);
+    const float anisotropy = std::min(static_cast<float>(wanted), maxAnisotropy);
     info.anisotropyEnable = anisotropy > 1.0f ? VK_TRUE : VK_FALSE;
     info.maxAnisotropy = anisotropy;
     info.minLod = desc.minLod;
@@ -632,6 +635,35 @@ void Device::setDetailBias(float bias)
         ++replaced;
     }
     logf("detail mip bias %.2f (%u samplers)", bias, replaced);
+}
+
+void Device::setAnisotropyCap(uint8_t cap)
+{
+    Impl& d = *impl_;
+    cap = std::min<uint8_t>(cap, 16);
+    if (cap == d.anisotropyCap)
+        return;
+    // Replaced in place as setDetailBias does; only the samplers that ask for anisotropy change.
+    waitIdle();
+    d.anisotropyCap = cap;
+    uint32_t replaced = 0;
+    for (size_t i = 0; i < d.samplers.size(); ++i)
+    {
+        Impl::SamplerEntry& e = d.samplers[i];
+        if (e.desc.maxAnisotropy <= 1)
+            continue;
+        const VkSampler sampler = d.makeSampler(e.desc);
+        if (!sampler)
+            continue;  // logged; the old one stays
+        d.writeSampler(static_cast<uint32_t>(i), sampler);
+        vkDestroySampler(d.device, e.sampler, nullptr);
+        e.sampler = sampler;
+        ++replaced;
+    }
+    if (cap)
+        logf("anisotropy capped at %u (%u samplers)", unsigned(cap), replaced);
+    else
+        logf("anisotropy uncapped (%u samplers)", replaced);
 }
 
 } // namespace gfx

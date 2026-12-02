@@ -23,8 +23,8 @@
 // (Shaders/sharpen.slang), as strong as the sharpen setting says; 0 leaves it out.
 //
 // The settings are the console rows `renderer.antiAliasing` (off, smaa, smaa-t2x or temporal), off at
-// first unless BF2_REND_VK_ANTI_ALIASING names another, and `renderer.sharpen`; the video options
-// map onto them in M6.12. Native (README, Rules): nothing here knows retail.
+// first unless BF2_REND_VK_ANTI_ALIASING names another, and `renderer.sharpen`. The anti-aliasing
+// video option sets the mode when it changes (Adapter/VideoOptions.cpp) unless that variable is set. Native (README, Rules): nothing here knows retail.
 #ifndef RENDVK_SCENE_ANTIALIASING_H
 #define RENDVK_SCENE_ANTIALIASING_H
 

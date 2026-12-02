@@ -24,8 +24,8 @@
 // slots come from one per-frame budget, by the lights' priority, then nearest first; past it a cached
 // light shades with its cached faces and a live one unshadowed.
 //
-// Per quality (until the video options set it, M6.12, BF2_REND_VK_LIGHTS=low|medium|high|ultra,
-// high by default): low lists no light (the baked light everywhere); medium, 64-texel faces, lights
+// Per quality (the dynamic light video option, Adapter/VideoOptions.cpp, which never picks ultra;
+// BF2_REND_VK_LIGHTS=low|medium|high|ultra pins it; high until either sets it): low lists no light (the baked light everywhere); medium, 64-texel faces, lights
 // that are not baked fallbacks to 100 m, a 2048 squared atlas, 8 live faces a frame; high, 128-texel
 // faces, 200 m, 4096 by 2048, 24; ultra, 128-texel faces, the camera's range, 4096 squared, 48.
 // Checks: BF2_REND_VK_LIGHTS_DEBUG=atlas draws the cached atlas (and the live one beside it) as an

@@ -22,8 +22,8 @@ task can move as long as those come first.
 | M6.9  | [The flare and the glows](m6/09-flare-glows.md)            | done   | M6.8                    |
 | M6.10 | [Post-production and exposure](m6/10-post-production.md)   | done   | M6.4, M6.6 to M6.8      |
 | M6.11 | [Frame budget](m6/11-frame-budget.md)                      | done   | M6.3 to M6.10           |
-| M6.12 | [Video options](m6/12-video-options.md)                    | todo   | M6.4, M6.6, M6.7, M6.11 |
-| M6.13 | [The session](m6/13-session.md)                            | todo   | M6.3                    |
+| M6.12 | [Video options](m6/12-video-options.md)                    | done   | M6.4, M6.6, M6.7, M6.11 |
+| M6.13 | [The session](m6/13-session.md)                            | dropped | M6.3                   |
 | M6.14 | [D3D9 out](m6/14-d3d9-out.md)                              | todo   | M6.3, M6.10             |
 | M6.15 | [Close](m6/15-close.md)                                    | todo   | all                     |
 
@@ -193,3 +193,9 @@ the held frames): at 2 pixels 296 to 790 instances visible and at most 6 fading,
 hides them. The fly-over's timing run: interval 4.89 / 7.36 ms p50 / p95 (run
 `20261202-200407-pixelcull-timing`), within decision 6's 10 ms.
 
+### 2026-12-03 — the session dropped
+
+The owner dropped M6.13: the owner has played networked sessions with bots extensively on the
+Vulkan build, which covers the join, the play and the map change it planned to script. M6.15's
+close keeps a single-player map reload leaving nothing behind (the renderer's teardown), not the
+session or the rejoin.

@@ -3028,3 +3028,12 @@ Newest last. A decision that replaces an earlier one says so.
   the ground draws after the GPU scene's opaque bucket so it is not shaded under what covers it. The
   owner swapped M6.11 and M6.12 first, so the video options wire the tuned qualities. Short budget
   views (`--suite budget`) are for comparing builds; the fly-overs and the firefight stay the check.
+- 2026-12-03: Video options (M6.12). Only what the menu already offers is mapped; the movie is not
+  edited (new entries would need it). The anti-aliasing list offers the four settings under existing
+  localisation keys: Off, Low (SMAA), Medium (SMAA T2x), High (temporal). Dynamic light 2 and 3 both
+  give the lights' high quality: ultra is outside the measured frame budget and stays a test setting.
+  A set environment variable pins its setting over the menu, so harness runs stay reproducible
+  (owner decisions).
+- 2026-12-03: The session (M6.13) dropped: the owner tested networked play with bots by hand. The
+  close keeps a single-player reload.
+

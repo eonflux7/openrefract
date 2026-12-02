@@ -101,6 +101,7 @@
 #include "../../RendVk/Adapter/Decals.h"      // rend-rewrite: the decals' frame call (M5.8)
 #include "../../RendVk/Adapter/Lights.h"      // rend-rewrite: the lights' frame call (M6.7)
 #include "../../RendVk/Adapter/Fog.h"         // rend-rewrite: the fog's frame call (M6.8)
+#include "../../RendVk/Adapter/VideoOptions.h"  // rend-rewrite: the video options' frame call (M6.12)
 #include "../../RendVk/Adapter/Flare.h"       // rend-rewrite: the flare's frame call (M6.9)
 #include "../../RendVk/Adapter/PostProduction.h"  // rend-rewrite: post-production's frame call (M6.10)
 #include "../../RendVk/Glare/Glare.h"         // rend-rewrite: the glare sprites' clock and draw (M6.9)

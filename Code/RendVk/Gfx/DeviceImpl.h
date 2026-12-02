@@ -360,7 +360,8 @@ struct Device::Impl
     };
     std::vector<SamplerEntry> samplers;  // index = table index; 0 is SamplerDesc()
     float detailBias = 0.0f;             // Device::setDetailBias
-    float maxAnisotropy = 1.0f;
+    float maxAnisotropy = 1.0f;          // the GPU's
+    uint8_t anisotropyCap = 0;           // Device::setAnisotropyCap; 0 is none
     // What index 0 and freed entries point at: a 1x1 opaque black texture of each view type and a
     // zeroed 256-byte buffer.
     VkImage placeholderImage = VK_NULL_HANDLE;  // 1x1, 6 layers, cube-compatible
