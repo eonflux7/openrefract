@@ -2727,6 +2727,24 @@ Newest last. A decision that replaces an earlier one says so.
 - 2026-12-01: Fog (M6). Each level's fog is an exponential height fog fitted so that it reaches 50 %
   and 90 % at retail's depths (M6.1's table); the sky takes the fog towards the horizon (owner
   decision, M6.1).
+  Settled before M6.8 (2026-12-02): the fog is a density and a start distance per level, which
+  match both depths exactly on 19 of the 21 levels (retail's cubic walls become a late start:
+  Dalian Plant 439 m, FuShe Pass 292 m). Songhua Stalemate and Highway Tampa, whose retail fog jumps
+  to a 70 % haze and holds it, start at 0 and match the 90 % depth (how far one sees), their near
+  haze lighter than retail's (50 % at 53 m and 79 m against 22 m and 46 m). The density falls by e
+  every 300 m above the level's median ground height and rises below it, one scale height for every
+  level, tuned in M6.8; the fit holds at that height. The fitted fog still lets 2 to 9 % through at
+  the view distance, so its transmittance is scaled to 0 over the last 15 % of the range: the range
+  ends in full fog, whatever the height, rather than by fading the geometry out. The projection's far
+  plane moves to twice the range (reverse-Z, so no precision is lost); the sphere cull stays. The sky
+  takes the height fog at the range's distance in its direction, full fog colour at the horizon
+  easing off over the first few degrees, so the range's end meets it without a line. The fog colour
+  is converted as the sky's colours are (to linear, times the environment's intensity and the
+  exposure), and a small forward lobe of the sun's colour, one strength and sharpness for every
+  level, is added where the fog is thick. Under water the water fog, fitted the same way and with no
+  height falloff, blends in over the first 10 m below the surface. The engine's far plane and the
+  CPU's readers of retail's fog (the name tags, the AI's view distance) are unchanged (owner
+  decision).
 - 2026-12-01: Post-production (M6). The TV view and the shell-shock blur, the only modes vanilla
   reaches, are ported; the expansion's night vision, flashbang and gas mask are dropped, logged and
   refused (owner decision, M6.1).
