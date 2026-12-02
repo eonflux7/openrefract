@@ -219,8 +219,8 @@ from and ends with (the spawned bodies steer by relative mouse moves). The scrip
 scenes (`foliage`, `particles`, `water-particles`), the time running (`water-motion`) or no map
 (`menu-walk`) keep launches of their own.
 
-A task runs the scripts its done condition names, plus `--suite quick` once at its end when it
-changed shared renderer code. It does not run every suite.
+A task runs the scripts its done condition names, or the one script that shows the change, and
+nothing more. `--suite quick` and the other suites run only when the owner asks for them.
 
 **Fast by default.** run.py expands the script before the client reads it (the expanded copy is
 `<session>/<script>.script.txt`):
