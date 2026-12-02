@@ -2897,3 +2897,18 @@ Newest last. A decision that replaces an earlier one says so.
   test radius of a tenth of its size, as bright as the unlit additive particles), instead of an
   additive alpha mode in the material system with glow meshes re-posed to face the camera every
   frame, as the task first planned (owner decision).
+- 2026-12-02: Post-production and exposure (M6.10). The retail layer replaces retail's
+  post-production object in the Vulkan build: it registers the `PostProductionFrameWork` singleton
+  with the calls the engine makes (the vehicle HUD's TV values, the console's, the fog and water fog
+  state), listens for the tinnitus event (`ECGameLogic` 13) and drives native screen effects with a
+  new look, not retail's. A concussion, on the light after the temporal resolve and before the
+  tonemap, in its own target: the bloom chain's levels mixed in towards the edges, a slight double
+  image, drained colour and a vignette, from one frame (no frame history, which would fight the
+  temporal anti-aliasing). A camera feed, on the picture after the anti-aliasing and before the HUD:
+  monochrome with a tint, shader-made grain, scanlines, a rolling tear and dropout, free when off. A
+  half-resolution dual-filter bloom chain, energy-conserving and mixed in at a few percent before
+  the tonemap, brought forward from M7 because the flare, glows and flashes read flat without it and
+  the concussion shares it. The tonemap stays AgX with its look (slope, offset, power, saturation)
+  tuned for a good look on every level rather than retail parity (over plain AgX, flat and
+  desaturated, and Khronos PBR Neutral, weaker on the bright range M7's auto exposure brings); one
+  global EV100, a level's own only if it needs it (owner decision).

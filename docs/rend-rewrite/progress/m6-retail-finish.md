@@ -64,6 +64,12 @@ Owner decisions of 2026-12-01, after M6.1's census. The full entries, dated, are
    both, visibility from 32 depth samples per sprite in a compute pass, smoothed over about 0.1 s,
    one additive draw; the retail layer converts the flare (with retail's view-angle fade) and the
    `alpha_one` glow quads; no additive alpha mode in the material system.
+8. **Post-production and exposure** (settled before M6.10, 2026-12-02): the retail layer replaces
+   retail's post-production object (its singleton, the tinnitus event, the fog state) and drives two
+   native screen effects with a new look: a concussion on the light (bloom-chain blur, double image,
+   drained colour, vignette; no frame history) and a camera feed on the picture (monochrome, grain,
+   scanlines, rolling tear, dropout). A half-resolution bloom chain now, shared with the concussion.
+   AgX with a tuned look and one global EV100, aimed at a good look on every level, not retail parity.
 
 ## Notes
 
