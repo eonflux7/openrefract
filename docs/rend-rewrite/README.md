@@ -1760,9 +1760,13 @@ material spheres show it, and static meshes draw through it since M3.5.
   by its bend weight, pulled back to its distance from the origin so it does not stretch, and
   flutters along its normal by its flutter weight; the phase is a hash of the instance's place on
   the ground (since M5.6; of its index before, which a transient stream's rows change). Normals are
-  not bent. The time runs on the steady clock, wrapped every 4096 s. `BF2_REND_VK_WIND=off` or
-  `<strength>,<degrees>,<gusts>,<sway>` overrides the settings; `BF2_REND_VK_WIND_TIME=<s>` holds the
-  time still, for captures that must repeat.
+  not bent. The sway runs at 0.4 Hz and the flutter at 1 Hz (3 Hz until 2026-12-02: whole leaf cards
+  shook, and temporal anti-aliasing lost their history; see the M6 notes). The time runs on the
+  steady clock, wrapped every 4096 s. `BF2_REND_VK_WIND=off` or
+  `<strength>,<degrees>,<gusts>,<sway>[,<sway Hz>,<flutter Hz>]` overrides the settings;
+  `BF2_REND_VK_WIND_TIME=<s>` holds the time still, for captures that must repeat, and
+  `BF2_REND_VK_WIND_STEP=<s>` advances it by that much each frame instead of by the clock, so frames
+  slowed by captures move as frames at a steady rate do.
 
 ### Motion vectors and anti-aliasing
 

@@ -7,10 +7,13 @@
 // (Shaders/meshscene.slang, meshVertex) through Shaders/wind.slang.
 //
 // The time runs on the steady clock and wraps every kWrapSeconds, where the gusts and the sway jump
-// once. BF2_REND_VK_WIND overrides the settings for tuning: "off", or up to four numbers separated
-// by commas, the strength, the direction in degrees, the gusts' strength and the sway; and
-// BF2_REND_VK_WIND_TIME=<seconds> holds the time still, for captures that must repeat. Not
-// thread-safe; the renderer's thread only. Native (README, Rules). Design: docs/rend-rewrite/ (M5.4).
+// once. BF2_REND_VK_WIND overrides the settings for tuning: "off", or up to six numbers separated
+// by commas, the strength, the direction in degrees, the gusts' strength, the sway, and the sway's
+// and the flutter's frequencies; and
+// BF2_REND_VK_WIND_TIME=<seconds> holds the time still, for captures that must repeat;
+// BF2_REND_VK_WIND_STEP=<seconds> advances it by that much each frame instead of by the clock (from
+// BF2_REND_VK_WIND_TIME, or 0), so frames that captures slow down still move as frames at a steady
+// rate do (0.01: 100 frames a second). Not thread-safe; the renderer's thread only. Native (README, Rules). Design: docs/rend-rewrite/ (M5.4).
 #ifndef RENDVK_WIND_WIND_H
 #define RENDVK_WIND_WIND_H
 
@@ -33,7 +36,7 @@ struct Settings
     float gustSpeed = 6.0f;     // metres per second
     float sway = 0.35f;         // 0..1
     float swayFrequency = 0.4f;     // hertz
-    float flutterFrequency = 3.0f;  // hertz
+    float flutterFrequency = 1.0f;  // hertz
 };
 
 // The settings in use: the defaults above, BF2_REND_VK_WIND applied once on the first call, then

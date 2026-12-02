@@ -92,3 +92,19 @@ Starting points, from M5 and a first read (nothing run yet; M6.1 checks it):
   spawn screen's clicks work.
 - 82 translation units of the renderer image outside `Code/RendVk/` still name the D3D9 layer
   (D3D9 or D3DX types, Ra queues and shaders, effects, the state manager, post-production).
+
+### 2026-12-02 — the foliage's flutter slowed to 1 Hz
+
+The owner saw the trees' foliage shake unnaturally fast, and temporal anti-aliasing jitter on it in a
+held view. Both came from the wind's flutter: at 3 Hz it moved each leaf card (a clump 1 to 2 m
+across) by up to 6 cm, about 0.75 m/s, at every height from 3 m up, where the sway reaches 0.06 m/s
+at 6 m and 0.4 m/s at 15 m. Measured on the Dalian birch stand held still (with the plant's edges
+as control), 10 consecutive frames with the wind advanced 0.01 s each (`BF2_REND_VK_WIND_STEP`,
+added for this: captures stall a frame about 150 ms), the share of pixels whose luma varies by more
+than 4 of 255, temporal: wind held 0.19 %, sway only 0.24 %, flutter 1 Hz 0.41 %, flutter 3 Hz
+0.90 % (edges 0.24 to 0.28 % throughout). With the wind held still the foliage is as stable as the
+edges, so the resolve itself is not at fault: the leaves' cut-outs moving about a pixel a frame
+lose their history to the clip. The flutter now runs at 1 Hz (`Wind/Wind.h`); its amplitude and
+the undergrowth's (2 cm) are unchanged. `BF2_REND_VK_WIND` also takes the sway's and the flutter's
+frequencies.
+
