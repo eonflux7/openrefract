@@ -19,7 +19,7 @@ task can move as long as those come first.
 | M6.6  | [Sun shadows](m6/06-sun-shadows.md)                        | done   | M6.5               |
 | M6.7  | [Point lights](m6/07-point-lights.md)                      | done   | M6.6               |
 | M6.8  | [Fog and the draw range](m6/08-fog.md)                     | done   | M6.1               |
-| M6.9  | [The flare and the glows](m6/09-flare-glows.md)            | todo   | M6.8               |
+| M6.9  | [The flare and the glows](m6/09-flare-glows.md)            | active | M6.8               |
 | M6.10 | [Post-production and exposure](m6/10-post-production.md)   | todo   | M6.4, M6.6 to M6.8 |
 | M6.11 | [Video options](m6/11-video-options.md)                    | todo   | M6.4, M6.6, M6.7   |
 | M6.12 | [Frame budget](m6/12-frame-budget.md)                      | todo   | M6.3 to M6.11      |
@@ -60,6 +60,10 @@ Owner decisions of 2026-12-01, after M6.1's census. The full entries, dated, are
 6. **Frame budget**: the harness at 1920x1080, 100 fps (a 10 ms Release frame at p95) on the RTX 2060, on
    Dalian Plant, FuShe Pass, Strike at Karkand and Dragon Valley (the heavy map; Kubra Dam cannot be
    hosted as single player, M6.2).
+7. **The flare and the glows** (settled before M6.9, 2026-12-02): one native glare-sprite system for
+   both, visibility from 32 depth samples per sprite in a compute pass, smoothed over about 0.1 s,
+   one additive draw; the retail layer converts the flare (with retail's view-angle fade) and the
+   `alpha_one` glow quads; no additive alpha mode in the material system.
 
 ## Notes
 

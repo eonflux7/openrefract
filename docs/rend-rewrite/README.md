@@ -2816,3 +2816,19 @@ Newest last. A decision that replaces an earlier one says so.
   (owner decision, M6.1). Amended 2026-12-01 after M6.4: a fourth setting, SMAA T2x (SMAA on a
   two-frame jitter with the reference's temporal resolve), and a sharpening after both temporal
   settings (owner decision).
+- 2026-12-02: The flare and the glows (M6.9). One native glare-sprite system draws both: a sprite is
+  a world point or a direction at infinity with a texture, a size (metres, or an angle at infinity),
+  an emissive colour, a test radius, an optional fade by its angle from the view's axis and a fade
+  time. Its visibility is found on the GPU: one compute pass after the opaque and water depth takes
+  32 samples of the depth in a disc of the test radius around each sprite's projected centre (a
+  sample is visible where the depth lies beyond the centre pulled one test radius towards the
+  camera, or for a sprite at infinity where it sees sky; off-screen samples are left out, none on
+  screen is 0), and moves a persistent visibility towards that share with a time constant of about
+  0.1 s; no readback, no query. All sprites draw in one instanced additive draw after the
+  transparent bucket, billboarded in the vertex shader, without a depth test, scaled by their
+  visibility and fade, through the air hook (the sky's horizon band for one at infinity). The retail
+  layer converts the sun flare (retail's placement, texture and view-angle fade, in the sky's units,
+  hidden under water) and the bundled meshes' `alpha_one` glows (each quad's texture and size, a
+  test radius of a tenth of its size, as bright as the unlit additive particles), instead of an
+  additive alpha mode in the material system with glow meshes re-posed to face the camera every
+  frame, as the task first planned (owner decision).
