@@ -2,6 +2,7 @@
 #include "Shadow.h"
 
 #include "../D3D9Off/Bridge.h"
+#include "../Heightfield/Heightfield.h"
 #include "../Scene/AntiAliasing.h"
 #include "../Scene/DepthViews.h"
 
@@ -49,8 +50,15 @@ constexpr float kSearchDistance = 20.0f;
 // The filter's smallest and largest radius, texels.
 constexpr float kMinFilter = 1.5f;
 constexpr float kMaxFilter = 12.0f;
-// The most a cascade reaches up the sun beyond its sphere, metres, whatever the camera's range.
-constexpr float kMaxPullback = 1500.0f;
+// The most a cascade reaches up the sun beyond its sphere, metres, however high the ground stands
+// above it or however low the sun is. The raster bias's clamp is a share of the depth range
+// (Scene.h, kDepthViewBiasClamp), so it widens with this.
+constexpr float kMaxPullback = 2500.0f;
+// How far above the highest ground a caster may stand, metres: what stands on the ground (a tower,
+// a tree on a peak) still casts into a cascade below it.
+constexpr float kCasterHeight = 60.0f;
+// A cascade's pullback is rounded up to this, metres, so its depth range changes in steps.
+constexpr float kPullbackStep = 50.0f;
 // A cascade's radius is rounded up to this, metres, so float noise in the fit never resizes it.
 constexpr float kRadiusStep = 0.125f;
 
@@ -69,6 +77,10 @@ struct State
     uint32_t compareSampler = 0;
     uint32_t pointSampler = 0;
     bool logged = false;
+    // The heightfield's highest point, metres, for its generation (highestGround).
+    uint64_t groundGeneration = ~0ull;
+    float groundTop = 0.0f;
+    bool groundKnown = false;
 };
 
 State& state()
@@ -121,6 +133,30 @@ bool normalise3(float* v)
     v[1] /= length;
     v[2] /= length;
     return true;
+}
+
+// The heightfield's highest point, metres, and false when it has no regions. Scanned once per load.
+bool highestGround(float& top)
+{
+    State& s = state();
+    const uint64_t generation = heightfield::generation();
+    if (generation != s.groundGeneration)
+    {
+        s.groundGeneration = generation;
+        s.groundKnown = false;
+        for (uint32_t i = 0; i < heightfield::regionCount(); ++i)
+        {
+            const heightfield::Region* r = heightfield::region(i);
+            if (!r || r->samples.empty())
+                continue;
+            const uint16_t high = *std::max_element(r->samples.begin(), r->samples.end());
+            const float metres = float(high) / 65535.0f * r->desc.heightScale + r->desc.heightOffset;
+            s.groundTop = s.groundKnown ? std::max(s.groundTop, metres) : metres;
+            s.groundKnown = true;
+        }
+    }
+    top = s.groundTop;
+    return s.groundKnown;
 }
 
 // Makes the cascade array and the samplers when the setting's size or count changed. False when it
@@ -267,7 +303,13 @@ void beginFrame(const scene::View& camera, const float sun[3], gpu::ShadowFrame&
     const uint32_t count = setting.cascades;
     const float nearest = std::max(camera.nearPlane, 0.01f);
     const float reach = camera.range > nearest ? std::min(setting.reach, camera.range) : setting.reach;
-    const float pullback = std::min(std::max(camera.range, reach), kMaxPullback);
+    // Every cascade reaches up the sun at least the camera's range, and far enough that the highest
+    // ground (with what stands on it) is inside it: casters beyond its near plane would be clipped,
+    // and a mountain's shadow would end at a line that moves with the camera.
+    const float basePullback = std::min(std::max(camera.range, reach), kMaxPullback);
+    float groundTop = 0.0f;
+    const bool hasGround = highestGround(groundTop);
+    const float sunUp = -forward[1];  // the height gained per metre up the sun
     float splits[gpu::kShadowMaxCascades + 1];
     splits[0] = nearest;
     const float start = std::min(kSplitStart, reach);
@@ -292,6 +334,15 @@ void beginFrame(const scene::View& camera, const float sun[3], gpu::ShadowFrame&
         radius = std::ceil(radius / kRadiusStep) * kRadiusStep;
         const float centre[3] = {camera.position[0] + axis[0] * zc, camera.position[1] + axis[1] * zc,
                                  camera.position[2] + axis[2] * zc};
+        float pullback = basePullback;
+        if (hasGround && sunUp > 1e-3f)
+        {
+            // A receiver in the sphere stands no lower than its bottom and no further up the sun
+            // than its radius, which `back` (fitCascade) already adds.
+            const float climb = groundTop + kCasterHeight - (centre[1] - radius);
+            pullback = std::max(pullback, climb / sunUp);
+        }
+        pullback = std::min(std::ceil(pullback / kPullbackStep) * kPullbackStep, kMaxPullback);
         depthview::ViewDesc& d = views[i];
         fitCascade(centre, radius, right, up, forward, setting.size, pullback, d.scene.view, out.cascades[i]);
         d.scene.castersOnly = true;
@@ -317,7 +368,10 @@ void beginFrame(const scene::View& camera, const float sun[3], gpu::ShadowFrame&
         std::fprintf(stderr, " m; texels");
         for (uint32_t i = 0; i < count; ++i)
             std::fprintf(stderr, " %.3f", out.cascades[i].params.x);
-        std::fprintf(stderr, " m (logged once)\n");
+        std::fprintf(stderr, " m; depth");
+        for (uint32_t i = 0; i < count; ++i)
+            std::fprintf(stderr, " %.0f", out.cascades[i].params.y);
+        std::fprintf(stderr, " m; ground top %.0f m (logged once)\n", groundTop);
         std::fflush(stderr);
     }
 }

@@ -4,7 +4,8 @@
 // blend of logarithmic and even splits). Each is an orthographic view along the sun around the
 // bounding sphere of its slice of the view frustum, snapped to whole texels in a basis that does not
 // turn with the camera, so a cascade holds still as the camera moves and turns; only a change of the
-// field of view changes its size. Each reaches far up the sun (the camera's range), so casters
+// field of view changes its size. Each reaches far up the sun (the camera's range, or further when
+// the highest ground would stand beyond it, Dalian Plant's mountains under its low sun), so casters
 // outside the slice whose shadows fall into it are drawn. They are drawn every frame as depth views
 // (Scene/DepthViews.h), every caster, into the layers of one D32F array.
 //

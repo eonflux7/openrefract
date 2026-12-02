@@ -169,3 +169,15 @@ plant, so no change shows beyond that:
 The computed-taps build (the Vogel taps as a formula instead of tables) compiles to the same
 registers and local memory as the final one (its binary 128 bytes smaller), so the gap between their
 rows is noise too. A Release timing for M6.11 should take more than one run per build.
+
+### Follow-up, 2026-12-02: the mountains' shadows cut off from the air
+
+The owner saw, flying over Dalian Plant, the western mountains' shadow end at a hard line inside the
+third cascade, a line that moved with the camera and further out as the view tilted up. Each cascade
+reached up the sun only the camera's range (610 m there) beyond its sphere, so under the 22-degree
+sun nothing more than about 225 m above the receivers was drawn into it: the mountains' upper parts
+(416 m against ground at about 153 m) fell beyond the near plane. Every cascade now also reaches far
+enough that the heightfield's highest point (scanned once per load) plus 60 m for what stands on it
+lies inside it, rounded up to 50 m, at most 2.5 km (was 1.5 km). Dalian's log: depth ranges 886,
+1038, 1302 and 2108 m, ground top 418 m. The raster bias's clamp is a share of the depth range, so it
+widens to about half a metre in the middle cascades. Checked by the owner in flight at the same spot.
