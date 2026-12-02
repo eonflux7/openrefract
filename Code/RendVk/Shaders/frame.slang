@@ -1,7 +1,7 @@
 // rend-rewrite M2.3, M3.4, M5.2: the 3D scene's frame constants (Scene/Scene.cpp, FrameConstants), imported by
 // the shaders that draw into the scene. They live in the frame's transient memory and are read
-// through the bindless table: a pass gets the buffer index and byte offset (scene::frame()) in its
-// push constants. Since M5.2 it holds the air hook too (air); since M5.4 the wind; since M5.8 the
+// through the bindless table as a uniform buffer (since M6.11): a pass gets the uniform-buffer index
+// (scene::frame()) in its push constants. Since M5.2 it holds the air hook too (air); since M5.4 the wind; since M5.8 the
 // view's froxel grid and the decals the surfaces apply (decal.slang); since M5.9 what the particles
 // draw with (particledraw.slang); since M5.11 what the water draws with (water.slang) and the air's
 // form for it (airWater); since M6.4 what the motion vectors need (sceneMotion); since M6.6 the sun's
@@ -71,9 +71,15 @@ public struct FrameConstants
     public FogFrame fog;
 };
 
-public FrameConstants loadFrame(uint buffer, uint offset)
+// The frame constants as uniform buffers (M6.11): the bindless table's binding 8 holds the transient
+// blocks in 256-byte steps (Gfx/DeviceImpl.h, kBindingUniforms), in the storage buffers' layout.
+// Read from a uniform buffer, the values stay in the GPU's constant banks instead of registers.
+[[vk::binding(8, 0)]] ConstantBuffer<FrameConstants, ScalarDataLayout> g_frames[];
+
+// The frame constants at uniform-buffer index `frame` (scene::FrameRef::buffer); `offset` is unused.
+public FrameConstants loadFrame(uint frame, uint offset)
 {
-    return g_buffers[buffer].Load<FrameConstants>(offset);
+    return g_frames[frame];
 }
 
 public float4 worldToClip(FrameConstants f, float3 world)
@@ -105,14 +111,11 @@ public float2 sceneMotion(FrameConstants f, float4 position, float4 previousClip
     return now - before;
 }
 
-// The byte offset of FrameConstants::temporal.
-static const uint kFrameTemporalOffset = 240;
-
 // The dither's offset this frame alone (FrameConstants::temporal.z), read without the rest of the
 // constants, for the passes that only discard.
-public float frameDitherOffset(uint buffer, uint offset)
+public float frameDitherOffset(uint frame, uint offset)
 {
-    return g_buffers[buffer].Load<float>(offset + kFrameTemporalOffset + 8);
+    return g_frames[frame].temporal.z;
 }
 
 // The depth of `world` along the view (worldToView's z), metres.

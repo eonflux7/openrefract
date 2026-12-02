@@ -326,6 +326,9 @@ enum class VertexElement : uint8_t
     unused = 17,    // no data: reads as 0, 0, 0, 1
 };
 
+// The most a TransientAllocation's uniform buffer reaches (every GPU's maxUniformBufferRange allows it).
+constexpr uint32_t kUniformRangeBytes = 65536;
+
 // Memory for the frame being built (Device::transient).
 struct TransientAllocation
 {
@@ -333,6 +336,9 @@ struct TransientAllocation
     uint64_t address = 0;  // GPU address of the same bytes
     Buffer buffer;         // the block holding them, for binding as vertex, index or indirect data
     uint64_t offset = 0;   // their offset in `buffer`
+    // The bindless table's uniform-buffer index (binding 8) that starts at these bytes and reaches 64
+    // KiB or the block's end; 0 if none does (an allocation not aligned to 256 bytes) (M6.11).
+    uint32_t uniform = 0;
     explicit operator bool() const { return data != nullptr; }
 };
 

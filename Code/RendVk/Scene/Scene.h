@@ -177,12 +177,12 @@ float retailLux();
 float ev100();
 void setEv100(float ev100);
 
-// The frame constants of the open scene, as a bindless buffer index and a byte offset in it
-// (Shaders/frame.slang, loadFrame). Valid while the scene pass is open.
+// The frame constants of the open scene, as the bindless table's uniform-buffer index (M6.11,
+// Shaders/frame.slang, loadFrame); 0 if there are none. Valid while the scene pass is open.
 struct FrameRef
 {
-    uint32_t buffer = 0;
-    uint32_t offset = 0;
+    uint32_t buffer = 0;  // the uniform-buffer index
+    uint32_t offset = 0;  // its byte offset in the transient block; the shaders do not read it
 };
 
 // Starts the frame's scene: ends a pass the D3D9 stand-in left open, makes or resizes the targets,

@@ -32,6 +32,11 @@ bool check(VkResult r, const char* what);
 
 constexpr uint32_t kFramesInFlight = 2;
 
+// Transient memory read as uniform buffers (M6.11, Device::transient): every kUniformStride bytes of
+// a block's first kTransientUniformBytes has a uniform-buffer descriptor of its own.
+constexpr uint32_t kUniformStride = 256;
+constexpr uint64_t kTransientUniformBytes = 4ull << 20;
+
 // The bindless table's bindings (Bindless.cpp, Shaders/bindless.slang). The texture bindings share
 // one index space: a texture's index is written into the binding of its view type only.
 enum TableBinding : uint32_t
@@ -44,8 +49,9 @@ enum TableBinding : uint32_t
     kBindingBuffers = 5,
     kBindingStorage = 6,  // storage textures, one entry per mip (M4.2)
     kBindingCompareSamplers = 7,  // the samplers again, for comparison sampling (M6.6)
+    kBindingUniforms = 8,  // the transient blocks as uniform buffers, one entry per 256 bytes (M6.11)
     kTextureBindings = 4,
-    kTableBindings = 8,
+    kTableBindings = 9,
 };
 
 // Every pipeline uses one layout: the table as set 0 and this many bytes of push constants,
@@ -255,6 +261,8 @@ struct Device::Impl
         size_t transientBlock = 0;   // the block being filled
         uint64_t transientUsed = 0;  // bytes used in that block
         uint64_t transientBytes = 0; // bytes handed out this frame
+        // Per block, the uniform-buffer index of its first 256 bytes (addUniformBlock); 0 if none.
+        std::vector<uint32_t> transientUniforms;
     };
 
     SDL_Window* window = nullptr;
@@ -335,6 +343,8 @@ struct Device::Impl
     VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
     uint32_t tableTextures = 0;  // entries in each texture binding
     uint32_t tableBuffers = 0;
+    uint32_t tableUniforms = 0;
+    uint32_t nextUniform = 1;  // the next free uniform-buffer index; 0 is never handed out
     uint32_t tableSamplers = 0;
     uint32_t tableStorage = 0;
     uint32_t nextTextureDescriptor = 1;  // index 0 is the placeholder
@@ -461,6 +471,10 @@ struct Device::Impl
     uint32_t addStorage(VkImageView view);  // 0 if the table is full
     void removeTexture(uint32_t index, uint32_t binding);
     void removeBuffer(uint32_t index);
+    // Writes uniform-buffer descriptors for the first kTransientUniformBytes of a transient block,
+    // one per kUniformStride bytes, each reaching to kUniformRangeBytes or the block's end; returns the first
+    // one's index, or 0 when the table has no room left (logged once).
+    uint32_t addUniformBlock(VkBuffer buffer, uint64_t size);
     void removeStorage(uint32_t index);
     int addSampler(const SamplerDesc& desc);  // the table index, or -1 after logging why
     VkSampler makeSampler(const SamplerDesc& desc);  // null after logging why

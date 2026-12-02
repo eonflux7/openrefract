@@ -20,6 +20,8 @@ module bindless;
 [[vk::binding(7, 0)]] public SamplerComparisonState g_compareSamplers[];
 [[vk::binding(5, 0)]] public ByteAddressBuffer g_buffers[];
 [[vk::binding(6, 0)]] public WTexture2D<float4> g_storage[];
+// Binding 8 (M6.11) holds the transient blocks as uniform buffers, one entry per 256 bytes; frame.slang
+// declares it with the frame constants' type (g_frames).
 
 // Vertex pulling (M2.4). Geometry lives in the device's pool (Gfx/Device.h, allocate): a vertex
 // shader gets a range's buffer index and offset from its push constants or a material record and

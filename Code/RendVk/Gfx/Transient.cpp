@@ -59,7 +59,8 @@ TransientAllocation Device::transient(uint64_t size, uint32_t alignment)
         return TransientAllocation();
 
     Impl::Frame& f = d.frames[d.frameIndex];
-    auto take = [&](Buffer block, uint64_t at) {
+    auto take = [&](size_t index, uint64_t at) {
+        const Buffer block = f.transientBlocks[index];
         const BufferRecord& r = *d.buffers.get(block);
         f.transientUsed = at + size;
         f.transientBytes += size;
@@ -69,6 +70,9 @@ TransientAllocation Device::transient(uint64_t size, uint32_t alignment)
         a.address = r.address + at;
         a.buffer = block;
         a.offset = at;
+        const uint32_t uniforms = f.transientUniforms[index];
+        if (uniforms && at % kUniformStride == 0 && at < kTransientUniformBytes)
+            a.uniform = uniforms + static_cast<uint32_t>(at / kUniformStride);
         return a;
     };
     while (f.transientBlock < f.transientBlocks.size())
@@ -76,7 +80,7 @@ TransientAllocation Device::transient(uint64_t size, uint32_t alignment)
         const Buffer block = f.transientBlocks[f.transientBlock];
         const uint64_t at = (f.transientUsed + alignment - 1) & ~uint64_t(alignment - 1);
         if (at + size <= d.buffers.get(block)->size)
-            return take(block, at);
+            return take(f.transientBlock, at);
         ++f.transientBlock;
         f.transientUsed = 0;
     }
@@ -91,11 +95,12 @@ TransientAllocation Device::transient(uint64_t size, uint32_t alignment)
     if (!block)
         return TransientAllocation();
     f.transientBlocks.push_back(block);
+    f.transientUniforms.push_back(d.addUniformBlock(d.buffers.get(block)->buffer, desc.size));
     f.transientBlock = f.transientBlocks.size() - 1;
     if (f.transientBlocks.size() > 1)
         logf("transient: frame slot %u grows to %zu blocks (%llu bytes this frame)", d.frameIndex,
              f.transientBlocks.size(), static_cast<unsigned long long>(f.transientBytes + size));
-    return take(block, 0);
+    return take(f.transientBlock, 0);
 }
 
 } // namespace gfx

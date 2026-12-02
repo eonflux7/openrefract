@@ -33,6 +33,8 @@ constexpr uint32_t kWantedTextures = 16384;  // per texture binding
 constexpr uint32_t kWantedBuffers = 8192;
 constexpr uint32_t kWantedSamplers = 256;
 constexpr uint32_t kWantedStorage = 1024;
+// Uniform buffers: the transient blocks' 256-byte steps, 16 blocks of 4 MiB.
+constexpr uint32_t kWantedUniforms = 16 * uint32_t(kTransientUniformBytes / kUniformStride) + 1;
 // Below these the GPU is refused.
 constexpr uint32_t kMinTextures = 1024;
 constexpr uint32_t kMinBuffers = 1024;
@@ -101,8 +103,10 @@ bool Device::Impl::createTable()
                               props.properties.limits.maxSamplerAllocationCount});
     tableStorage = std::min({kWantedStorage, p12.maxDescriptorSetUpdateAfterBindStorageImages,
                              p12.maxPerStageDescriptorUpdateAfterBindStorageImages});
-    const uint64_t resources =
-        uint64_t(tableTextures) * kTextureBindings + tableBuffers + 2 * uint64_t(tableSamplers) + tableStorage;
+    tableUniforms = std::min({kWantedUniforms, p12.maxDescriptorSetUpdateAfterBindUniformBuffers,
+                              p12.maxPerStageDescriptorUpdateAfterBindUniformBuffers});
+    const uint64_t resources = uint64_t(tableTextures) * kTextureBindings + tableBuffers +
+                               2 * uint64_t(tableSamplers) + tableStorage + tableUniforms;
     if (tableTextures < kMinTextures || tableBuffers < kMinBuffers || tableSamplers < kMinSamplers ||
         tableStorage < kMinStorage || resources > p12.maxPerStageUpdateAfterBindResources)
     {
@@ -133,6 +137,8 @@ bool Device::Impl::createTable()
     bindings[kBindingBuffers].descriptorCount = tableBuffers;
     bindings[kBindingStorage].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     bindings[kBindingStorage].descriptorCount = tableStorage;
+    bindings[kBindingUniforms].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    bindings[kBindingUniforms].descriptorCount = tableUniforms;
 
     VkDescriptorSetLayoutBindingFlagsCreateInfo flagInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
     flagInfo.bindingCount = kTableBindings;
@@ -150,11 +156,12 @@ bool Device::Impl::createTable()
         {VK_DESCRIPTOR_TYPE_SAMPLER, 2 * tableSamplers},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, tableBuffers},
         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, tableStorage},
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, tableUniforms},
     };
     VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
     poolInfo.maxSets = 1;
-    poolInfo.poolSizeCount = 4;
+    poolInfo.poolSizeCount = 5;
     poolInfo.pPoolSizes = sizes;
     if (!check(vkCreateDescriptorPool(device, &poolInfo, nullptr, &tablePool), "vkCreateDescriptorPool"))
         return false;
@@ -464,6 +471,38 @@ void Device::Impl::removeBuffer(uint32_t index)
     writeBuffer(device, table, index, placeholderBuffer);
     if (index != 0)
         freeBufferDescriptors.push_back(index);
+}
+
+uint32_t Device::Impl::addUniformBlock(VkBuffer buffer, uint64_t size)
+{
+    const uint64_t covered = std::min(size, kTransientUniformBytes);
+    const uint32_t count = static_cast<uint32_t>(covered / kUniformStride);
+    if (count == 0 || nextUniform + count > tableUniforms)
+    {
+        static bool logged = false;
+        if (!logged)
+            logf("the bindless table has no uniform-buffer entries left for a transient block (%u of %u used)",
+                 nextUniform, tableUniforms);
+        logged = true;
+        return 0;
+    }
+    const uint32_t first = nextUniform;
+    nextUniform += count;
+    std::vector<VkDescriptorBufferInfo> infos(count);
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        const uint64_t at = uint64_t(i) * kUniformStride;
+        infos[i] = VkDescriptorBufferInfo{buffer, at, std::min<uint64_t>(kUniformRangeBytes, size - at)};
+    }
+    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    write.dstSet = table;
+    write.dstBinding = kBindingUniforms;
+    write.dstArrayElement = first;
+    write.descriptorCount = count;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    write.pBufferInfo = infos.data();
+    vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+    return first;
 }
 
 void Device::Impl::bindTable(VkCommandBuffer cmd, VkPipelineBindPoint point) const

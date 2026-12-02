@@ -65,7 +65,7 @@ struct FrameConstants
 static_assert(sizeof(FrameConstants) == 656 + sizeof(shadow::gpu::ShadowFrame) + sizeof(lights::gpu::LocalLightFrame) +
                                             sizeof(fog::gpu::FogFrame),
               "FrameConstants matches frame.slang");
-static_assert(offsetof(FrameConstants, temporal) == 240, "frame.slang, kFrameTemporalOffset");
+static_assert(sizeof(FrameConstants) <= gfx::kUniformRangeBytes, "FrameConstants fits a uniform buffer (frame.slang)");
 
 // Shaders/scene.slang, Push.
 struct Push
@@ -560,7 +560,7 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     }
 
     const gfx::TransientAllocation constants = device->transient(sizeof(FrameConstants), 256);
-    if (!constants)
+    if (!constants.uniform)
         return nullptr;  // logged by the graphics layer
     // The motion (M6.4): this frame continues the last one unless the scene was not drawn lately or
     // the camera jumped; the anti-aliasing's setting is applied and its jitter advanced first.
@@ -640,7 +640,7 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
         0.2126f * l.sunIlluminance[0] + 0.7152f * l.sunIlluminance[1] + 0.0722f * l.sunIlluminance[2];
     const float displayScale = sunLuminance / 3.14159265f * exposure;
     std::memcpy(constants.data, &f, sizeof(f));
-    s.frame.buffer = device->descriptor(constants.buffer);
+    s.frame.buffer = constants.uniform;
     s.frame.offset = static_cast<uint32_t>(constants.offset);
     s.view = view;
 
@@ -738,14 +738,14 @@ FrameRef bakeFrame(const View& view, uint32_t width, uint32_t height)
     if (!device)
         return out;
     const gfx::TransientAllocation constants = device->transient(sizeof(FrameConstants), 256);
-    if (!constants)
+    if (!constants.uniform)
         return out;  // logged by the graphics layer
     FrameConstants f{};
     writeCamera(f, view, width, height);
     std::memcpy(f.previousViewProjection, f.viewProjection, sizeof(f.previousViewProjection));
     f.light = s.light;
     std::memcpy(constants.data, &f, sizeof(f));
-    out.buffer = device->descriptor(constants.buffer);
+    out.buffer = constants.uniform;
     out.offset = static_cast<uint32_t>(constants.offset);
     return out;
 }
@@ -758,7 +758,7 @@ FrameRef viewFrame(const View& view, uint32_t width, uint32_t height)
     if (!device)
         return out;
     const gfx::TransientAllocation constants = device->transient(sizeof(FrameConstants), 256);
-    if (!constants)
+    if (!constants.uniform)
         return out;  // logged by the graphics layer
     FrameConstants f{};
     writeCamera(f, view, width, height);
@@ -767,7 +767,7 @@ FrameRef viewFrame(const View& view, uint32_t width, uint32_t height)
     f.wind = s.wind;
     f.previousWind = s.wind;
     std::memcpy(constants.data, &f, sizeof(f));
-    out.buffer = device->descriptor(constants.buffer);
+    out.buffer = constants.uniform;
     out.offset = static_cast<uint32_t>(constants.offset);
     return out;
 }
@@ -780,7 +780,7 @@ bool overlay(const View& view, FrameRef& out)
     if (!cmd)
         return false;
     const gfx::TransientAllocation constants = device->transient(sizeof(FrameConstants), 256);
-    if (!constants)
+    if (!constants.uniform)
         return false;  // logged by the graphics layer
     FrameConstants f;
     writeCamera(f, view, s.width, s.height);
@@ -810,7 +810,7 @@ bool overlay(const View& view, FrameRef& out)
     f.localLights = s.localLights;
     f.fog = s.fog;
     std::memcpy(constants.data, &f, sizeof(f));
-    out.buffer = device->descriptor(constants.buffer);
+    out.buffer = constants.uniform;
     out.offset = static_cast<uint32_t>(constants.offset);
     // Since M5.9 the overlay draws over a depth of its own, cleared to the far plane (reverse-Z), in a
     // pass of its own: the world's depth stays as the world left it.

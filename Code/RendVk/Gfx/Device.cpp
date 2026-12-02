@@ -167,6 +167,8 @@ struct Features
         v12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
         v12.descriptorBindingStorageBufferUpdateAfterBind = VK_TRUE;
         v12.descriptorBindingStorageImageUpdateAfterBind = VK_TRUE;
+        v12.descriptorBindingUniformBufferUpdateAfterBind = VK_TRUE;  // the frame constants (M6.11)
+        v12.scalarBlockLayout = VK_TRUE;  // uniform buffers in the storage buffers' layout (M6.11)
         v12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
         v12.bufferDeviceAddress = VK_TRUE;
         v12.drawIndirectCount = VK_TRUE;
@@ -194,6 +196,8 @@ struct Features
         if (!v12.descriptorBindingSampledImageUpdateAfterBind) return "descriptorBindingSampledImageUpdateAfterBind";
         if (!v12.descriptorBindingStorageBufferUpdateAfterBind) return "descriptorBindingStorageBufferUpdateAfterBind";
         if (!v12.descriptorBindingStorageImageUpdateAfterBind) return "descriptorBindingStorageImageUpdateAfterBind";
+        if (!v12.descriptorBindingUniformBufferUpdateAfterBind) return "descriptorBindingUniformBufferUpdateAfterBind";
+        if (!v12.scalarBlockLayout) return "scalarBlockLayout";
         if (!v12.shaderSampledImageArrayNonUniformIndexing) return "shaderSampledImageArrayNonUniformIndexing";
         if (!v12.bufferDeviceAddress) return "bufferDeviceAddress";
         if (!v12.drawIndirectCount) return "drawIndirectCount";
