@@ -110,5 +110,50 @@ highest (from run `m611-ubo`, poses rebuilt from the scripts), and on Dalian Pla
 the fight after spawning. About 2 min 50 s for the suite against 8.5 min for `--suite timing`;
 for comparing builds while tuning. The fly-overs and the firefight stay the done check.
 
-Left: a full `--suite timing` run on this state to check the target; the far cascade and the
-water as the next parts if it is not met.
+### 2026-12-02 — done
+
+`--suite timing` on this state (Release, 1920x1080, RTX 2060, SMAA T2x, sun shadows and lights high;
+runs `20261202-165519-m611-check` and, for the firefight, `20261202-170324-m611-check-fight`: the
+first firefight's spawn clicks came before the spawn screen took them and the bots fought without
+it, so it was run again). Interval p50 / p95, against the morning's baseline:
+
+| Run | Baseline | Now | GPU now |
+| --- | -------- | --- | ------- |
+| Dalian Plant fly-over | 8.70 / 12.93 | 5.44 / 7.20 | 5.39 / 7.02 |
+| FuShe Pass fly-over | 11.05 / 14.36 | 6.54 / 8.12 | 6.52 / 7.79 |
+| Strike at Karkand fly-over | 9.09 / 12.11 | 5.30 / 6.48 | 5.28 / 6.16 |
+| Dragon Valley fly-over | 9.20 / 12.33 | 6.47 / 8.45 | 6.42 / 8.12 |
+| Firefight, Dalian Plant | 12.15 / 14.22 | 7.06 / 8.28 | 6.99 / 8.00 |
+
+The target holds on every run, with 1.5 to 3.5 ms to spare at p95; the firefight's p99 is 9.40 ms.
+
+Each system's part, ms p50 / p95 of the per-frame sums. GPU: the ground's draw; the scene pass less
+the ground (the GPU scene's meshes, foliage, impostors and particles' opaque parts); sun shadows
+(the four cascades, their culling and ground selection); local lights (their views and faces;
+listed lights are rare in these daytime runs, see M6.7 for Clean Sweep's lamps); water (the
+surface and the wave cascades); blended and overlay; post-production and anti-aliasing (bloom,
+tonemap, SMAA T2x, sharpening); culling, sorting and the other compute (scatter, glare visibility,
+froxel and decal binning, particle simulation). CPU: the world (the renderer's part of the frame),
+inside it the object drawer's walk and the GPU scene's culling, and the particles.
+
+| Run | Ground | Scene less ground | Sun shadows | Local lights | Water | Blended, overlay | Post, AA | Compute |
+| --- | ------ | ----------------- | ----------- | ------------ | ----- | ---------------- | -------- | ------- |
+| Dalian Plant | 1.39 / 2.52 | 0.54 / 1.84 | 0.83 / 1.96 | 0 / 0 | 0.10 / 0.79 | 0.02 / 0.06 | 0.71 / 0.93 | 0.21 / 0.28 |
+| FuShe Pass | 1.45 / 2.60 | 1.19 / 2.20 | 1.34 / 1.95 | 0 / 0 | 0.10 / 0.17 | 0.03 / 0.06 | 0.81 / 0.98 | 0.29 / 0.33 |
+| Strike at Karkand | 0.92 / 1.97 | 1.27 / 2.13 | 1.13 / 1.44 | 0 / 0 | 0.08 / 0.14 | 0.03 / 0.06 | 0.64 / 0.82 | 0.33 / 0.39 |
+| Dragon Valley | 1.40 / 2.06 | 1.23 / 2.45 | 1.38 / 2.10 | 0 / 0 | 0.18 / 0.72 | 0.02 / 0.05 | 0.80 / 0.96 | 0.20 / 0.24 |
+| Firefight | 2.23 / 2.37 | 1.25 / 1.95 | 1.25 / 1.61 | 0 / 0 | 0.20 / 0.25 | 0.07 / 0.12 | 0.82 / 0.85 | 0.32 / 0.36 |
+
+| Run | CPU world | Object drawer | GPU scene cull | Particles |
+| --- | --------- | ------------- | -------------- | --------- |
+| Dalian Plant | 1.36 / 2.03 | 0.31 / 0.68 | 0.09 / 0.15 | 0.01 / 0.02 |
+| FuShe Pass | 1.59 / 2.30 | 0.57 / 0.91 | 0.08 / 0.14 | 0.04 / 0.07 |
+| Strike at Karkand | 1.41 / 1.97 | 0.45 / 0.76 | 0.08 / 0.11 | 0.04 / 0.05 |
+| Dragon Valley | 1.67 / 2.59 | 0.51 / 0.94 | 0.08 / 0.15 | 0.01 / 0.02 |
+| Firefight | 1.82 / 2.30 | 0.68 / 0.93 | 0.22 / 0.33 | 0.05 / 0.07 |
+
+The ground is still the largest GPU part, with the sun's cascades next (the far cascade 0.4 to 0.7 ms
+p50). Left unused because the target holds: the cascades in D16, the far cascade redrawn less often
+or from cached static casters (M6.6), the per-light shading cost and Clean Sweep's movers (M6.7),
+occlusion culling (stays in M7), and dropping the ground selection's lit/unlit split, which nothing
+needs now. The quality numbers of M6.6 and M6.7 stay as they are for the video options (M6.12).

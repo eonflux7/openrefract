@@ -3016,3 +3016,10 @@ Newest last. A decision that replaces an earlier one says so.
   tuned for a good look on every level rather than retail parity (over plain AgX, flat and
   desaturated, and Khronos PBR Neutral, weaker on the bright range M7's auto exposure brings); one
   global EV100, a level's own only if it needs it (owner decision).
+- 2026-12-02: Frame budget (M6.11). Met with three changes, no feature cut: the frame constants are
+  read from uniform buffers (the bindless table's binding 8 covers the transient blocks in 256-byte
+  steps; lit surface shaders went from about 254 registers to 128), the ground's terrain blocks are
+  copied into a uniform buffer each frame and every ground node draws through the lit pipeline, and
+  the ground draws after the GPU scene's opaque bucket so it is not shaded under what covers it. The
+  owner swapped M6.11 and M6.12 first, so the video options wire the tuned qualities. Short budget
+  views (`--suite budget`) are for comparing builds; the fly-overs and the firefight stay the check.
