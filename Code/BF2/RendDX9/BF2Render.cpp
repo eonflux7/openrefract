@@ -101,6 +101,8 @@
 #include "../../RendVk/Adapter/Decals.h"      // rend-rewrite: the decals' frame call (M5.8)
 #include "../../RendVk/Adapter/Lights.h"      // rend-rewrite: the lights' frame call (M6.7)
 #include "../../RendVk/Adapter/Fog.h"         // rend-rewrite: the fog's frame call (M6.8)
+#include "../../RendVk/Adapter/Flare.h"       // rend-rewrite: the flare's frame call (M6.9)
+#include "../../RendVk/Glare/Glare.h"         // rend-rewrite: the glare sprites' clock and draw (M6.9)
 #include "../../RendVk/Particle/Particle.h"  // rend-rewrite: the particles' clock and frame counts (M5.9)
 #include "../../RendVk/Water/Water.h"        // rend-rewrite: the water's clock, pass and frame counts (M5.11)
 #endif
@@ -2584,8 +2586,7 @@ bool Renderer::renderFrame(double time, float deltaTime)
             // not null-test the SkyDome global; this function guards it like its other sky calls.
             if (sw(1714) && sw(1715) && geom::g_SkyDome)
             {
-#if defined(BF2_REND_VK)   // rend-rewrite M2.6: the flare mesh has no D3D9 buffers; the flare is M4
-                ::rendvk::scene::skip("SkyDome pass 2 (sun flare)", "M6");
+#if defined(BF2_REND_VK)   // rend-rewrite M6.9: the flare draws in the scene, handed over by pass 1
 #else
                 typedef void (__thiscall* SkyFn)(void*, int);
                 reinterpret_cast<SkyFn>((*reinterpret_cast<void***>(geom::g_SkyDome))[42])(

@@ -2303,6 +2303,12 @@ bool layer(InstanceId id, Layer& out)
     return true;
 }
 
+bool shown(InstanceId id)
+{
+    const Instance* const inst = instanceOf(id);
+    return inst && !inst->hidden;
+}
+
 bool sphere(InstanceId id, Sphere& out)
 {
     if (!instanceOf(id))

@@ -22,6 +22,7 @@
 #include "../Shadow/Shadow.h"
 #include "../Lights/Lights.h"
 #include "../Fog/Fog.h"
+#include "../Glare/Glare.h"
 #include "../Sky/Sky.h"
 #include "ParticleTest.h"
 #include "Spheres.h"
@@ -671,6 +672,8 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     }
     // The local lights binned into the grid (M6.7).
     lights::bin(*cmd, s.frame, f.froxel);
+    // The glare sprites' visibility against the depth the last frame left (M6.9).
+    glare::update(*cmd, view);
     // The heightfield's work after a load (its normals, M4.2), outside the pass too.
     heightfield::update(*cmd);
     // The ground's quadtree after a load, and the main view's node list (M4.4).
@@ -1096,6 +1099,7 @@ void prepare()
     compose::prepare();
     sky::prepare();
     lights::prepare();
+    glare::prepare();
 }
 
 const LightReach& lightReach()
@@ -1128,6 +1132,7 @@ void release()
     impostor::release();
     gpuscene::release();
     decal::release();
+    glare::release();
     froxel::release();
     overlay::release();
     ground::release();

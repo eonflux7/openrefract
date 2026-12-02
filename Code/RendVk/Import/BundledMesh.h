@@ -22,6 +22,7 @@
 
 #include "../GpuScene/GpuScene.h"
 #include "../Material/Material.h"
+#include "../Glare/Glare.h"
 
 #include <cstdint>
 #include <vector>
@@ -57,6 +58,21 @@ struct BundledPart
         uint32_t scenePart = ~0u;
     };
     std::vector<Level> levels;
+
+    // The box (min, max) around the vertices its indices reach, in their part's space; min above max
+    // for none (M6.9: an additive glow's square).
+    float bounds[6] = {1e30f, 1e30f, 1e30f, -1e30f, -1e30f, -1e30f};
+};
+
+// An additive glow of a bundled template (M6.9): one `alpha_one` material (retail's BMadditive), which
+// retail turns to face the camera about part 0's origin and fades by a ray to the camera. It becomes
+// a glare sprite (Glare/Glare.h) of its square's size at part 0's place.
+struct BundledGlow
+{
+    uint32_t geom = 0;
+    uint32_t part = 0;           // in BundledTemplate::parts
+    float centre[3] = {};        // its square's centre in part 0's space
+    float halfSize = 0.0f;       // half its square's larger side, metres
 };
 
 // A bundled template's import.
@@ -67,6 +83,7 @@ struct BundledTemplate
     std::vector<uint32_t> firstVariant;      // per geom: the variant of its lod 0
     std::vector<uint32_t> generatedVariant;  // per geom: the variant of its lod 0 with its levels
     std::vector<std::vector<float>> levelErrors;
+    std::vector<BundledGlow> glows;  // the additive glows, from bundledMaterials
 
     // Each part's bounds in its own space (six floats: min, max), over every vertex that names it;
     // a part no vertex names has an empty box (min above max).
@@ -83,6 +100,9 @@ struct BundledInstance
 {
     gpuscene::InstanceId id;
     std::vector<const float*> joints;  // the frame's joint matrices, reused
+    // The template's glows of geom `glowGeom` as glare sprites (M6.9), owned by the instance.
+    std::vector<glare::SpriteId> glows;
+    uint32_t glowGeom = ~0u;
 };
 
 // Where the file's vertex (m_vertexStride bytes) holds each element, from its vertex declaration;
@@ -119,7 +139,15 @@ void bundledMaterials(::dice::hfe::geom::BundledMeshTemplate& t);
 uint32_t bundledVariant(const ::dice::hfe::geom::BundledMeshTemplate& t, unsigned int geom, unsigned int lod,
                         bool chosen);
 
-// Removes the BundledMesh's scene instance. Called from ~BundledMesh.
+// The glow's texture (its material's colour map) as the device holds it now: its image may arrive
+// after the template has loaded. The null handle for none.
+gfx::Texture bundledGlowTexture(const BundledTemplate& imported, const BundledGlow& glow);
+
+// The luminance of a glow per unit of its texture's linear colour: as bright as an unlit additive
+// particle, a white texel as a white surface in retail's sun (scene::retailLux() / pi).
+float bundledGlowLuminance();
+
+// Removes the BundledMesh's scene instance and its glows. Called from ~BundledMesh.
 void bundledInstanceRelease(BundledInstance& instance);
 
 // Removes the template's scene mesh, destroys its material instances, gives its geometry back and

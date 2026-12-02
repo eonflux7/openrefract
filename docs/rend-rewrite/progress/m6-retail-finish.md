@@ -19,7 +19,7 @@ task can move as long as those come first.
 | M6.6  | [Sun shadows](m6/06-sun-shadows.md)                        | done   | M6.5               |
 | M6.7  | [Point lights](m6/07-point-lights.md)                      | done   | M6.6               |
 | M6.8  | [Fog and the draw range](m6/08-fog.md)                     | done   | M6.1               |
-| M6.9  | [The flare and the glows](m6/09-flare-glows.md)            | active | M6.8               |
+| M6.9  | [The flare and the glows](m6/09-flare-glows.md)            | done   | M6.8               |
 | M6.10 | [Post-production and exposure](m6/10-post-production.md)   | todo   | M6.4, M6.6 to M6.8 |
 | M6.11 | [Video options](m6/11-video-options.md)                    | todo   | M6.4, M6.6, M6.7   |
 | M6.12 | [Frame budget](m6/12-frame-budget.md)                      | todo   | M6.3 to M6.11      |

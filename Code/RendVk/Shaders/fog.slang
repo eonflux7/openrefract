@@ -83,6 +83,16 @@ public float3 fogSky(FogFrame g, float3 dir, float3 colour)
 {
     if (!fogActive(g))
         return colour;
-    const float t = smoothstep(0.0, max(g.window.y, 1e-4), dir.y);
+    const float t = fogSkyTransmittance(g, dir);
     return colour * t + fogLight(g, dir) * (1.0 - t);
+}
+
+// The share of what lies at infinity in the unit direction `dir` that the sky's band lets through
+// (fogSky): 0 at the horizon and below it, 1 above the band; 1 without fog. Since M6.9, for the glare
+// sprites at infinity (glare.slang).
+public float fogSkyTransmittance(FogFrame g, float3 dir)
+{
+    if (!fogActive(g))
+        return 1.0;
+    return smoothstep(0.0, max(g.window.y, 1e-4), dir.y);
 }

@@ -40,6 +40,11 @@ namespace {
 // covered vehicle keeps. [CHOSEN] by eye, until M6's ambient occlusion replaces it.
 constexpr float kRoofSky = 0.35f;
 
+// The share of a glow's half side over which its visibility is measured, and by which its test is
+// pulled towards the camera: about a light fixture's size (0.1 m for glow3). A larger disc pulled
+// further carries a ceiling light's test through a thin wall, and the light leaks. [CHOSEN]
+constexpr float kGlowTestShare = 0.05f;
+
 const Mat4& zeroMatrix()
 {
     return bundledMeshZeroMatrix();
@@ -92,6 +97,49 @@ bool worldBounds(const ::rendvk::retail::BundledTemplate& t, const float* const*
         any = true;
     }
     return any;
+}
+
+// The template's glows of geom `geom` as glare sprites owned by the instance (M6.9), at part 0's place:
+// retail's BMadditive turns each glow's square to face the camera about part 0's origin and draws
+// it, without a depth test, at full brightness while a ray from the camera reaches the mesh, fading
+// out once one does not. The sprite faces the camera, measures its visibility on the GPU and draws
+// while the instance is shown (Glare/Glare.h).
+void handOverGlows(const BundledMeshTemplate& t, unsigned int geom, ::rendvk::retail::BundledInstance& instance)
+{
+    namespace glare = ::rendvk::glare;
+    namespace retail = ::rendvk::retail;
+    const retail::BundledTemplate& imported = t.m_import;
+    if (instance.glowGeom != geom)
+    {
+        for (glare::SpriteId sprite : instance.glows)
+            glare::remove(sprite);
+        instance.glows.clear();
+        instance.glowGeom = geom;
+    }
+    if (imported.glows.empty())
+        return;
+    const float* const root = instance.joints[0];
+    size_t next = 0;
+    for (const retail::BundledGlow& glow : imported.glows)
+    {
+        if (glow.geom != geom)
+            continue;
+        glare::Desc d;
+        // The square's centre placed by part 0's matrix (row vectors).
+        for (int j = 0; j < 3; ++j)
+            d.position[j] = glow.centre[0] * root[j] + glow.centre[1] * root[4 + j] + glow.centre[2] * root[8 + j] +
+                            root[12 + j];
+        d.halfSize = glow.halfSize;
+        d.testRadius = glow.halfSize * kGlowTestShare;
+        d.texture = retail::bundledGlowTexture(imported, glow);
+        d.colour[0] = d.colour[1] = d.colour[2] = retail::bundledGlowLuminance();
+        d.owner = instance.id;
+        if (next < instance.glows.size())
+            glare::set(instance.glows[next], d);
+        else
+            instance.glows.push_back(glare::add(d));
+        ++next;
+    }
 }
 
 } // namespace
@@ -168,6 +216,7 @@ bool worldBounds(const ::rendvk::retail::BundledTemplate& t, const float* const*
             textureTransform(mesh->m_uvMatrices ? mesh->m_uvMatrices[i] : Mat4::getIdentity(), &transforms[i * 6]);
         gs::setTextureTransforms(instance.id, transforms, n);
     }
+    handOverGlows(*t, mesh->m_geomIndex, instance);
     return instance.id;
 }
 

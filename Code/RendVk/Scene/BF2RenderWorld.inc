@@ -15,7 +15,8 @@
 // flushes the transparency queue. The terrain draws through its
 // own world pass (Terrain/TerrainWorldPass.inc, M2.9) in retail's two places: the patches in one
 // pass at the first, the surrounding patches at the second. The sky dome draws after the world
-// queues and the roads, in retail's place (Sky/SkyDomeDraw.inc, M2.10). After the tonemap the
+// queues and the roads, in retail's place (Sky/SkyDomeDraw.inc, M2.10); the flare is handed over
+// in sky pass 1's place and the glare sprites draw after the blended draws (M6.9). After the tonemap the
 // back buffer's depth and stencil are cleared, as the D3D9 half's frame clear does, for the
 // overlays drawn after this half.
 //
@@ -43,6 +44,8 @@
             ::rendvk::particle::advance(static_cast<float>(m_frameTime));
             // The water's waves (M5.11) run on the same clock.
             ::rendvk::water::advance(static_cast<float>(m_frameTime));
+            // And the glare sprites' visibility (M6.9).
+            ::rendvk::glare::advance(static_cast<float>(m_frameTime));
 
             // The water clock, which the terrain's water reads (the D3D9 half advances it with the
             // Ra table's time).
@@ -169,12 +172,19 @@
             // transparent bucket's sort.
             if (sceneCommands && ::rendvk::scene::readDepth())
                 ::rendvk::gpuscene::draw(*sceneCommands, ::rendvk::gpuscene::Bucket::transparent);
-            ::rendvk::scene::skip("queue additive (the bundled glows)", "M6");
             ::rendvk::scene::skip("queue RSMTFogTransparentPass", "M6");
             if ((m_weatherManager || m_rainManager) && sw(1695))
                 ::rendvk::scene::skip("WeatherManager and RainManager::render", "not planned");
+            // The glare sprites (M6.9, Glare/Glare.h): sky pass 1 hands the sun flare over as one
+            // (Sky/SkyDomeFlareDraw.inc), hidden in a frame it does not; the bundled glows, retail's
+            // additive queue, are others, handed over with their meshes (Mesh/BundledMeshScene.cpp).
+            // They are added over the scene here, after the blended draws; retail's pass 2, which
+            // drew the flare after this half, does nothing.
+            ::rendvk::retail::flareFrame();
             if (sw(1714) && sw(1715) && geom::g_SkyDome)
-                ::rendvk::scene::skip("SkyDome pass 1 (sun flare)", "M6");
+                static_cast<geom::SkyDome*>(geom::g_SkyDome)->drawFlare(1);
+            if (sceneCommands)
+                ::rendvk::glare::draw(*sceneCommands);
             if (sw(1717) && g_PostProductionFrameWorkOwner
                 && (!m_postProductionNeedsActive || postProductionActive()))
                 ::rendvk::scene::skip("postProductionPass", "M6");

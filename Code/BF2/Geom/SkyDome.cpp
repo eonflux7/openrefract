@@ -28,6 +28,7 @@
 #include "../../RendVk/Scene/Scene.h"       // rend-rewrite: the dome draws into the scene
 #include "../../RendVk/Sky/Sky.h"
 #include "../../RendVk/Texture/Texture.h"
+#include "../../RendVk/Adapter/Flare.h"
 #endif
 
 #include <cmath>
@@ -1011,6 +1012,9 @@ void SkyDome::submitFlarePass()
 }
 
 
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Sky/SkyDomeFlareDraw.inc"   // rend-rewrite M6.9: a glare sprite
+#else
 // PE 0x10139900: primary table 0x1021D3A8 +0xA8.
 // Mode 1 draws flare occlusion, mode 2 draws the visible flare; nonpositive modes do nothing.
 // The underwater early return leaves the temporary far plane in place.
@@ -1221,6 +1225,7 @@ void SkyDome::drawFlare(int mode)
 
     view->setFarPlane(savedFarPlane);
 }
+#endif
 
 
 // Allocation failure reaches an unguarded queryInterface call.

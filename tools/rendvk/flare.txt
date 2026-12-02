@@ -1,0 +1,75 @@
+# rend-rewrite the flare and the glows (M6.9): Dalian Plant's sun flare (the sky light's direction,
+# yaw 325.5, pitch 21.6) in the open from above the plant, with retail's angle fade 14 and 30 degrees
+# off the view's axis; the sun behind three buildings, from 15 and 30 m behind each; and two buildings
+# whose glows are the rooms' ceiling lights, seen from outside in front (lights.txt's lamp views) and
+# from behind: the walls hide them (retail's ray let them leak through). HUD off.
+# Run through tools/rendvk/run.py. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ suite features
+#@ expect flare: towards
+#@ show flare:|glare:|BundledMesh import: glow
+timeout 300
+include join
+exec renderer.drawHud 0
+camera-fov 60
+
+phase open
+camera 0 260 0 325.5 21.6
+wait-frames 60
+capture sun-open
+wait-frames 2
+camera 0 260 0 340 21.6
+wait-frames 60
+capture sun-14
+wait-frames 2
+camera 0 260 0 355 21.6
+wait-frames 60
+capture sun-30
+wait-frames 2
+
+phase behind-buildings
+camera -32.1 146 -56.5 325.5 21.6
+wait-frames 60
+capture town-15
+wait-frames 2
+camera -24.2 146 -68 325.5 21.6
+wait-frames 60
+capture town-30
+wait-frames 2
+camera -215.1 158.5 -257.5 325.5 21.6
+wait-frames 60
+capture west-15
+wait-frames 2
+camera -207.2 158.5 -269 325.5 21.6
+wait-frames 60
+capture west-30
+wait-frames 2
+camera 77.9 145 -146.5 325.5 21.6
+wait-frames 60
+capture plant-15
+wait-frames 2
+camera 85.8 145 -158 325.5 21.6
+wait-frames 60
+capture plant-30
+wait-frames 2
+
+phase glows
+camera -214 157 -237 -134 -8
+wait-frames 60
+capture glows-west
+wait-frames 2
+camera -236 158 -258.5 46 -2
+wait-frames 60
+capture glows-west-behind
+wait-frames 2
+camera -30 150 -36 -132 -12
+wait-frames 60
+capture glows-town
+wait-frames 2
+camera -52.8 152 -58 48 -2
+wait-frames 60
+capture glows-town-behind
+wait-frames 2
+include quit

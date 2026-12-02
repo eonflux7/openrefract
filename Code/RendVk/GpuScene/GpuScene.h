@@ -211,6 +211,9 @@ void removeInstance(InstanceId instance);
 bool alive(InstanceId instance);
 // The layer a live instance draws in (since M6.7); false for a stale handle.
 bool layer(InstanceId instance, Layer& out);
+// Whether a live instance is shown (since M6.9: what owns a glare sprite); false for a stale or
+// hidden one.
+bool shown(InstanceId instance);
 bool alive(MeshId mesh);
 
 // Changes, each compared with what the scene holds. A transform set in a frame makes the transform

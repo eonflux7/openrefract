@@ -12,6 +12,7 @@
 #include "../Lod/Lod.h"
 #include "../Material/Standard.h"
 #include "../Mesh/Mesh.h"
+#include "../Scene/Scene.h"
 #include "../Texture/Formats.h"
 #include "../Texture/Texture.h"
 
@@ -128,7 +129,7 @@ struct Source
     bool normalGloss = false;  // else the normal map's alpha is, where its format has one
     float staticGloss = 0.15f; // else this constant, 0..1
     bool animated = false;     // `animated`: the texture coordinates are animated
-    bool additive = false;     // `alpha_one`: the additive glows, not drawn (below)
+    bool additive = false;     // `alpha_one`: the additive glows, glare sprites (M6.9)
     int kind = 0;
     bool brightnessKey = false;
     const char* colourPath = nullptr;
@@ -224,8 +225,8 @@ struct Totals
 Totals g_totals;
 
 // Makes the part's instance, or rebuilds the block of the one it has. The additive glows
-// (`alpha_one`: light coronas that retail fades by a visibility ray) are not drawn until the
-// flares are (M6).
+// (`alpha_one`: light coronas that retail fades by a visibility ray) get no instance: they are glare
+// sprites (M6.9, bundledMaterials).
 void translate(const geom::BundledMeshTemplate& t, BundledPart& part)
 {
     const Source s = readSource(*part.material, part.staticGloss);
@@ -395,6 +396,42 @@ void generateLevels(geom::BundledMeshTemplate& t, const uint16_t* indices, uint3
     lists.insert(lists.end(), generated.begin(), generated.end());
 }
 
+// The index in BundledTemplate::parts of geom `geom`'s first part (lod 0's first material).
+size_t geomFirstPart(const geom::BundledMeshTemplate& t, uint32_t geom)
+{
+    size_t first = 0;
+    for (size_t g = 0; g < geom && g < t.m_materials.size(); ++g)
+        for (size_t l = 0; l < t.m_materials[g].size(); ++l)
+            first += t.m_materials[g][l].size();
+    return first;
+}
+
+// Records an additive part as a glow: its square's centre and half its larger side. Retail turns the
+// square to face the camera, so a square that is not centred on part 0's origin, or not flat, is
+// logged once; it is drawn about its centre, which then stays put in the part's space.
+void addGlow(geom::BundledMeshTemplate& t, const BundledPart& part, uint32_t index, uint32_t geom)
+{
+    BundledGlow glow;
+    glow.geom = geom;
+    glow.part = index;
+    const float* const b = part.bounds;
+    float side = 0.0f, depth = 1e30f;
+    for (int k = 0; k < 3; ++k)
+    {
+        glow.centre[k] = 0.5f * (b[k] + b[3 + k]);
+        side = std::max(side, b[3 + k] - b[k]);
+        depth = std::min(depth, b[3 + k] - b[k]);
+    }
+    glow.halfSize = 0.5f * side;
+    const float offset = std::sqrt(glow.centre[0] * glow.centre[0] + glow.centre[1] * glow.centre[1] +
+                                   glow.centre[2] * glow.centre[2]);
+    if (offset > 0.01f * side || depth > 0.01f * side)
+        logf("%s: a glow that is not a flat square about its origin (centre %.2f/%.2f/%.2f, %.2f m deep); drawn "
+             "as a square of %.2f m about its centre", t.m_name.c_str(), glow.centre[0], glow.centre[1],
+             glow.centre[2], depth, side);
+    t.m_import.glows.push_back(glow);
+}
+
 } // namespace
 
 void bundledVertices(geom::BundledMeshTemplate& t, const BundledFileLayout& layout)
@@ -532,6 +569,22 @@ void bundledIndices(geom::BundledMeshTemplate& t, const uint16_t* indices, uint3
     if (strips)
         logf("%s: not a triangle list (primitive type %u); not drawn", t.m_name.c_str(), t.m_primitiveType);
 
+    // Each part's box over the vertices it reaches (M6.9: a glow's square), while the positions last.
+    if (imported.positions.size() >= 3ull * t.m_vertexCount)
+        for (BundledPart& part : imported.parts)
+            for (uint32_t i = part.firstIndex; i < part.firstIndex + part.indexCount; ++i)
+            {
+                const int64_t v = int64_t(part.vertexOffset) + indices[i];
+                if (v < 0 || uint64_t(v) >= t.m_vertexCount)
+                    continue;
+                const float* const p = &imported.positions[size_t(v) * 3];
+                for (int k = 0; k < 3; ++k)
+                {
+                    part.bounds[k] = std::min(part.bounds[k], p[k]);
+                    part.bounds[3 + k] = std::max(part.bounds[3 + k], p[k]);
+                }
+            }
+
     std::vector<uint16_t> lists;
     generateLevels(t, indices, count, lists);
     std::vector<float>().swap(imported.positions);
@@ -557,15 +610,29 @@ void bundledMaterials(geom::BundledMeshTemplate& t)
     if (imported.parts.empty())
         return;
     uint32_t standard = 0, additive = 0, failed = 0;
-    for (BundledPart& part : imported.parts)
+    imported.glows.clear();
+    // The parts' geoms, in the material tree's order.
+    std::vector<uint32_t> geomOf;
+    for (size_t g = 0; g < t.m_materials.size(); ++g)
+        for (size_t l = 0; l < t.m_materials[g].size(); ++l)
+            geomOf.insert(geomOf.end(), t.m_materials[g][l].size(), static_cast<uint32_t>(g));
+    for (size_t p = 0; p < imported.parts.size(); ++p)
     {
+        BundledPart& part = imported.parts[p];
         if (!part.material)
             continue;
         translate(t, part);
         if (part.instance)
             ++standard;
         else if (part.material->m_state && part.material->m_state->m_alphaOne)
+        {
             ++additive;
+            // A glow: retail draws the lod-0 material only when that lod is drawn; the scene draws lod 0
+            // with its levels (decision 10), so the lod-0 glows stand for the geom.
+            if (p < geomOf.size() && part.bounds[0] <= part.bounds[3] &&
+                p < geomFirstPart(t, geomOf[p]) + t.m_materials[geomOf[p]][0].size())
+                addGlow(t, part, static_cast<uint32_t>(p), geomOf[p]);
+        }
         else
             ++failed;
     }
@@ -575,16 +642,25 @@ void bundledMaterials(geom::BundledMeshTemplate& t)
     g_totals.standard += standard;
     g_totals.additive += additive;
     g_totals.failed += failed;
-    ::renddx9abi::logf("BundledMesh import: %s -> %u standard, %u additive (not drawn), %u not made; totals %u "
+    ::renddx9abi::logf("BundledMesh import: %s -> %u standard, %u additive (%u glows), %u not made; totals %u "
                        "templates, %u, %u, %u",
-                       t.m_name.c_str(), standard, additive, failed, g_totals.templates, g_totals.standard,
-                       g_totals.additive, g_totals.failed);
-    static bool additiveLogged = false;
-    if (additive && !additiveLogged)
-    {
-        additiveLogged = true;
-        logf("bundled additive glows (alpha_one, retail's BMadditive) are not drawn yet (M6) (logged once)");
-    }
+                       t.m_name.c_str(), standard, additive, static_cast<unsigned int>(imported.glows.size()), failed,
+                       g_totals.templates, g_totals.standard, g_totals.additive, g_totals.failed);
+}
+
+gfx::Texture bundledGlowTexture(const BundledTemplate& imported, const BundledGlow& glow)
+{
+    if (glow.part >= imported.parts.size() || !imported.parts[glow.part].material)
+        return gfx::Texture();
+    const geom::BundledMeshState* const state = imported.parts[glow.part].material->m_state;
+    if (!state || state->m_textures.empty() || !state->m_textures[0])
+        return gfx::Texture();
+    return texture::of(state->m_textures[0]);
+}
+
+float bundledGlowLuminance()
+{
+    return scene::retailLux() / 3.14159265f;
 }
 
 uint32_t bundledVariant(const geom::BundledMeshTemplate& t, unsigned int geom, unsigned int lod, bool chosen)
@@ -599,6 +675,10 @@ uint32_t bundledVariant(const geom::BundledMeshTemplate& t, unsigned int geom, u
 
 void bundledInstanceRelease(BundledInstance& instance)
 {
+    for (glare::SpriteId sprite : instance.glows)
+        glare::remove(sprite);
+    std::vector<glare::SpriteId>().swap(instance.glows);
+    instance.glowGeom = ~0u;
     gpuscene::removeInstance(instance.id);
     instance.id = gpuscene::InstanceId();
     std::vector<const float*>().swap(instance.joints);
@@ -617,6 +697,7 @@ void bundledRelease(geom::BundledMeshTemplate& t)
     std::vector<uint32_t>().swap(imported.generatedVariant);
     std::vector<std::vector<float>>().swap(imported.levelErrors);
     std::vector<float>().swap(imported.partBounds);
+    std::vector<BundledGlow>().swap(imported.glows);
     std::vector<float>().swap(imported.positions);
     mesh::release(t.m_gpuGeometry);
     live().erase(&t);

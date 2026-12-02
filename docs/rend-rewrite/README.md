@@ -789,8 +789,8 @@ code that knows the bundled technique names and texture slots.
   127/255, or, for the `alpha_test` with `colormapgloss` techniques, cut by the colour's brightness
   at 15/255, retail's colour-keyed test (`alphaFromBrightness`). `animated` techniques animate
   their texture coordinates (set 0 plus set 1 through the instance's texture transforms). The
-  `alpha_one` additive glows (light coronas retail fades by a visibility ray, `BMadditive`) are not
-  drawn until the flares are (M6). Environment maps are dropped (decision 8), and so are the
+  `alpha_one` additive glows (light coronas retail fades by a visibility ray, `BMadditive`) are
+  glare sprites since M6.9 (Glare sprites below). Environment maps are dropped (decision 8), and so are the
   SpecularLUT and the cockpit's static sun.
 - **The touch** (`Mesh/BundledMeshDraw.inc`, the Vulkan `BundledMesh::draw`, and
   `Mesh/BundledMeshScene.cpp`) keeps retail's early outs, the height probe every other frame, the
@@ -1587,7 +1587,8 @@ retail places it (its rotation, scale and position, then the camera's rotation o
 with the scene's projection. Depth is the one deliberate change: retail projects the dome with a
 far plane of 2500 and tests it against the world's depth; here it sits on the far plane (depth 0 in
 reverse-Z), tested and not written, so it fills exactly the pixels the world left empty. The sun
-flare (`drawFlare` passes 1 and 2, with its occlusion query) is M6.
+flare (`drawFlare` passes 1 and 2, with its occlusion query) is a glare sprite since M6.9 (Glare
+sprites below).
 
 ### Material system
 
@@ -2093,6 +2094,63 @@ height fog, and the view ends on the range's sphere in full fog.
   `tools/rendvk/fog.txt` holds Dalian Plant's views from the ground, the sea, a hilltop, the air and
   up into the horizon; `fog-level.txt` logs any level's fit (`--map`) and captures its spawn view.
 
+### Glare sprites
+
+Since M6.9 (`Glare/Glare.{h,cpp}`, `Glare/Blocks.h`, `Shaders/glarevis.slang`, `glare.slang`; the
+retail side `Adapter/Flare.cpp`, `Sky/SkyDomeFlareDraw.inc` and the bundled glows in
+`Import/BundledMesh.cpp` and `Mesh/BundledMeshScene.cpp`; M6 decision 7) the sun flare and the
+light glows are glare sprites: textured squares facing the camera, added over the scene.
+
+- **A sprite** is a world point, or a direction at infinity, with a texture (read through its sRGB
+  view, alpha unused), a half side (metres, or the tangent of half its angle), a test radius in the
+  same units, a luminance per unit of the texture (cd/m2), an optional fade by its angle from the
+  view's axis (`saturate((cos + offset) * scale)`), a time constant, and optionally an owner instance
+  of the GPU scene, without which it does not draw (alive, shown, world layer;
+  `gpuscene::shown`). The CPU hands over changes only: the records live in a buffer of 1,024 slots,
+  uploaded when they change, with the frame's list of drawn slots; texture descriptors are resolved
+  again each frame, so a texture made again or given its image is followed.
+- **Visibility** (`glare::update`, run by `scene::begin` before the scene pass): one workgroup per
+  listed sprite, 32 samples on a disc of the test radius facing the camera (a Vogel spiral),
+  projected with the last frame's camera onto the last frame's depth (`scene::previousDepth`, so a
+  frame late, which the smoothing hides). A world point's disc lies at its centre pulled one radius
+  towards the camera, so its lamp's housing does not hide it, and a sample sees it where the surface
+  there (its distance along the view from the depth and the projection's terms) lies beyond; a sprite
+  at infinity is seen where nothing was drawn (the sky). Unlike retail's ray against the collision
+  meshes, the depth hides a glow behind any drawn wall: Dalian Plant's rooms' ceiling lights no longer
+  shine through their buildings. Samples off the view
+  or behind the camera are left out; none left is 0. The persistent visibility moves towards the
+  share with `1 - exp(-dt / t)` (0.1 s), from 0 for a new sprite. No readback, no query.
+- **The draw** (`glare::draw`, from the world half after the blended draws, in retail's additive
+  queue's place): one instanced draw of six vertices per sprite, additive, both faces, no depth
+  test, the mask written as an additive particle writes it. The vertex stage scales the luminance by
+  the visibility and the angle fade and drops a sprite past the view's range; the fragment stage
+  applies the pre-exposure and the air (`air()`, additive with alpha 0) at the sprite's centre, or
+  for one at infinity the sky's horizon band (`fogSkyTransmittance`).
+- **The flare** (retail layer): the Vulkan `SkyDome::drawFlare` keeps the D3D9 body's decisions in
+  pass 1 and hands the flare over (`retail::flareSet`): the configured `Skydome.flareDirection`
+  negated when its components sum to 0.01 or more, else the sky light's, scaled by the dome scale
+  times -0.001 (so every vanilla level's flare lies towards its sun, above the horizon: Dalian Plant's
+  configured direction sums to -0.91 and the sky light's is taken); the angle the flare template's
+  half side spans at that distance; the flare texture; the environment's intensity as the luminance,
+  the sky's units (retail adds the texture to the display's values, which clips the sky near the sun
+  to white; added in linear light it tints the sky until the tonemap and exposure are tuned, M6.10);
+  retail's angle fade (cos - 0.9, times 10: full at the view's centre, gone 26
+  degrees off it). Under water it is hidden, and in any frame pass 1 does not run
+  (`retail::flareFrame`). Retail's `flareFadeAdd` and `flareFadeMul`, which act on the occlusion
+  query's ratio, are logged and left out when the console changes them.
+- **The glows** (retail layer): each bundled template's lod-0 `alpha_one` parts become glows at
+  import (the box of the vertices their indices reach; a square not centred on part 0's origin or not
+  flat is logged and drawn about its centre). The bundled hand-over gives each glow of the mesh's
+  geom a sprite owned by its instance, at the square's centre placed by part 0's matrix, half its
+  larger side, a test radius of a twentieth of that (0.1 m for `glow3`, about a light fixture; a
+  larger disc, pulled further towards the camera, carried a ceiling light's test through its thin
+  wall and the light leaked), its material's
+  colour map, and `retailLux / pi` per unit, as bright as an unlit additive particle. Retail's ray to
+  the camera and its fade are replaced by the visibility.
+- `tools/rendvk/flare.txt` holds Dalian Plant's sun in the open and off the view's axis, behind
+  three buildings, and two buildings' ceiling-light glows hidden by their walls from in front and
+  from behind.
+
 ### Texture bridge
 
 Every texture the stand-in creates in the default or managed pool gets a GPU copy
@@ -2211,7 +2269,11 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   and the debug view) and `grounddraw.slang` (the draw and its check).
 - `Code/RendVk/Sky/` is the sky dome (M2.10, Sky above): the Vulkan
   `SkyDome::onRenderPathNotification` (`SkyDomeDraw.inc`, included by `Geom/SkyDome.cpp`) and the
-  record, pipelines and draw (`Sky.{h,cpp}`), drawn with `Shaders/sky.slang`.
+  record, pipelines and draw (`Sky.{h,cpp}`), drawn with `Shaders/sky.slang`; since M6.9 the Vulkan
+  `SkyDome::drawFlare` (`SkyDomeFlareDraw.inc`), which hands the flare to `Adapter/Flare.{h,cpp}`.
+- `Code/RendVk/Glare/` is the glare sprites (M6.9, Glare sprites above): `Glare.{h,cpp}` and the
+  record shared with Slang (`Blocks.h`); its shaders are `Shaders/glarevis.slang` (the visibility)
+  and `glare.slang` (the draw).
 - `Code/RendVk/Material/` is the native material system (M3.3, Material system above): the
   registry, instances, material buffer and pipelines (`Material.{h,cpp}`), the parameter blocks
   shared with Slang (`Blocks.h`), the standard surface (`Standard.{h,cpp}`), the terrain surface
@@ -2345,7 +2407,10 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   draw in `flush`), `Geom/NameTagRendererDraw.inl` (the name tags' draw's include; the draws go through
   `ntDrawQuad` and `ntDrawIndexed`, which call the renderer's draws in the D3D9 build, whose
   instructions are unchanged), `RendDX9/FXParameter.cpp` (the texture parameter remembered),
-  `RendDX9/Texture.{h,cpp}` (the declarations, and forgetting it in `textureDtor`).
+  `RendDX9/Texture.{h,cpp}` (the declarations, and forgetting it in `textureDtor`). M6.9:
+  `Geom/SkyDome.cpp` (the flare draw's include, the D3D9 `drawFlare` kept in its `#else`) and
+  `RendDX9/BF2Render.cpp` (the flare and glare headers; sky pass 2 does nothing, the flare having been
+  drawn in the scene).
 
 ## How this is tracked
 
