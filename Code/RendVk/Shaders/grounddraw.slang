@@ -29,8 +29,8 @@ struct DrawPush
     uint nodes;          // the node table
     uint list;           // the view's node list
     uint table;          // the heightfield's region table
-    uint surfaces;       // from byte surfacesOffset: the material buffer, then per region the row
-    uint surfacesOffset; // address of its terrain surface instance
+    uint surfaces;       // the regions' terrain blocks, a uniform-buffer index (GroundSurfaces)
+    uint surfacesOffset; // unused
     uint normalSampler;  // linear, clamped, with mips
     float zoom;          // the view's magnification: the layers' fade takes the distance over it
     uint capacity;       // items of each kind the list holds
@@ -41,6 +41,33 @@ struct DrawPush
 };
 
 [[vk::push_constant]] ConstantBuffer<DrawPush> push;
+
+// Ground.cpp, kSurfaceRegions: the regions' terrain blocks, copied for the frame (M6.11).
+static const uint kSurfaceRegions = 16;
+struct GroundSurfaces
+{
+    TerrainBlock regions[kSurfaceRegions];
+};
+
+// The bindless table's uniform-buffer binding (frame.slang), with the ground's surfaces in it.
+[[vk::binding(8, 0)]] ConstantBuffer<GroundSurfaces, ScalarDataLayout> g_groundSurfaces[];
+
+// A region's block in the frame's copy.
+struct GroundTerrainBlock : ITerrainBlock
+{
+    uint surfaces;
+    uint region;
+
+    TerrainSurface surface()
+    {
+        return g_groundSurfaces[surfaces].regions[region].surface;
+    }
+
+    TerrainLayer layer(uint i)
+    {
+        return g_groundSurfaces[surfaces].regions[region].layers[i];
+    }
+};
 
 struct VsOut
 {
@@ -63,9 +90,10 @@ VsOut vsGround(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanInstanc
     return o;
 }
 
-// The lit colour; the local lights only where `localLit` (M6.7: the selection draws the nodes no listed
-// light reaches with psGroundUnlit, whose pipeline leaves the light walk out).
-SceneOut shadeGround(VsOut i, bool localLit)
+// The lit colour, the local lights included. Every node draws with it: since M6.11 a variant without
+// the light walk took more registers than this one and drew slower (Ground.cpp, draw).
+[shader("fragment")]
+SceneOut psGround(VsOut i)
 {
     const DrawPush p = push;
     const FrameConstants f = loadFrame(p.frameBuffer, p.frameOffset);
@@ -76,12 +104,10 @@ SceneOut shadeGround(VsOut i, bool localLit)
     t.position = i.world;
     t.normal = regionNormalGrad(r, i.world.xz, dx, dy, p.normalSampler);
     t.viewDistance = length(i.world - f.cameraPosition.xyz) / max(p.zoom, 1e-3);
-    const ByteAddressBuffer surfaces = g_buffers[p.surfaces];
-    const uint materialBuffer = surfaces.Load(p.surfacesOffset);
-    const uint address = surfaces.Load(p.surfacesOffset + 4 + i.region * 4);
+    GroundTerrainBlock block = { p.surfaces, min(i.region, kSurfaceRegions - 1) };
     float shadow;
     float3 bakedLight;
-    SurfaceInputs s = evaluateTerrain(materialBuffer, address, t, shadow, bakedLight);
+    SurfaceInputs s = evaluateTerrain(block, t, shadow, bakedLight);
     if (p.overlayBuffer != 0)
         applyOverlay(sampleOverlay(loadOverlayView(p.overlayBuffer, p.overlayOffset), i.world.xz, dx, dy), t.normal, s);
     // The world decals over the overlay (M5.8).
@@ -91,22 +117,9 @@ SceneOut shadeGround(VsOut i, bool localLit)
     // The baked point light gives way to the local lights near the camera (M6.7).
     li.irradiance = bakedLight * bakedLightShare(f, i.world);
     float3 colour = shade(f.light, s, i.world, f.cameraPosition.xyz, li);
-    if (localLit)
-        colour += localLights(f, s, i.world, i.position.xy);
+    colour += localLights(f, s, i.world, i.position.xy);
     // The ground does not move: its motion is the camera's (M6.4).
     return sceneOut(air(f, i.world, float4(colour, 1.0)), sceneMotion(f, i.position, worldToPreviousClip(f, i.world)));
-}
-
-[shader("fragment")]
-SceneOut psGround(VsOut i)
-{
-    return shadeGround(i, true);
-}
-
-[shader("fragment")]
-SceneOut psGroundUnlit(VsOut i)
-{
-    return shadeGround(i, false);
 }
 
 // The check: every vertex of the first checkItems items of each list (Ground/Blocks.h, kGroundLists:

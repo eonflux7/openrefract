@@ -106,10 +106,11 @@
             // The overlay clears depth and draws them after the world instead (M3.11), so nothing
             // needs the mask; the early rejection is not done.
 
-            // The terrain (M2.9): the culler, then the whole terrain in one pass into the scene.
+            // The terrain (M2.9): the culler, then the whole terrain in one pass into the scene. Since
+            // M6.11 it draws after the GPU scene's opaque bucket, so the ground behind buildings, trees
+            // and plants fails the depth test instead of being shaded (its pixels cost the most).
             IBase* terrain = geom::g_Terrain;
-            if (sw(1701) && terrain)
-                static_cast<geom::Terrain*>(terrain)->renderWorldPassBegin();   // +0xB8
+            const bool terrainPass = sw(1701) && terrain;
 
             if (sw(1693))
             {
@@ -120,6 +121,12 @@
                     static_cast<geom::OverGrowth*>(g_OverGrowth)->render(rendererGetRenderView(), timeF);
                 if (sceneCommands)
                     ::rendvk::gpuscene::draw(*sceneCommands, ::rendvk::gpuscene::Bucket::opaque);
+            }
+            if (terrainPass)
+                static_cast<geom::Terrain*>(terrain)->renderWorldPassBegin();   // +0xB8
+
+            if (sw(1693))
+            {
                 // The undergrowth is the scatter's (M5.6, Adapter/Undergrowth.cpp): its render hands the
                 // scatter the drawUndergrowth switch (sw(1702)), its settings and the ground's inputs
                 // when they changed, so it is called whatever the switch says. The scatter's plants

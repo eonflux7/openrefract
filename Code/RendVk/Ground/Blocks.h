@@ -41,7 +41,8 @@ RVK_PUBLIC static const uint kGroundItemQuarter = 0x100;
 RVK_PUBLIC static const uint kGroundKinds = 4;
 // Since M6.7 each kind is two lists, one indexed indirect draw each: the nodes a listed local light
 // reaches (drawn with the local lights), then those none reaches (drawn without them, Scene.h
-// kUnlitPass). List = kind + (unlit ? kGroundKinds : 0).
+// kUnlitPass). List = kind + (unlit ? kGroundKinds : 0). Since M6.11 both draw through the lit
+// pipeline, in one call (Ground.cpp, draw); nothing needs the split any more, and it can go.
 RVK_PUBLIC static const uint kGroundLists = 2 * kGroundKinds;
 
 // A node list's layout, in bytes: the lists' draws (DrawIndexedArgs of 20 bytes, one after another;

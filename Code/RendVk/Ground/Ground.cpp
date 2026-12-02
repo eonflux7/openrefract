@@ -4,6 +4,7 @@
 #include "Blocks.h"
 #include "../D3D9Off/Bridge.h"
 #include "../Heightfield/Heightfield.h"
+#include "../Material/Blocks.h"
 #include "../Material/Material.h"
 #include "../Overlay/Overlay.h"
 #include "../Scene/Scene.h"
@@ -81,6 +82,11 @@ struct DrawPush
 static_assert(sizeof(DrawPush) <= 128, "DrawPush fits the push constants");
 
 // The grid's vertices per side, and in all.
+// The ground's copy of the regions' terrain blocks (M6.11; grounddraw.slang, GroundSurfaces).
+constexpr uint32_t kSurfaceRegions = 16;
+constexpr uint32_t kSurfaceBytes = material::gpu::kTerrainBlockRows * material::gpu::kRowBytes;
+static_assert(kSurfaceRegions * kSurfaceBytes <= gfx::kUniformRangeBytes, "the surfaces fit a uniform buffer");
+
 constexpr uint32_t kGridSide = kGridSquares + 1;
 constexpr uint32_t kGridVertices = kGridSide * kGridSide;
 
@@ -163,7 +169,6 @@ struct State
     gfx::Pipeline selectPipeline;
     gfx::Pipeline debugPipeline;
     gfx::Pipeline drawPipeline;
-    gfx::Pipeline unlitPipeline;  // M6.7: psGroundUnlit, for the nodes no listed light reaches
     gfx::Pipeline depthPipeline;  // the depth views' (M6.5): vsGround alone
     gfx::Pipeline checkPipeline;
     gfx::Buffer grid;                    // the grids' 16-bit indices
@@ -1054,9 +1059,6 @@ void prepare()
     draw.depthStencil.depthWrite = true;
     draw.depthStencil.depthCompare = scene::kDepthCompare;
     s.drawPipeline = device->createPipeline(draw);
-    draw.name = "ground unlit";
-    draw.fragmentEntry = "psGroundUnlit";
-    s.unlitPipeline = device->createPipeline(draw);
     // The depth views' (M6.5): the same vertices into a depth target alone.
     gfx::PipelineDesc depth;
     depth.name = "ground depth view";
@@ -1214,18 +1216,26 @@ void draw(gfx::CommandList& cmd, const scene::FrameRef& frame, float zoom)
         return;
     const uint32_t regions = heightfield::regionCount();
 
-    // The surfaces: the material buffer, then each region's instance. A region without one is drawn
-    // with the first region's that has one, and logged once.
-    std::vector<uint32_t> table(1 + regions, ~0u);
-    table[0] = material::buffer();
-    uint32_t fallback = ~0u;
-    for (uint32_t r = 0; r < regions; ++r)
+    // The surfaces (M6.11): each region's terrain block copied into one uniform buffer for the frame
+    // (grounddraw.slang, GroundSurfaces), read from the constant banks rather than held in
+    // registers. A region without a surface is drawn with the first region's that has one, and
+    // logged once.
+    if (regions > kSurfaceRegions)
     {
-        table[1 + r] = r < s.surfaces.size() ? material::address(s.surfaces[r]) : ~0u;
-        if (fallback == ~0u)
-            fallback = table[1 + r];
+        static bool logged = false;
+        if (!logged)
+            logf("%u regions; the ground draws the first %u (logged once)", regions, kSurfaceRegions);
+        logged = true;
     }
-    if (fallback == ~0u)
+    std::vector<const void*> table(std::min(regions, kSurfaceRegions), nullptr);
+    const void* fallback = nullptr;
+    for (uint32_t r = 0; r < table.size(); ++r)
+    {
+        table[r] = r < s.surfaces.size() ? material::block(s.surfaces[r]) : nullptr;
+        if (!fallback)
+            fallback = table[r];
+    }
+    if (!fallback)
     {
         static bool logged = false;
         if (!logged)
@@ -1233,21 +1243,22 @@ void draw(gfx::CommandList& cmd, const scene::FrameRef& frame, float zoom)
         logged = true;
         return;
     }
-    for (uint32_t r = 0; r < regions; ++r)
-        if (table[1 + r] == ~0u)
+    for (uint32_t r = 0; r < table.size(); ++r)
+        if (!table[r])
         {
             static bool logged = false;
             if (!logged)
                 logf("region %u has no surface; drawn with another region's (logged once)", r);
             logged = true;
-            table[1 + r] = fallback;
+            table[r] = fallback;
         }
 
-    const gfx::TransientAllocation surfaces = device->transient(table.size() * sizeof(uint32_t), 16);
+    const gfx::TransientAllocation surfaces = device->transient(table.size() * kSurfaceBytes, 256);
     const gfx::TransientAllocation constants = device->transient(sizeof(GroundView), 16);
-    if (!surfaces || !constants)
+    if (!surfaces.uniform || !constants)
         return;  // logged by the graphics layer
-    std::memcpy(surfaces.data, table.data(), table.size() * sizeof(uint32_t));
+    for (size_t r = 0; r < table.size(); ++r)
+        std::memcpy(static_cast<uint8_t*>(surfaces.data) + r * kSurfaceBytes, table[r], kSurfaceBytes);
     std::memcpy(constants.data, &v.current, sizeof(GroundView));
 
     DrawPush push{};
@@ -1258,8 +1269,8 @@ void draw(gfx::CommandList& cmd, const scene::FrameRef& frame, float zoom)
     push.nodes = device->descriptor(s.table);
     push.list = device->descriptor(v.list);
     push.table = heightfield::table();
-    push.surfaces = device->descriptor(surfaces.buffer);
-    push.surfacesOffset = static_cast<uint32_t>(surfaces.offset);
+    push.surfaces = surfaces.uniform;
+    push.surfacesOffset = 0;
     push.normalSampler = s.normalSampler;
     push.zoom = zoom > 0.0f ? zoom : 1.0f;
     push.capacity = static_cast<uint32_t>(s.nodes.size());
@@ -1271,16 +1282,11 @@ void draw(gfx::CommandList& cmd, const scene::FrameRef& frame, float zoom)
     cmd.setPipeline(s.drawPipeline);
     cmd.setIndexBuffer(s.grid, 0, gfx::IndexType::uint16);
     cmd.pushConstants(&push, sizeof(push));
-    cmd.drawIndexedIndirect(v.list, gpu::kGroundListArgs, v.list, gpu::kGroundListDrawCount, gpu::kGroundKinds);
-    // The nodes no listed local light reaches, without the light walk (M6.7). The draw count word
-    // says kGroundLists; each call takes kGroundKinds of them.
-    if (s.unlitPipeline)
-    {
-        cmd.setPipeline(s.unlitPipeline);
-        cmd.pushConstants(&push, sizeof(push));
-    }
-    cmd.drawIndexedIndirect(v.list, gpu::kGroundListArgs + gpu::kGroundKinds * gpu::kGroundArgsBytes, v.list,
-                            gpu::kGroundListDrawCount, gpu::kGroundKinds);
+    // Both halves of the lists (the nodes a listed light reaches and those none reaches) in one call,
+    // through the lit pipeline: an unlit pipeline without the light walk took more registers than
+    // the lit one once the frame constants and surfaces came from uniform buffers, and drew slower
+    // (M6.11).
+    cmd.drawIndexedIndirect(v.list, gpu::kGroundListArgs, v.list, gpu::kGroundListDrawCount, gpu::kGroundLists);
     cmd.endTiming();
 }
 
@@ -1326,7 +1332,6 @@ void release()
     s.selectPipeline = gfx::Pipeline();
     s.debugPipeline = gfx::Pipeline();
     s.drawPipeline = gfx::Pipeline();
-    s.unlitPipeline = gfx::Pipeline();
     s.depthPipeline = gfx::Pipeline();
     s.checkPipeline = gfx::Pipeline();
     s.normalSampler = 0;

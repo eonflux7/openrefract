@@ -1,0 +1,41 @@
+# rend-rewrite frame budget views (M6.11): Strike at Karkand. Fixed views where the Strike at
+# Karkand fly-over's GPU time is highest (chosen from run 20261202-160257-m611-ubo by rebuilding
+# each frame's camera pose from the script), each held 300 frames after 30 frames to settle, and one
+# slow turn. Much shorter than the fly-overs; for comparing builds while tuning. The fly-overs and
+# the firefight (`--suite timing`) stay the frame budget's check. Run with `run.py --timing --suite
+# budget`; frametimes.py's labels are the views. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Strike_at_Karkand
+#@ suite budget
+#@ env BF2_REND_VK_WIND_TIME=100
+timeout 300
+include join
+exec renderer.drawHud 0
+camera-fov 60
+phase settle
+camera -222.4 157.6 6.9 -35 -5
+wait-frames 30
+phase road-a
+wait-frames 300
+phase settle
+camera -280 171.1 -130 91.5 -9.9
+wait-frames 30
+phase slope
+wait-frames 300
+phase settle
+camera -260.9 157.6 93.3 18 -5
+wait-frames 30
+phase road-b
+wait-frames 300
+phase settle
+camera -259.9 157.6 53.9 -42 -5
+wait-frames 30
+phase road-c
+wait-frames 300
+phase settle
+camera -280 171.1 -130 90 -10
+wait-frames 30
+phase slope-turn
+fly -280 171.1 -130 450 -10 600
+include quit

@@ -144,6 +144,9 @@ void destroy(Instance instance);
 // The instance's address in the material buffer, in rows (Blocks.h, kRowBytes): a shader reads its
 // block at byte address * 16 of buffer(). ~0u for a stale handle.
 uint32_t address(Instance instance);
+// The instance's block as last created or updated (its model's blockBytes), for copying it elsewhere
+// (M6.11); null for a stale handle. Valid until the next create, update or destroy.
+const void* block(Instance instance);
 ModelId model(Instance instance);
 State state(Instance instance);
 

@@ -1,0 +1,41 @@
+# rend-rewrite frame budget views (M6.11): FuShe Pass. Fixed views where the FuShe Pass fly-over's
+# GPU time is highest (chosen from run 20261202-160257-m611-ubo by rebuilding each frame's camera
+# pose from the script), each held 300 frames after 30 frames to settle, and one slow turn. Much
+# shorter than the fly-overs; for comparing builds while tuning. The fly-overs and the firefight
+# (`--suite timing`) stay the frame budget's check. Run with `run.py --timing --suite budget`;
+# frametimes.py's labels are the views. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map FuShe_Pass
+#@ suite budget
+#@ env BF2_REND_VK_WIND_TIME=100
+timeout 300
+include join
+exec renderer.drawHud 0
+camera-fov 60
+phase settle
+camera -58.4 81.1 -29.1 147 -5
+wait-frames 30
+phase road
+wait-frames 300
+phase settle
+camera -287 99.4 -84 90 -10
+wait-frames 30
+phase slope
+wait-frames 300
+phase settle
+camera -280 94.6 -84 166.5 -3.6
+wait-frames 30
+phase slope-back
+wait-frames 300
+phase settle
+camera -250 97 -150 53 -2
+wait-frames 30
+phase long-shallow
+wait-frames 300
+phase settle
+camera -78 81.1 1 45.4 -5
+wait-frames 30
+phase road-turn
+fly -78 81.1 1 405.4 -5 600
+include quit

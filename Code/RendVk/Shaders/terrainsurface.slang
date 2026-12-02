@@ -19,15 +19,43 @@ public struct TerrainPoint
     public float viewDistance;   // from the camera
 };
 
+// A terrain surface instance's whole block (Material/Blocks.h): the surface, then its layers.
+public struct TerrainBlock
+{
+    public TerrainSurface surface;
+    public TerrainLayer layers[kTerrainLayers];
+};
+
+// Where evaluateTerrain reads a block from (M6.11): the material buffer, or a copy in a uniform
+// buffer, whose values the GPU keeps in its constant banks instead of registers.
+public interface ITerrainBlock
+{
+    TerrainSurface surface();
+    TerrainLayer layer(uint i);
+};
+
+// The block at row `address` of the material buffer `buffer` (bindless buffer index).
+public struct StoredTerrainBlock : ITerrainBlock
+{
+    public uint buffer;
+    public uint address;
+
+    public TerrainSurface surface()
+    {
+        return g_buffers[buffer].Load<TerrainSurface>(address * kRowBytes);
+    }
+
+    public TerrainLayer layer(uint i)
+    {
+        return g_buffers[buffer].Load<TerrainLayer>((address + kTerrainSurfaceRows + i * kTerrainLayerRows) * kRowBytes);
+    }
+};
+
 // The surface block at row `address` of the material buffer `buffer` (bindless buffer index).
 public TerrainSurface loadTerrainSurface(uint buffer, uint address)
 {
-    return g_buffers[buffer].Load<TerrainSurface>(address * kRowBytes);
-}
-
-TerrainLayer loadLayer(uint buffer, uint address, uint layer)
-{
-    return g_buffers[buffer].Load<TerrainLayer>((address + kTerrainSurfaceRows + layer * kTerrainLayerRows) * kRowBytes);
+    StoredTerrainBlock b = { buffer, address };
+    return b.surface();
 }
 
 // A texture coordinate and its screen gradients.
@@ -175,7 +203,14 @@ float3 projectedNormal(uint top, uint side, uint sampler, uint projection, Plane
 // in divergent control flow is defined.
 public SurfaceInputs evaluateTerrain(uint buffer, uint address, TerrainPoint p, out float shadow, out float3 bakedLight)
 {
-    const TerrainSurface m = loadTerrainSurface(buffer, address);
+    StoredTerrainBlock b = { buffer, address };
+    return evaluateTerrain(b, p, shadow, bakedLight);
+}
+
+// evaluateTerrain for a block read through `block`.
+public SurfaceInputs evaluateTerrain<B : ITerrainBlock>(B block, TerrainPoint p, out float shadow, out float3 bakedLight)
+{
+    const TerrainSurface m = block.surface();
     const uint layerSampler = m.header.y;
     const uint mapSampler = m.header.z;
     const float3 dpx = ddx(p.position);
@@ -204,7 +239,7 @@ public SurfaceInputs evaluateTerrain(uint buffer, uint address, TerrainPoint p, 
         float total = 0.0;
         for (uint i = 0; i < layers; ++i)
         {
-            const TerrainLayer l = loadLayer(buffer, address, i);
+            const TerrainLayer l = block.layer(i);
             const float weight = l.params.y < kTerrainWeightSlices ? channel(slices[l.params.y], l.params.z) : 0.0;
             if (weight <= 0.0)
                 continue;

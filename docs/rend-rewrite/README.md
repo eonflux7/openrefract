@@ -2015,7 +2015,7 @@ decision 3) every point and spot light lights every surface at runtime and casts
   (`BF2_REND_VK_PIPELINE_STATS=1` logs every pipeline's statistics). So every lit material has a
   second pipeline without it: the passes `kUnlitPass` and `kCutoutShadeUnlitPass` (Scene.h), the
   entries `psMainUnlit`/`psShadeUnlit` (`meshShade`'s `localLit` false), and the ground's
-  `psGroundUnlit`. The culling passes test each instance's box (`cull.slang`) and each ground node's
+  `psGroundUnlit` (dropped in M6.11: with the frame constants in a uniform buffer it took more registers than the lit shader; every node draws lit). The culling passes test each instance's box (`cull.slang`) and each ground node's
   (`groundpasses.slang`) against the listed lights' spheres (`lightreach.slang`, `scene::LightReach`;
   a baked-fallback light only within the fade distance of the camera): what none reaches goes to its
   bin's unlit twin (`BinRecord::unlit`, the same space and prepass; drawn in the camera's view only)

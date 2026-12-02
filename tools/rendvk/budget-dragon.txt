@@ -1,0 +1,41 @@
+# rend-rewrite frame budget views (M6.11): Dragon Valley. Fixed views where the Dragon Valley fly-
+# over's GPU time is highest (chosen from run 20261202-160257-m611-ubo by rebuilding each frame's
+# camera pose from the script), each held 300 frames after 30 frames to settle, and one slow turn.
+# Much shorter than the fly-overs; for comparing builds while tuning. The fly-overs and the
+# firefight (`--suite timing`) stay the frame budget's check. Run with `run.py --timing --suite
+# budget`; frametimes.py's labels are the views. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dragon_Valley
+#@ suite budget
+#@ env BF2_REND_VK_WIND_TIME=100
+timeout 300
+include join
+exec renderer.drawHud 0
+camera-fov 60
+phase settle
+camera -224 75.2 736 189.8 0
+wait-frames 30
+phase statics
+wait-frames 300
+phase settle
+camera 104 105.3 -736 90 -5
+wait-frames 30
+phase trees
+wait-frames 300
+phase settle
+camera -224 75.2 736 122.2 0
+wait-frames 30
+phase statics-b
+wait-frames 300
+phase settle
+camera -224 75.2 736 250.5 0
+wait-frames 30
+phase statics-c
+wait-frames 300
+phase settle
+camera -224 75.2 736 0 0
+wait-frames 30
+phase statics-turn
+fly -224 75.2 736 360 0 600
+include quit

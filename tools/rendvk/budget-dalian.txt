@@ -1,0 +1,71 @@
+# rend-rewrite frame budget views (M6.11): Dalian Plant, then the firefight. Fixed views where the
+# Dalian Plant fly-over's GPU time is highest (chosen from run 20261202-160257-m611-ubo by
+# rebuilding each frame's camera pose from the script), each held 300 frames after 30 frames to
+# settle, and one slow turn, then spawns (the bots start once a human has) and holds four views over
+# the plant while the bots fight, after 20 s for the fight to start; bots move at random, so these
+# vary. Much shorter than the fly-overs; for comparing builds while tuning. The fly-overs and the
+# firefight (`--suite timing`) stay the frame budget's check. Run with `run.py --timing --suite
+# budget`; frametimes.py's labels are the views. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ suite budget
+#@ env BF2_REND_VK_WIND_TIME=100
+#@ seconds 400
+timeout 300
+include join
+exec renderer.drawHud 0
+camera-fov 60
+phase settle
+camera -161 155 -58.1 -20 -5
+wait-frames 30
+phase road-a
+wait-frames 300
+phase settle
+camera -186.5 155 10.1 -20 -5
+wait-frames 30
+phase road-b
+wait-frames 300
+phase settle
+camera -700 190 -300 90 -1
+wait-frames 30
+phase long-shallow
+wait-frames 300
+phase settle
+camera -201.5 153.9 50.4 -20 -5
+wait-frames 30
+phase road-c
+wait-frames 300
+phase settle
+camera -100 158 -270 0 0
+wait-frames 30
+phase ground-turn
+fly -100 158 -270 360 0 600
+phase settle
+camera-off
+exec renderer.drawHud 1
+include spawn
+exec renderer.drawHud 0
+camera -75.9 223 -75.9 227 -30
+wait-ms 20000
+phase settle
+camera -75.9 223 -75.9 227 -30
+wait-frames 30
+phase fight-east
+wait-frames 300
+phase settle
+camera -141.7 223 21.7 196.5 -30
+wait-frames 30
+phase fight-north
+wait-frames 300
+phase settle
+camera -122.6 223 2.6 213.7 -30
+wait-frames 30
+phase fight-north-2
+wait-frames 300
+phase settle
+camera -168.9 223 -151.1 8 -30
+wait-frames 30
+phase fight-south
+wait-frames 300
+include quit

@@ -83,3 +83,32 @@ Same runs as the baseline (run `20261202-160257-m611-ubo`):
 The scene pass fell by a third, the ground's draw by 30 %. FuShe Pass and the firefight are still over
 10 ms at p95. Next: the ground's unlit variant kept 163 registers; its terrain surface and layers are
 still loaded whole from the material's storage buffer (`terrainsurface.slang`).
+
+### 2026-12-02 — the ground: its surfaces, one pipeline, drawn after the meshes
+
+- **Surfaces from a uniform buffer.** Each frame the ground copies its regions' terrain blocks (at
+  most 16, 1056 bytes each, from the material system's CPU copy, `material::block`) into one
+  transient uniform buffer; `terrainsurface.slang` reads a block through `ITerrainBlock` (the
+  material buffer for the check, the copy for the draw). The lit ground shader stays at 128
+  registers, the unlit one went 163 → 150; ground draw 0.3–0.5 ms faster on every run (run
+  `20261202-161629-m611-ground`).
+- **One pipeline.** The unlit variant now had more registers than the lit one: drawing every node
+  lit saved another 0.7–0.9 ms (FuShe Pass p95 9.83 → 8.74 ms, the firefight 10.02 → 9.18; run
+  `m611-litonly`). `psGroundUnlit` is gone; both halves of the lists draw in one call. The
+  selection still splits the lists by light; nothing needs the split now.
+- **The ground after the opaque bucket** (`Scene/BF2RenderWorld.inc`): the ground's pixels cost the
+  most, and drawn first it was shaded under every building, tree and plant. Budget views (below),
+  GPU p50 per map before → after: Dalian Plant 8.18 → 6.92 ms, FuShe Pass 8.37 → 7.54, Strike at
+  Karkand 7.21 → 5.83, Dragon Valley 8.74 → 8.36; a road view's ground draw 2.61 → 0.11 ms (runs
+  `b-lit`, `b-last`). `flyover` and `shadows` with validation and `BF2_REND_VK_GROUND_CHECK=1`:
+  0/0, the check clean; the shadows captures match; the flyover's baseline predates M6.8's fog,
+  and its differences are the fog's.
+
+**Budget views** (`tools/rendvk/budget-*.txt`, `--timing --suite budget`, owner's request): four
+held views per map (300 frames each) and one turn, at the poses where the fly-overs' GPU time was
+highest (from run `m611-ubo`, poses rebuilt from the scripts), and on Dalian Plant four views over
+the fight after spawning. About 2 min 50 s for the suite against 8.5 min for `--suite timing`;
+for comparing builds while tuning. The fly-overs and the firefight stay the done check.
+
+Left: a full `--suite timing` run on this state to check the target; the far cascade and the
+water as the next parts if it is not met.

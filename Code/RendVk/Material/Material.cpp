@@ -371,6 +371,12 @@ uint32_t address(Instance instance)
     return s ? s->row : ~0u;
 }
 
+const void* block(Instance instance)
+{
+    const Slot* s = slot(instance);
+    return s ? &data().rows[s->row] : nullptr;
+}
+
 ModelId model(Instance instance)
 {
     const Slot* s = slot(instance);
