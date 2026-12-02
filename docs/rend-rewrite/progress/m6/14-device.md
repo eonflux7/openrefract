@@ -100,3 +100,8 @@ in every run.
   the start: the known intermittent failure (no `[PLAY] alive=1` after the spawn screen; in some runs
   the round never starts and no bot spawns either), not a renderer change. The first `session` failed
   the same way.
+- Afterwards the spawn failure was found and fixed in the input script (`hud-click`): the pointer's
+  homing move and its move to the target came a few frames apart, inside one game tick with the frame
+  cap off, and the game sums a tick's motion, so the pointer stayed in the corner and the click hit
+  nothing (on the spawn point, or on DONE). The moves are now 100 ms apart. Run
+  `20261203-020359-spawnfix`: `spawn` three times and `session` twice, all passing.

@@ -108,7 +108,7 @@ logged as `[host] focus key=<0|1> active=<0|1> fullscreen=<0|1>`.
 | `console CMD` | Grave, `type CMD`, Enter, Grave: the shipped console |
 | `move X Y`, `click X Y [button]` | absolute pointer in back-buffer pixels (menus, Swiff) |
 | `move-rel DX DY`, `button-down/up B`, `wheel N` | relative motion (mouse look), buttons, wheel notches |
-| `pointer X Y`, `hud-click X Y [button]`, `pointer-scale K` | the in-game HUD pointer: homed to the top-left by a large relative move, then moved by X/K, Y/K counts (K = 1.2 HUD pixels per count, measured with the shipped `Controls.con` and `hudManager.setPointerMouseSensitivity 40`) |
+| `pointer X Y`, `hud-click X Y [button]`, `pointer-scale K` | the in-game HUD pointer: homed to the top-left by a large relative move, then moved by X/K, Y/K counts (K = 1.2 HUD pixels per count, measured with the shipped `Controls.con` and `hudManager.setPointerMouseSensitivity 40`); each move is followed by 100 ms, more than two game ticks, since the game sums the motion of one tick and the two moves together would leave the pointer in the corner |
 | `capture LABEL` | writes the next presented frame as `present_<n>_<LABEL>.png` (needs `BF2_PRESENT_PNG`) |
 | `log TEXT`, `quit`, `end` | report line; request quit (as the close button); stop |
 | `exec LINE` | runs one console line through the main console directly (`BF2Engine.cpp`), no key presses; reports its output |

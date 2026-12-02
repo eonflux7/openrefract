@@ -126,6 +126,12 @@ std::string redirectedOutputPath()
 
 const int kHoldMs = 60;                     // a key or button held at least this long ...
 const int kHoldFrames = 3;                  // ... and over this many pumps (input samples)
+// The mouse device hands its buffered motion to the game once per game tick (at 30 Hz), summing
+// what arrived since the last one (NativeMouseDevice::updateSamples). Moves that must reach the game
+// as separate inputs, such as the HUD pointer's homing move and the move to its target, are spaced by
+// this much, more than two ticks: with the frame cap off a few frames are well under one tick, and
+// the two moves summed leave the pointer at the corner.
+const int kTickSpacingMs = 100;
 
 } // namespace
 
@@ -292,8 +298,10 @@ bool InputScript::parseLine(const std::string& raw, int number)
         args >> x >> y >> button;
         Step home{}; home.op = OpMoveBy; home.x = -4000; home.y = -4000; home.line = number; m_steps.push_back(home);
         addWaitFrames(4, number);
+        addWaitMs(kTickSpacingMs, number);
         Step to{}; to.op = OpMoveBy; to.x = x / m_pointerScale; to.y = y / m_pointerScale; to.line = number; m_steps.push_back(to);
         addWaitFrames(4, number);
+        addWaitMs(kTickSpacingMs, number);
         if (cmd == "hud-click")
         {
             Step d{}; d.op = OpButtonDown; d.a = button; d.line = number; m_steps.push_back(d);
