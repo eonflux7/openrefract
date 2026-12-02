@@ -6,7 +6,7 @@
 #include "Standard.h"
 #include "TerrainSurface.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 
 #include <algorithm>
 #include <cstdarg>
@@ -138,7 +138,7 @@ const char* alphaName(AlphaMode a)
 void makePipelines(ModelId model, const PassEntry& entry)
 {
     Data& d = data();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     const int pass = findPass(entry.pass);
     if (!d.prepared || !device || pass < 0)
         return;
@@ -391,7 +391,7 @@ State state(Instance instance)
 
 uint32_t buffer()
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     return device ? device->descriptor(data().buffer) : 0;
 }
 
@@ -419,7 +419,7 @@ gfx::Pipeline pipeline(ModelId model, const char* pass, const State& state)
 void flush()
 {
     Data& d = data();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!d.prepared || !device)
         return;
     const uint32_t needed = static_cast<uint32_t>(d.rows.size());
@@ -458,7 +458,7 @@ void flush()
 void prepare()
 {
     Data& d = data();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (d.prepared || !device)
         return;
     d.prepared = true;
@@ -480,7 +480,7 @@ void prepare()
 void release()
 {
     Data& d = data();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (device)
         device->destroy(d.buffer);
     d.buffer = gfx::Buffer();
@@ -494,7 +494,7 @@ uint32_t colourDescriptor(gfx::Texture texture, const char* name, const char* wh
 {
     if (!texture)
         return 0;
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     const uint32_t index = device ? device->descriptor(texture, gfx::TextureView::srgb) : 0;
     if (index)
         return index;

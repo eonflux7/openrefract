@@ -2,7 +2,7 @@
 #include "Impostor.h"
 
 #include "Blocks.h"
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Gfx/Device.h"
 #include "../Material/Foliage.h"
 #include "../Material/Standard.h"
@@ -120,7 +120,7 @@ Impostor* impostorOf(Id id)
 gpu::ImpostorSurface block(const Impostor& imp)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     const Desc& d = imp.desc;
     gpu::ImpostorSurface b{};
     b.sphere = {d.centre[0], d.centre[1], d.centre[2], d.radius};
@@ -453,7 +453,7 @@ void destroy(Id id)
         return;
     gpuscene::removeInstance(imp->instance);
     material::destroy(imp->material);
-    if (gfx::Device* const device = bridge::device())
+    if (gfx::Device* const device = rendvk::device())
     {
         device->destroy(imp->albedo);
         device->destroy(imp->normal);
@@ -474,7 +474,7 @@ void destroy(Id id)
 void update(gfx::CommandList& cmd)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || s.queue.empty())
         return;
     const auto start = std::chrono::steady_clock::now();
@@ -507,7 +507,7 @@ void update(gfx::CommandList& cmd)
 void prepare()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (device)
     {
         gfx::ComputePipelineDesc cd;
@@ -554,7 +554,7 @@ void prepare()
 void release()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     for (Impostor& imp : s.impostors)
     {
         if (!isAlive(imp))

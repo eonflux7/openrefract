@@ -9,7 +9,7 @@
 #include "StaticLayersBlock.h"
 #include "Water.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Lod/Lod.h"
 #include "../Material/Foliage.h"
 #include "../Material/Standard.h"
@@ -359,7 +359,7 @@ gpu::StaticLayers layersBlock(const geom::StaticMeshTemplate& t, const Source& s
                   : s.normalOnDetail ? gpu::kStaticLayersNormalDetail
                                      : gpu::kStaticLayersNormalBase;
     b.maps.w = s.cutout ? material::gpu::kAlphaCutout : material::gpu::kAlphaOpaque;
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device)
         return b;
     b.colours = {colourIndex(*device, s.base, t.m_name, "base"), colourIndex(*device, s.detail, t.m_name, "detail"),

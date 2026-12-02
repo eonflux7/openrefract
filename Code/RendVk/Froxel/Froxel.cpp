@@ -1,7 +1,7 @@
 // rend-rewrite M5.8: the froxel grid (Froxel.h). Native (README, Rules).
 #include "Froxel.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 
 #include <algorithm>
 #include <cmath>
@@ -57,7 +57,7 @@ gpu::FroxelGrid grid(const scene::View& view, uint32_t width, uint32_t height)
 
 bool List::reserve(uint32_t capacity, const char* name)
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     capacity = (capacity + 31) / 32 * 32;
     if (!device || capacity == 0)
         return false;
@@ -85,7 +85,7 @@ bool List::reserve(uint32_t capacity, const char* name)
 void List::bin(gfx::CommandList& cmd, const scene::FrameRef& frame, const gpu::FroxelGrid& g, uint32_t bounds,
                uint32_t boundsOffset, uint32_t countBuffer, uint32_t countOffset)
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     gfx::Pipeline& pipeline = binPipeline();
     if (!device || !tiles_ || !slices_ || !pipeline)
         return;
@@ -110,7 +110,7 @@ void List::bin(gfx::CommandList& cmd, const scene::FrameRef& frame, const gpu::F
 gpu::FroxelList List::block(uint32_t countBuffer, uint32_t countOffset) const
 {
     gpu::FroxelList l{};
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || !tiles_ || !slices_)
         return l;
     l.buffers.x = device->descriptor(tiles_);
@@ -123,7 +123,7 @@ gpu::FroxelList List::block(uint32_t countBuffer, uint32_t countOffset) const
 
 void List::release()
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (device)
     {
         device->destroy(tiles_);
@@ -136,7 +136,7 @@ void List::release()
 
 void prepare()
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     gfx::Pipeline& pipeline = binPipeline();
     if (!device || pipeline)
         return;

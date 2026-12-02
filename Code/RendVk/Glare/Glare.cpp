@@ -1,7 +1,7 @@
 // rend-rewrite M6.9: glare sprites (Glare.h). Native (README, Rules).
 #include "Glare.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 
 #include <algorithm>
 #include <cmath>
@@ -153,7 +153,7 @@ gpu::GlareRecord recordOf(const Desc& d)
     r.size = {std::max(d.halfSize, 0.0f), std::max(d.testRadius, 0.0f), d.angleFadeScale, d.angleFadeOffset};
     r.colour = {std::max(d.colour[0], 0.0f), std::max(d.colour[1], 0.0f), std::max(d.colour[2], 0.0f),
                 std::max(d.fadeTime, 0.0f)};
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     r.refs.x = device && d.texture ? device->descriptor(d.texture, gfx::TextureView::srgb) : 0u;
     r.refs.y = s.sampler;
     return r;
@@ -193,7 +193,7 @@ gfx::Buffer makeBuffer(gfx::Device& device, uint64_t size, const char* name)
 bool makeBuffers()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (s.ready)
         return true;
     if (!device)
@@ -348,7 +348,7 @@ void advance(float seconds)
 void update(gfx::CommandList& cmd, const scene::View& view)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     (void)view;
     s.drawList = false;
     s.list.clear();
@@ -430,7 +430,7 @@ void update(gfx::CommandList& cmd, const scene::View& view)
 void draw(gfx::CommandList& cmd)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!s.drawList || !device || !s.ready)
         return;
     // What was set since update(): its records reach the GPU before the frame runs.
@@ -455,7 +455,7 @@ void prepare()
 void release()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     gfx::Buffer* const buffers[] = {&s.recordBuffer, &s.listBuffer, &s.visibilityBuffer};
     for (gfx::Buffer* b : buffers)
     {

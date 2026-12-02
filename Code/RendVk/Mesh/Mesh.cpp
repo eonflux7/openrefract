@@ -1,6 +1,6 @@
 // rend-rewrite M2.6: mesh geometry in the device's geometry pool (Mesh.h).
 #include "Mesh.h"
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Gfx/Device.h"
 
 #include <algorithm>
@@ -47,7 +47,7 @@ void place(Stream& stream, uint64_t& size, uint32_t count, uint32_t stride)
 
 gfx::PoolRange upload(const void* data, uint64_t size, const char* name)
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device)
     {
         std::fprintf(stderr, "[rend-vk] mesh %s: no device, no geometry loaded\n", name);
@@ -169,7 +169,7 @@ void logNotLoaded(const char* name, const char* why)
 
 void release(Geometry& geometry)
 {
-    if (gfx::Device* const device = bridge::device())
+    if (gfx::Device* const device = rendvk::device())
     {
         device->free(geometry.vertices);
         device->free(geometry.indices);
@@ -187,7 +187,7 @@ void countLoad(uint64_t vertexBytes, uint64_t indexBytes)
 const char* totalsLine()
 {
     gfx::PoolStats pool;
-    if (gfx::Device* const device = bridge::device())
+    if (gfx::Device* const device = rendvk::device())
         pool = device->poolStats();
     const double mb = 1024.0 * 1024.0;
     std::snprintf(g_line, sizeof g_line,

@@ -20,7 +20,7 @@
 #include "Material.h"
 #include "TerrainSurface.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 
 #include <cmath>
 #include <cstdio>
@@ -310,7 +310,7 @@ mt::Map map(gfx::Texture texture)
 
 void runTerrainCheck()
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device)
         return;
 

@@ -19,7 +19,7 @@
 #include "Material.h"
 #include "Standard.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 
 #include <cmath>
 #include <cstdio>
@@ -336,7 +336,7 @@ bool foliageCheck(gfx::Device& device, gfx::Texture base, gfx::Texture base1, gf
 
 void runCheck()
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device)
         return;
     using gfx::Format;

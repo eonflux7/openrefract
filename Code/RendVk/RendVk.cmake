@@ -31,7 +31,11 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         Geom/DecalSystem/DecalRenderer.cpp Geom/RoadCompiledRenderer.cpp Geom/RoadEditableRenderer.cpp
         # M6.10: post-production's D3D9 draw (Adapter/PostProduction.cpp builds the object, from
         # RendDX9/PostProductionFrameWorkShared.inc, and hands the TV and the tinnitus to Post/).
-        RendDX9/PostProductionFrameWork.cpp)
+        RendDX9/PostProductionFrameWork.cpp
+        # M6.14: the device side (Adapter/RendererInit.cpp, Adapter/RendererDraw.cpp and
+        # Adapter/Renderer.cpp open, begin, clear and present the screen; the rest of each unit is its
+        # RendDX9/*Shared.inc).
+        RendDX9/RendDX9Init.cpp RendDX9/RendDX9Draw.cpp RendDX9/BF2Render.cpp)
 
     set(BF2_REND_VK_SOURCES
         "${BF2_REND_VK_DIR}/RendVk.cpp"
@@ -66,6 +70,9 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Adapter/Particles.cpp"
         "${BF2_REND_VK_DIR}/Adapter/Flare.cpp"
         "${BF2_REND_VK_DIR}/Adapter/PostProduction.cpp"
+        "${BF2_REND_VK_DIR}/Adapter/Renderer.cpp"
+        "${BF2_REND_VK_DIR}/Adapter/RendererInit.cpp"
+        "${BF2_REND_VK_DIR}/Adapter/RendererDraw.cpp"
         "${BF2_REND_VK_DIR}/Post/Post.cpp"
         "${BF2_REND_VK_DIR}/Import/StaticMesh.cpp"
         "${BF2_REND_VK_DIR}/Import/BundledMesh.cpp"
@@ -157,7 +164,9 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
         "${BF2_REND_VK_DIR}/Gfx/Transient.cpp"
         "${BF2_REND_VK_DIR}/Gfx/ShaderPack.cpp"
         "${BF2_REND_VK_DIR}/Gfx/Timing.cpp"
-        "${BF2_REND_VK_DIR}/Gfx/Vma.cpp")
+        "${BF2_REND_VK_DIR}/Gfx/Vma.cpp"
+        # M6.14: the screen (Screen/Screen.h) owns the device; it needs nothing but the layer and SDL.
+        "${BF2_REND_VK_DIR}/Screen/Screen.cpp")
     target_compile_features(bf2_rendvk_gfx PRIVATE cxx_std_17)
     # VMA, vendored and pinned (External/vma/README.md). A system include, so its header does not
     # warn in our files; its implementation TU (Gfx/Vma.cpp) is compiled without warnings.

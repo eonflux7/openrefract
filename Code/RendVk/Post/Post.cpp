@@ -1,7 +1,7 @@
 // rend-rewrite M6.10: the bloom, the screen effects and the tonemap; see Post.h. Shaders/post.slang.
 #include "Post.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 
 #include <algorithm>
 #include <chrono>
@@ -237,7 +237,7 @@ gfx::Texture output(uint32_t width, uint32_t height)
 {
     State& s = state();
     s.feedThisFrame = false;
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || s.feedSettings.strength <= 0.0f || !s.feed)
         return gfx::Texture();
     if (s.feedWidth != width || s.feedHeight != height || !s.feedInput)
@@ -260,7 +260,7 @@ gfx::Texture output(uint32_t width, uint32_t height)
 bool tonemap(gfx::CommandList& cmd, gfx::Texture scene, uint32_t width, uint32_t height, gfx::Texture target)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || !s.tonemap)
         return false;
     const bool chain = (s.bloomShare > 0.0f || s.concussion > 0.0f) && s.downFirst &&
@@ -288,7 +288,7 @@ bool tonemap(gfx::CommandList& cmd, gfx::Texture scene, uint32_t width, uint32_t
 void end(gfx::CommandList& cmd)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (device && s.feedThisFrame && s.feedInput)
     {
         const Feed& f = s.feedSettings;
@@ -321,7 +321,7 @@ void end(gfx::CommandList& cmd)
 void prepare()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (s.prepared || !device)
         return;
     s.prepared = true;
@@ -386,7 +386,7 @@ void prepare()
 void release()
 {
     State& s = state();
-    if (gfx::Device* const device = bridge::device())
+    if (gfx::Device* const device = rendvk::device())
     {
         destroyLevels(*device);
         device->destroy(s.feedInput);

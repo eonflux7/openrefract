@@ -1,7 +1,7 @@
 // rend-rewrite M5.4: the foliage surface; see Foliage.h.
 #include "Foliage.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Texture/Coverage.h"
 
 #include <algorithm>
@@ -72,7 +72,7 @@ gpu::FoliageSurface block(const Desc& desc)
     b.params.z = desc.volumeNormals ? gpu::kFoliageVolumeNormals : 0u;
     b.params.w = alphaMode(desc.state.alpha);
 
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device)
         return b;
     b.textures.x = colourDescriptor(desc.baseColour, desc.name, "base colour");

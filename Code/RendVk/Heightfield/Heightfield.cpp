@@ -2,7 +2,7 @@
 #include "Heightfield.h"
 
 #include "Blocks.h"
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Scene/Scene.h"
 
 #include <algorithm>
@@ -259,7 +259,7 @@ void runQuery(gfx::Device& device, gfx::CommandList& cmd, QueryWork& q)
 void prepare()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || s.normalsPipeline)
         return;
     gfx::ComputePipelineDesc normals;
@@ -301,7 +301,7 @@ void prepare()
 bool load(const RegionDesc* regions, uint32_t count)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     destroyRegions(device);
     if (!device)
     {
@@ -389,7 +389,7 @@ void release()
     if (s.regions.empty() && !s.table)
         return;
     const size_t count = s.regions.size();
-    destroyRegions(bridge::device());
+    destroyRegions(rendvk::device());
     logf("%zu regions released", count);
 }
 
@@ -411,7 +411,7 @@ const Region* region(uint32_t index)
 
 uint32_t table()
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     return device ? device->descriptor(state().table) : 0;
 }
 
@@ -435,7 +435,7 @@ void query(std::vector<float> points, std::function<void(const QueryResult&)> do
 void update(gfx::CommandList& cmd)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || (s.normals.empty() && s.queries.empty()))
         return;
     std::vector<uint32_t> changed;
@@ -457,7 +457,7 @@ void update(gfx::CommandList& cmd)
 void drawDebug(gfx::CommandList& cmd, const scene::FrameRef& frame, const float cameraPosition[3])
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!s.debug || !s.debugPipeline || !device || !s.table)
         return;
     cmd.setPipeline(s.debugPipeline);

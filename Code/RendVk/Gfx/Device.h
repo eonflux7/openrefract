@@ -35,6 +35,16 @@ struct DeviceDesc
 
 class CommandList;
 
+// The GPU the device runs on (M6.14), as the driver describes it.
+struct AdapterInfo
+{
+    uint32_t vendorId = 0;          // PCI vendor: 0x10DE NVIDIA, 0x1002 AMD, 0x8086 Intel
+    uint32_t deviceId = 0;
+    uint32_t driverVersion = 0;     // in the vendor's own encoding
+    uint64_t localMemory = 0;       // bytes in the GPU's largest device-local heap
+    char name[256] = {};
+};
+
 class Device
 {
 public:
@@ -74,6 +84,9 @@ public:
 
     // Whether frame timing is on (BF2_REND_VK_TIMING), for callers whose measurements cost time.
     bool timing() const;
+
+    // The GPU this device runs on.
+    const AdapterInfo& adapter() const;
 
     // Sets a count of the frame being built under `name` (a string literal); the timing file's line
     // for the frame lists it as "n:<name>=<value>" (M3.6). The last value set in a frame is

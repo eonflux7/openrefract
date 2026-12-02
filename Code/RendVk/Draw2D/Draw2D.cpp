@@ -130,7 +130,7 @@ bool draw(const Draw& d)
     }
     bridge::DrawState state;
     gfx::CommandList* cmd = bridge::pass(&state);
-    gfx::Device* device = bridge::device();
+    gfx::Device* device = rendvk::device();
     if (!cmd || !device)
         return false;
     const gfx::Pipeline pipeline = device->createPipeline(describe(state, d.topology));
@@ -192,7 +192,7 @@ void prepare()
 {
     static bool done = false;
     gfx::Format colour, depth;
-    gfx::Device* device = bridge::device();
+    gfx::Device* device = rendvk::device();
     if (done || !device || !bridge::backBufferFormats(colour, depth))
         return;
     done = true;

@@ -1,7 +1,7 @@
 // rend-rewrite M3.6, M3.9, M5.2: the GPU scene; see GpuScene.h.
 #include "GpuScene.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Material/Foliage.h"
 #include "../Material/Standard.h"
 #include "../Scene/Scene.h"
@@ -886,7 +886,7 @@ void writeColumns(float out[3][4], const float* m)
 
 void writeBaked(InstanceRecord& r, const Baked& b)
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     r.bakedTexture = device && b.texcoordSet < kTexcoordSets ? device->descriptor(b.texture) : 0u;
     r.bakedSet = b.texcoordSet;
     r.bakedChannels = uint32_t(b.occlusionChannel) | uint32_t(b.shadowChannel) << 8 | uint32_t(b.lightChannel) << 16;
@@ -2426,7 +2426,7 @@ bool makeBlended(gfx::Device& device, ViewOutput& v)
 void sortBlended(gfx::CommandList& cmd, ViewOutput& v)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     SortPush push{};
     push.histogram = device->descriptor(v.sortHistogram);
     push.countBuffer = device->descriptor(v.counts.buffer);
@@ -2459,7 +2459,7 @@ void sortBlended(gfx::CommandList& cmd, ViewOutput& v)
 void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& camera, const DepthView* depth)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     const scene::View& view = depth ? depth->view : camera;
     const Projection proj = projection(camera);
 
@@ -2616,7 +2616,7 @@ void cullView(gfx::CommandList& cmd, ViewOutput& v, const scene::View& camera, c
 void writeStreams(gfx::CommandList& cmd)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!s.liveStreams || !s.instanceRecords.buffer)
         return;
     const uint32_t needed = static_cast<uint32_t>(s.streams.size());
@@ -2659,7 +2659,7 @@ void writeStreams(gfx::CommandList& cmd)
 void sortOverlayQuads(gfx::CommandList& cmd, const scene::View& view)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     ViewOutput& v = s.overlayQuads;
     if (!s.quadWriter || !makeBlended(*device, v) || !v.counts.reserve(*device, sizeof(GpuStats)))
         return;
@@ -2697,7 +2697,7 @@ void cullViews(gfx::CommandList& cmd, const scene::View& camera)
 void cullLocal(gfx::CommandList& cmd)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     LocalOutput& o = s.local;
     // The dropped count of the frame that last used this readback buffer.
     const uint32_t ring = static_cast<uint32_t>(s.frame % kStatsRing);
@@ -2808,7 +2808,7 @@ void cullLocal(gfx::CommandList& cmd)
 void cull(gfx::CommandList& cmd)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || s.built)
         return;
     s.built = true;
@@ -2863,7 +2863,7 @@ uint32_t drawItems(gfx::CommandList& cmd, std::vector<Item>& items, const scene:
                    const scene::FrameRef& ownFrame)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (items.empty())
         return 0;
     const gfx::TransientAllocation table = device->transient(items.size() * sizeof(DrawRecord), 16);
@@ -2919,7 +2919,7 @@ uint32_t drawItems(gfx::CommandList& cmd, std::vector<Item>& items, const scene:
 void draw(gfx::CommandList& cmd, Bucket bucket, const scene::FrameRef* overlayFrame)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || !s.built || !s.meshRecords.buffer || !s.partRecords.buffer || !s.instanceRecords.buffer ||
         !s.dataRows.buffer)
         return;
@@ -3099,7 +3099,7 @@ void endFrame()
     for (ViewOutput& v : s.views)
         v.culled = v.blendedReady = false;
     s.overlayQuads.blendedReady = false;
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (device)
     {
         device->addCount("gpuscene instances", s.last.instances);
@@ -3133,7 +3133,7 @@ void endFrame()
 void drawDepth(gfx::CommandList& cmd, uint32_t view, const scene::FrameRef& frame)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || !s.built || view >= s.depthViews.size() || 1 + view >= s.views.size() || !s.meshRecords.buffer ||
         !s.partRecords.buffer || !s.instanceRecords.buffer || !s.dataRows.buffer)
         return;
@@ -3175,7 +3175,7 @@ void drawLocal(gfx::CommandList& cmd, uint32_t target, const scene::FrameRef& fr
                uint32_t facesOffset)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     const LocalOutput& o = s.local;
     if (!device || !s.built || !o.culled || target >= kLocalTargets || !s.meshRecords.buffer ||
         !s.partRecords.buffer || !s.instanceRecords.buffer || !s.dataRows.buffer)
@@ -3214,7 +3214,7 @@ uint32_t drawInstance(gfx::CommandList& cmd, InstanceId id, const char* pass, co
 {
     State& s = state();
     const Instance* const inst = instanceOf(id);
-    if (!inst || !pass || !bridge::device())
+    if (!inst || !pass || !rendvk::device())
         return 0;
     const Mesh& m = s.meshes[inst->mesh];
     const Variant& v = m.variants[inst->variant];
@@ -3266,7 +3266,7 @@ void addBlendedModel(material::ModelId model, const char* module)
 
 void prepare()
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (device)
     {
         gfx::ComputePipelineDesc cd;
@@ -3365,7 +3365,7 @@ void prepare()
 void release()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     s.meshRecords.release(device);
     s.partRecords.release(device);
     s.instanceRecords.release(device);
@@ -3421,7 +3421,7 @@ bool wasVisible(InstanceId id)
 Tables tables()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     Tables t;
     if (!device)
         return t;

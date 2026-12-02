@@ -50,7 +50,7 @@
 #include "../../BF2/Platform/X87Compat.h"
 #endif
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../GpuScene/GpuScene.h"
 #include "../Import/Terrain.h"
 #include "../Material/Foliage.h"
@@ -173,7 +173,7 @@ void releaseNative(Native& n)
     rendvk::mesh::release(n.geometry);
     rendvk::material::destroy(n.material);
     n.material = rendvk::material::Instance();
-    if (rendvk::gfx::Device* const device = rendvk::bridge::device())
+    if (rendvk::gfx::Device* const device = rendvk::device())
         for (rendvk::gfx::Texture t : n.densities)
             device->destroy(t);
     n.densities.clear();
@@ -187,7 +187,7 @@ void UndergrowthSystem::rebuildPatches(bool, float)
 {
     Native& n = natives()[this];
     releaseNative(n);
-    rendvk::gfx::Device* const device = rendvk::bridge::device();
+    rendvk::gfx::Device* const device = rendvk::device();
     if (!device || !m_densityMap || m_materials.empty())
         return;
 

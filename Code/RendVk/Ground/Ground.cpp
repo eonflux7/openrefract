@@ -2,7 +2,7 @@
 #include "Ground.h"
 
 #include "Blocks.h"
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Heightfield/Heightfield.h"
 #include "../Material/Blocks.h"
 #include "../Material/Material.h"
@@ -1002,7 +1002,7 @@ void select(gfx::Device& device, gfx::CommandList& cmd, const scene::View& view,
 void prepare()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || s.selectPipeline)
         return;
     gfx::ComputePipelineDesc select;
@@ -1112,14 +1112,14 @@ void releaseTree()
     State& s = state();
     if (s.nodes.empty())
         return;
-    destroyTree(bridge::device());
+    destroyTree(rendvk::device());
     logf("tree released");
 }
 
 void update(gfx::CommandList& cmd, const scene::View& view, const scene::View* depthViews, uint32_t depthCount)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || !s.selectPipeline)
         return;
     if (s.generation != heightfield::generation())
@@ -1170,7 +1170,7 @@ gfx::Buffer list(ViewSlot slot)
 void drawDepth(gfx::CommandList& cmd, uint32_t view, const scene::FrameRef& frame)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (1 + view >= kViews || !device || !s.depthPipeline || !s.grid || !heightfield::table())
         return;
     const ViewState& v = s.views[1 + view];
@@ -1207,7 +1207,7 @@ void setSurface(uint32_t region, material::Instance surface)
 void draw(gfx::CommandList& cmd, const scene::FrameRef& frame, float zoom)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     const ViewState& v = s.views[static_cast<uint32_t>(ViewSlot::main)];
     if (!device || !s.drawPipeline || !s.grid || !v.selected || !v.list || !heightfield::table())
         return;
@@ -1289,7 +1289,7 @@ void draw(gfx::CommandList& cmd, const scene::FrameRef& frame, float zoom)
 void drawDebug(gfx::CommandList& cmd, const scene::FrameRef& frame)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     const ViewState& v = s.views[static_cast<uint32_t>(ViewSlot::main)];
     if (!s.debug || !s.debugPipeline || !device || !v.list || !heightfield::table())
         return;
@@ -1313,7 +1313,7 @@ void drawDebug(gfx::CommandList& cmd, const scene::FrameRef& frame)
 void release()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (s.check && s.checkedFrames)
         logf("check: %llu frames, %llu items, %llu mismatched in %llu frames, %llu near a threshold",
              static_cast<unsigned long long>(s.checkedFrames), static_cast<unsigned long long>(s.checkedItems),

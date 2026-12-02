@@ -1,7 +1,7 @@
 // rend-rewrite M3.4, M5.4: the material spheres and the test plants; see Spheres.h.
 #include "Spheres.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../GpuScene/GpuScene.h"
 #include "../Material/Foliage.h"
 #include "../Material/Material.h"
@@ -262,7 +262,7 @@ void makePlant(gfx::Device& device, Plant& p)
 
 void releasePlant(Plant& p)
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     gpuscene::removeMesh(p.mesh);
     mesh::release(p.geometry);
     material::destroy(p.material);
@@ -276,7 +276,7 @@ void releasePlant(Plant& p)
 void prepare()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     const char* env = std::getenv("BF2_REND_VK_SPHERES");
     if (s.on || !device || !env || std::atoi(env) == 0)
         return;
@@ -309,7 +309,7 @@ void prepare()
 void update(const View& view)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!s.on || !device)
         return;
     Plant& p = s.plant;
@@ -341,7 +341,7 @@ void update(const View& view)
 void draw(gfx::CommandList& cmd, const View& view, FrameRef frame)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!s.on || !device)
         return;
     const gfx::TransientAllocation table = device->transient(sizeof(Sphere) * kRows * kColumns, 256);

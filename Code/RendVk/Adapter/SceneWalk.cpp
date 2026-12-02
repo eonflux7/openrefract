@@ -12,7 +12,7 @@
 
 #include "SceneWalk.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Scene/Scene.h"
 
 #include <algorithm>
@@ -465,7 +465,7 @@ void check(Walk& w, world::ObjectManager* manager)
         }
         ++it;
     }
-    if (::rendvk::gfx::Device* const device = ::rendvk::bridge::device())
+    if (::rendvk::gfx::Device* const device = ::rendvk::device())
     {
         device->addCount("scene walk check differs", w.checkDiffers);
         device->addCount("scene walk check longest", w.longestMiss);
@@ -609,7 +609,7 @@ void sceneWalk(const std::vector<world::IObject*>& visible, const std::vector<wo
         }
     }
 
-    if (::rendvk::gfx::Device* const device = ::rendvk::bridge::device())
+    if (::rendvk::gfx::Device* const device = ::rendvk::device())
     {
         device->addCount("scene walk roots", static_cast<uint64_t>(w.due.size()));
         device->addCount("scene walk objects", w.objects);

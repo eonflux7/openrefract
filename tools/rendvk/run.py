@@ -15,7 +15,8 @@ run passed. It is meant to run as one background job: no log watching is needed 
 
 Script header lines (comments to the client, read only here):
     #@ map NAME              host this single-player map (--singleplayer-map)
-    #@ env NAME=VALUE        extra environment ({session} is replaced by the session directory)
+    #@ env NAME=VALUE        extra environment ({session} is replaced by the session directory,
+                             {script} by the script's name; --env values too)
     #@ seconds N             hard time limit of the run (default 600)
     #@ expect REGEX          the log must match REGEX at least once
     #@ expect-count N REGEX  the log must match REGEX exactly N times
@@ -180,7 +181,7 @@ class Run:
             name, _, value = item.partition("=")
             extra[name] = value
         for name, value in extra.items():
-            env[name] = value.replace("{session}", str(self.session))
+            env[name] = value.replace("{session}", str(self.session)).replace("{script}", self.name)
         env["BF2_INPUT_SCRIPT"] = str(self.script.write(self.session / f"{self.name}.script.txt"))
         if self.args.timing:
             env["BF2_REND_VK_TIMING"] = str(self.session / f"{self.name}-timing.txt")

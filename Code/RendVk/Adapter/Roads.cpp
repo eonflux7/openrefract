@@ -46,7 +46,7 @@
 #include "../../RendDX9Abi/PluginEntry.h"
 
 #include "Roads.h"
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Material/Standard.h"
 #include "../Mesh/Mesh.h"
 #include "../Overlay/Overlay.h"
@@ -131,7 +131,7 @@ void releaseNative(Native& n)
     n.writer = vk::overlay::WriterId();
     vk::material::destroy(n.material);
     n.material = vk::material::Instance();
-    if (vk::gfx::Device* const device = vk::bridge::device())
+    if (vk::gfx::Device* const device = vk::device())
     {
         device->free(n.vertices);
         device->free(n.indices);

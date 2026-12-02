@@ -4,6 +4,7 @@
 #include "Census.h"
 #include "Generated/D3D9OffGenerated.h"
 #include "../Gfx/Device.h"
+#include "../Screen/Screen.h"
 #include "../Texture/Formats.h"
 
 #include <SDL3/SDL.h>
@@ -29,12 +30,6 @@ namespace bf2fwd {
 IDirect3DBaseTexture9* Real_IDirect3DBaseTexture9(sub::IDirect3DBaseTexture9* p);
 }
 
-// The renderer image's 2D helper makes its pipelines here, once the device exists (Draw2D.cpp).
-extern "C" __attribute__((weak)) void rendvk_prepare_pipelines();
-// ... and gives back what it made for the device's lifetime (the scene's targets), before it goes.
-extern "C" __attribute__((weak)) void rendvk_release_device_objects();
-// The input script's phase (Platform/InputScript.h), in the client binary only.
-extern "C" __attribute__((weak)) bool openbf2InputScriptPhase(char* label, unsigned long size);
 
 namespace rendvk {
 namespace d3d9off {
@@ -52,6 +47,7 @@ const char* kindText(Kind kind)
     case Kind::skip: return "skipped";
     case Kind::refuse: return "refused";
     case Kind::note: return "used";
+    case Kind::create: return "created";
     }
     return "?";
 }
@@ -66,7 +62,7 @@ Counter::Counter(const char* name, Kind kind) : name_(name), kind_(kind), count_
 
 void Counter::hit()
 {
-    if (count_.fetch_add(1) == 0)
+    if (count_.fetch_add(1) == 0 && kind_ != Kind::create)
     {
         std::fprintf(stderr, "[rend-vk] D3D9 off: %s %s (first call)\n", name_, kindText(kind_));
         std::fflush(stderr);
@@ -1031,49 +1027,26 @@ private:
 
 // ------------------------------------------------------------------------- adapter and modes
 
+// The screen's modes (Screen/Screen.h), as D3D9 modes.
 void desktopMode(D3DDISPLAYMODE* mode)
 {
-    mode->Width = 1280;
-    mode->Height = 800;
-    mode->RefreshRate = 60;
+    const screen::Mode m = screen::desktopMode();
+    mode->Width = m.width;
+    mode->Height = m.height;
+    mode->RefreshRate = m.refresh;
     mode->Format = D3DFMT_X8R8G8B8;
-    if (SDL_WasInit(SDL_INIT_VIDEO))
-    {
-        if (const SDL_DisplayMode* m = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay()))
-        {
-            mode->Width = static_cast<UINT>(m->w);
-            mode->Height = static_cast<UINT>(m->h);
-            mode->RefreshRate = static_cast<UINT>(m->refresh_rate + 0.5f);
-        }
-    }
 }
 
-// The fullscreen modes SDL reports for the primary display, largest first; the desktop mode when
-// SDL has none.
 std::vector<D3DDISPLAYMODE> displayModes()
 {
     std::vector<D3DDISPLAYMODE> modes;
-    if (SDL_WasInit(SDL_INIT_VIDEO))
-    {
-        int count = 0;
-        if (SDL_DisplayMode** list = SDL_GetFullscreenDisplayModes(SDL_GetPrimaryDisplay(), &count))
-        {
-            for (int i = 0; i < count; ++i)
-            {
-                D3DDISPLAYMODE mode;
-                mode.Width = static_cast<UINT>(list[i]->w);
-                mode.Height = static_cast<UINT>(list[i]->h);
-                mode.RefreshRate = static_cast<UINT>(list[i]->refresh_rate + 0.5f);
-                mode.Format = D3DFMT_X8R8G8B8;
-                modes.push_back(mode);
-            }
-            SDL_free(list);
-        }
-    }
-    if (modes.empty())
+    for (const screen::Mode& m : screen::modes())
     {
         D3DDISPLAYMODE mode;
-        desktopMode(&mode);
+        mode.Width = m.width;
+        mode.Height = m.height;
+        mode.RefreshRate = m.refresh;
+        mode.Format = D3DFMT_X8R8G8B8;
         modes.push_back(mode);
     }
     return modes;
@@ -1315,20 +1288,13 @@ void defaultRenderStates(DWORD* rs, bool autoDepth)
 
 // ----------------------------------------------------------------------------------- device
 
-// D3DPRESENT_INTERVAL_IMMEDIATE asks not to wait for vertical blank; every other interval waits.
-gfx::PresentMode presentMode(const D3DPRESENT_PARAMETERS& params)
-{
-    return params.PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE ? gfx::PresentMode::immediate
-                                                                         : gfx::PresentMode::vsync;
-}
-
 class SwapChain;
 
 class Device final : public Gen_IDirect3DDevice9<Device>
 {
 public:
     Device(Direct3D* d3d, const D3DDEVICE_CREATION_PARAMETERS& creation,
-           const D3DPRESENT_PARAMETERS& params, std::unique_ptr<gfx::Device> gfx);
+           const D3DPRESENT_PARAMETERS& params, gfx::Device* gfx);
     ~Device();
 
     HRESULT STDMETHODCALLTYPE TestCooperativeLevel() override { return D3D_OK; }
@@ -1366,41 +1332,27 @@ public:
         closePass();
         applyPresentParameters(*params);
         defaultRenderStates(renderStates_, params_.EnableAutoDepthStencil != FALSE);
-        gfx_->setPresentMode(presentMode(*params));
         return D3D_OK;
     }
-    // Ends the Vulkan frame and presents it (M1.2): what the frame's passes drew, so far the
-    // clears. Draws through D3D9 are still skipped.
+    // The renderer begins, clears and presents the frame on the screen (Screen/Screen.h, M6.14); it
+    // ends the stand-in's part of a frame through bridge::endFrame. Nothing calls these any more.
     HRESULT STDMETHODCALLTYPE Present(const RECT*, const RECT*, HWND, const RGNDATA*) override
     {
-        static Counter counter("IDirect3DDevice9::Present (Vulkan frame)", Kind::note);
+        static Counter counter("IDirect3DDevice9::Present (the renderer presents)", Kind::refuse);
         counter.hit();
-        if (census::enabled())
-            census::present();
-        closePass();
-        flushAll();
-        if (checkUploads_)
-            verifyUploads();
-        // Frame timing (BF2_REND_VK_TIMING) labels each frame with the input script's phase.
-        char phase[128];
-        gfx_->setTimingLabel(openbf2InputScriptPhase && openbf2InputScriptPhase(phase, sizeof(phase)) ? phase
-                                                                                                       : nullptr);
-        return gfx_->present() ? D3D_OK : D3DERR_DEVICELOST;
+        return D3DERR_INVALIDCALL;
     }
-    // BeginScene starts the Vulkan frame; EndScene ends its open pass. The frame itself ends at
-    // Present, as D3D9 allows several scenes per frame.
     HRESULT STDMETHODCALLTYPE BeginScene() override
     {
-        static Counter counter("IDirect3DDevice9::BeginScene (starts the Vulkan frame)", Kind::note);
+        static Counter counter("IDirect3DDevice9::BeginScene (the renderer begins the frame)", Kind::refuse);
         counter.hit();
-        return gfx_->beginFrame() ? D3D_OK : D3DERR_DEVICELOST;
+        return D3DERR_INVALIDCALL;
     }
     HRESULT STDMETHODCALLTYPE EndScene() override
     {
-        static Counter counter("IDirect3DDevice9::EndScene (ends the open pass)", Kind::note);
+        static Counter counter("IDirect3DDevice9::EndScene (the renderer ends the frame)", Kind::refuse);
         counter.hit();
-        closePass();
-        return D3D_OK;
+        return D3DERR_INVALIDCALL;
     }
     HRESULT STDMETHODCALLTYPE GetBackBuffer(UINT swapChain, UINT index, D3DBACKBUFFER_TYPE,
                                             IDirect3DSurface9** out) override
@@ -1436,6 +1388,8 @@ public:
     HRESULT STDMETHODCALLTYPE CreateTexture(UINT width, UINT height, UINT levels, DWORD usage, D3DFORMAT format,
                                             D3DPOOL pool, IDirect3DTexture9** out, HANDLE*) override
     {
+        static Counter counter("IDirect3DDevice9::CreateTexture", Kind::create);
+        counter.hit();
         if (!out || !width || !height)
             return D3DERR_INVALIDCALL;
         if (usage & D3DUSAGE_AUTOGENMIPMAP)
@@ -1454,6 +1408,8 @@ public:
                                                   D3DFORMAT format, D3DPOOL pool,
                                                   IDirect3DVolumeTexture9** out, HANDLE*) override
     {
+        static Counter counter("IDirect3DDevice9::CreateVolumeTexture", Kind::create);
+        counter.hit();
         if (!out || !width || !height || !depth)
             return D3DERR_INVALIDCALL;
         if (levels == 0)
@@ -1469,6 +1425,8 @@ public:
     HRESULT STDMETHODCALLTYPE CreateCubeTexture(UINT edge, UINT levels, DWORD usage, D3DFORMAT format,
                                                 D3DPOOL pool, IDirect3DCubeTexture9** out, HANDLE*) override
     {
+        static Counter counter("IDirect3DDevice9::CreateCubeTexture", Kind::create);
+        counter.hit();
         if (!out || !edge)
             return D3DERR_INVALIDCALL;
         if (usage & D3DUSAGE_AUTOGENMIPMAP)
@@ -1486,6 +1444,8 @@ public:
     HRESULT STDMETHODCALLTYPE CreateVertexBuffer(UINT length, DWORD usage, DWORD fvf, D3DPOOL pool,
                                                  IDirect3DVertexBuffer9** out, HANDLE*) override
     {
+        static Counter counter("IDirect3DDevice9::CreateVertexBuffer", Kind::create);
+        counter.hit();
         if (!out || !length)
             return D3DERR_INVALIDCALL;
         *out = new VertexBuffer(info(usage, pool), length, fvf);
@@ -1496,6 +1456,8 @@ public:
     HRESULT STDMETHODCALLTYPE CreateIndexBuffer(UINT length, DWORD usage, D3DFORMAT format, D3DPOOL pool,
                                                 IDirect3DIndexBuffer9** out, HANDLE*) override
     {
+        static Counter counter("IDirect3DDevice9::CreateIndexBuffer", Kind::create);
+        counter.hit();
         if (!out || !length)
             return D3DERR_INVALIDCALL;
         *out = new IndexBuffer(info(usage, pool), length, format);
@@ -1507,17 +1469,23 @@ public:
                                                  D3DMULTISAMPLE_TYPE samples, DWORD, BOOL,
                                                  IDirect3DSurface9** out, HANDLE*) override
     {
+        static Counter counter("IDirect3DDevice9::CreateRenderTarget", Kind::create);
+        counter.hit();
         return createSurface(width, height, format, samples, D3DUSAGE_RENDERTARGET, D3DPOOL_DEFAULT, out);
     }
     HRESULT STDMETHODCALLTYPE CreateDepthStencilSurface(UINT width, UINT height, D3DFORMAT format,
                                                         D3DMULTISAMPLE_TYPE samples, DWORD, BOOL,
                                                         IDirect3DSurface9** out, HANDLE*) override
     {
+        static Counter counter("IDirect3DDevice9::CreateDepthStencilSurface", Kind::create);
+        counter.hit();
         return createSurface(width, height, format, samples, D3DUSAGE_DEPTHSTENCIL, D3DPOOL_DEFAULT, out);
     }
     HRESULT STDMETHODCALLTYPE CreateOffscreenPlainSurface(UINT width, UINT height, D3DFORMAT format,
                                                           D3DPOOL pool, IDirect3DSurface9** out, HANDLE*) override
     {
+        static Counter counter("IDirect3DDevice9::CreateOffscreenPlainSurface", Kind::create);
+        counter.hit();
         return createSurface(width, height, format, D3DMULTISAMPLE_NONE, 0, pool, out);
     }
     HRESULT STDMETHODCALLTYPE GetRenderTargetData(IDirect3DSurface9* src, IDirect3DSurface9* dst) override
@@ -1748,6 +1716,8 @@ public:
     HRESULT STDMETHODCALLTYPE CreateVertexDeclaration(const D3DVERTEXELEMENT9* elements,
                                                       IDirect3DVertexDeclaration9** out) override
     {
+        static Counter counter("IDirect3DDevice9::CreateVertexDeclaration", Kind::create);
+        counter.hit();
         if (!elements || !out)
             return D3DERR_INVALIDCALL;
         *out = new VertexDeclaration(this, elements);
@@ -1778,6 +1748,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE CreateVertexShader(const DWORD* function, IDirect3DVertexShader9** out) override
     {
+        static Counter counter("IDirect3DDevice9::CreateVertexShader", Kind::create);
+        counter.hit();
         if (!function || !out)
             return D3DERR_INVALIDCALL;
         *out = new VertexShader(this, function);
@@ -1796,6 +1768,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE CreatePixelShader(const DWORD* function, IDirect3DPixelShader9** out) override
     {
+        static Counter counter("IDirect3DDevice9::CreatePixelShader", Kind::create);
+        counter.hit();
         if (!function || !out)
             return D3DERR_INVALIDCALL;
         *out = new PixelShader(this, function);
@@ -1974,6 +1948,8 @@ public:
 
     HRESULT STDMETHODCALLTYPE CreateQuery(D3DQUERYTYPE type, IDirect3DQuery9** out) override
     {
+        static Counter counter("IDirect3DDevice9::CreateQuery", Kind::create);
+        counter.hit();
         if (!out)
             return D3D_OK;   // a support check
         *out = new Query(this, type);
@@ -2507,6 +2483,13 @@ public:
     // Called from ~Surface: destroys the surface's GPU texture while the graphics device lives.
     void releaseSurface(Surface* surface)
     {
+        if (surface == screenDepth_)
+        {
+            if (passDepth_ == surface)
+                closePass();
+            surface->setGpu(gfx::Texture());
+            screenDepth_ = nullptr;
+        }
         if (gpuSurfaces_.erase(surface))
         {
             if (passDepth_ == surface || passTarget_ == surface)
@@ -2596,7 +2579,16 @@ public:
         return cmd;
     }
 
-    gfx::Device* graphics() { return gfx_.get(); }
+    // bridge::endFrame (Bridge.h).
+    void bridgeEndFrame()
+    {
+        if (census::enabled())
+            census::present();
+        closePass();
+        flushAll();
+        if (checkUploads_)
+            verifyUploads();
+    }
 
     // bridge::endPass (Bridge.h).
     void bridgeEndPass() { closePass(); }
@@ -2773,7 +2765,7 @@ private:
         passDepthFormat_ = gfx::Format::undefined;
 
         Surface* depth = static_cast<Surface*>(depthStencil_);
-        if (depth && gpuSurfaces_.count(depth))
+        if (depth && (gpuSurfaces_.count(depth) || depth == screenDepth_) && depth->gpu())
         {
             const Image& image = depth->image();
             if (image.width >= width && image.height >= height)
@@ -2976,7 +2968,8 @@ private:
     }
 
     Direct3D* d3d_;
-    std::unique_ptr<gfx::Device> gfx_;   // the Vulkan device and swapchain on the window
+    gfx::Device* gfx_;                   // the renderer's device (Screen/Screen.h), which outlives this
+    Surface* screenDepth_ = nullptr;     // the automatic depth surface: the screen's depth target
     std::set<Surface*> gpuSurfaces_;     // surfaces with a GPU texture, destroyed with the device
     std::set<Mirror*> mirrors_;          // textures with a GPU copy, destroyed with the device
     std::set<Mirror*> dirtyMirrors_;     // with images changed since their last upload
@@ -3220,32 +3213,29 @@ public:
         creation.DeviceType = type;
         creation.hFocusWindow = focus;
         creation.BehaviorFlags = flags;
-        std::fprintf(stderr, "[rend-vk] D3D9 off: CreateDevice %ux%u, window %p\n",
+        std::fprintf(stderr, "[rend-vk] D3D9 off: CreateDevice %ux%u, window %p (on the renderer's device)\n",
                      params->BackBufferWidth, params->BackBufferHeight,
                      static_cast<void*>(params->hDeviceWindow ? params->hDeviceWindow : focus));
         std::fflush(stderr);
-        gfx::DeviceDesc desc;
-        desc.window = params->hDeviceWindow ? params->hDeviceWindow : focus;
-        desc.presentMode = presentMode(*params);
-        std::unique_ptr<gfx::Device> gfx = gfx::Device::create(desc);
+        // The renderer opens the screen, which owns the Vulkan device and swapchain, before it asks
+        // for this device (M6.14); this one keeps the renderer's D3D9 resources on it.
+        gfx::Device* gfx = rendvk::device();
         if (!gfx)
         {
-            std::fprintf(stderr, "[rend-vk] D3D9 off: CreateDevice failed: no Vulkan device\n");
+            std::fprintf(stderr, "[rend-vk] D3D9 off: CreateDevice failed: the screen is not open\n");
             std::fflush(stderr);
             return D3DERR_NOTAVAILABLE;
         }
-        *out = new Device(this, creation, *params, std::move(gfx));
+        *out = new Device(this, creation, *params, gfx);
         if (!(flags & D3DCREATE_FPU_PRESERVE))
             setupFpu();
-        if (rendvk_prepare_pipelines)
-            rendvk_prepare_pipelines();
         return D3D_OK;
     }
 };
 
 Device::Device(Direct3D* d3d, const D3DDEVICE_CREATION_PARAMETERS& creation,
-               const D3DPRESENT_PARAMETERS& params, std::unique_ptr<gfx::Device> gfx)
-    : d3d_(d3d), gfx_(std::move(gfx)), creation_(creation), params_(params)
+               const D3DPRESENT_PARAMETERS& params, gfx::Device* gfx)
+    : d3d_(d3d), gfx_(gfx), creation_(creation), params_(params)
 {
     d3d_->AddRef();
     for (Stream& s : streams_)
@@ -3262,8 +3252,6 @@ Device::Device(Direct3D* d3d, const D3DDEVICE_CREATION_PARAMETERS& creation,
 Device::~Device()
 {
     closePass();
-    if (g_device == this && rendvk_release_device_objects)
-        rendvk_release_device_objects();
     if (g_device == this)
         g_device = nullptr;
     for (IDirect3DSurface9*& rt : renderTargets_)
@@ -3289,6 +3277,9 @@ Device::~Device()
         surface->setGpu(gfx::Texture());
     }
     gpuSurfaces_.clear();
+    if (screenDepth_)
+        screenDepth_->setGpu(gfx::Texture());
+    screenDepth_ = nullptr;
     for (Mirror* m : mirrors_)
     {
         gfx_->destroy(m->gpu);
@@ -3384,10 +3375,16 @@ void Device::applyPresentParameters(D3DPRESENT_PARAMETERS& params)
     rebind(depthStencil_, static_cast<IDirect3DSurface9*>(nullptr));
     if (params.EnableAutoDepthStencil)
     {
-        IDirect3DSurface9* depth = nullptr;
-        createSurface(params.BackBufferWidth, params.BackBufferHeight, params.AutoDepthStencilFormat,
-                      params.MultiSampleType, D3DUSAGE_DEPTHSTENCIL, D3DPOOL_DEFAULT, &depth);
-        rebind(depthStencil_, depth);
+        // The automatic depth surface is the screen's depth target (M6.14), which the renderer
+        // remakes at the new size before it resets this device; the surface does not own it.
+        Image image;
+        image.format = params.AutoDepthStencilFormat;
+        image.width = params.BackBufferWidth;
+        image.height = params.BackBufferHeight;
+        Surface* depth = new Surface(info(D3DUSAGE_DEPTHSTENCIL, D3DPOOL_DEFAULT), image, params.MultiSampleType);
+        depth->setGpu(rendvk::screen::depth());
+        screenDepth_ = depth;
+        rebind(depthStencil_, static_cast<IDirect3DSurface9*>(depth));
         depth->Release();
     }
 
@@ -3434,11 +3431,6 @@ IDirect3D9* WINAPI create(UINT)
 
 namespace bridge {
 
-gfx::Device* device()
-{
-    return d3d9off::g_device ? d3d9off::g_device->graphics() : nullptr;
-}
-
 gfx::CommandList* pass(DrawState* state)
 {
     if (!d3d9off::g_device)
@@ -3454,6 +3446,12 @@ void endPass()
 {
     if (d3d9off::g_device)
         d3d9off::g_device->bridgeEndPass();
+}
+
+void endFrame()
+{
+    if (d3d9off::g_device)
+        d3d9off::g_device->bridgeEndFrame();
 }
 
 bool backBufferFormats(gfx::Format& colour, gfx::Format& depth)

@@ -5,11 +5,13 @@
 // layer's loader (D3D9Off.cpp) hands it this stand-in instead of DXVK. The stand-in keeps
 // resources in CPU memory, so loading code works: every draw, clear and state change is counted
 // and skipped. The first call of each skipped or refused method is logged to stderr, and a
-// summary of all counts is printed at exit. Its CreateDevice also creates the Vulkan device and
-// swapchain (Gfx/Device.h). BeginScene starts the Vulkan frame, Clear clears the bound back buffer
-// and depth surface in a pass on them, and Present ends and presents the frame; depth surfaces
-// have GPU textures, and locking the back buffer reads the swapchain image back. Draw halves in
-// the renderer image reach the frame through Bridge.h.
+// summary of all counts is printed at exit; resource creations are counted too. The renderer owns
+// the Vulkan device and swapchain (Screen/Screen.h, M6.14): CreateDevice builds the D3D9 device on
+// it once the screen is open, and BeginScene, EndScene and Present are refused, since the renderer
+// begins and presents the frame itself. Clear still clears the bound back buffer and depth surface
+// in a pass on them; depth surfaces have GPU textures, the automatic one being the screen's depth
+// target, and locking the back buffer reads the swapchain image back. Draw halves in the renderer
+// image reach the frame through Bridge.h.
 //
 // Compiled against DXVK's native D3D9 headers, like the forwarding layer. Never include this
 // from renderer code. Design: docs/rend-rewrite/progress/m0-foundations.md (M0.3).
@@ -30,6 +32,7 @@ enum class Kind
     skip,    // a draw or state call with nothing to do: D3D_OK
     refuse,  // not implemented by the stand-in: D3DERR_INVALIDCALL, out-pointers nulled
     note,    // implemented, but worth one line in the log (first use only)
+    create,  // a resource or object creation: counted for the summary, not logged
 };
 
 // One per method. Counts every call; logs the first. All counters are listed at exit.

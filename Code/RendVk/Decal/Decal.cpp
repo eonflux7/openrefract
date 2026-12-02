@@ -1,7 +1,7 @@
 // rend-rewrite M5.8: projected decals (Decal.h). Native (README, Rules).
 #include "Decal.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Froxel/Froxel.h"
 #include "../Material/Material.h"
 
@@ -167,7 +167,7 @@ gfx::Buffer makeBuffer(gfx::Device& device, uint64_t size, const char* name)
 bool makeBuffers()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (s.ready)
         return true;
     if (!device)
@@ -245,7 +245,7 @@ DecalId add(const Desc& desc)
     r.owner.x = desc.owner ? desc.owner.index : gpu::kDecalNoOwner;
     r.owner.y = desc.owner && desc.joint != kNoJoint ? desc.joint : gpu::kDecalNoJoint;
     r.textures.x = material::colourDescriptor(desc.colour, "decal", "colour");
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     r.textures.y = desc.normal && device ? device->descriptor(desc.normal) : 0u;
     r.uv = {desc.uv[0], desc.uv[1], desc.uv[2], desc.uv[3]};
     r.colour = {desc.tint[0], desc.tint[1], desc.tint[2], desc.opacity};
@@ -306,7 +306,7 @@ gpu::DecalFrame frame()
     s.frameOn = false;
     if (s.order.empty() || !s.enabled || !makeBuffers())
         return f;
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     f.list = s.list.block(device->descriptor(s.countBuffer), 0);
     f.items.x = device->descriptor(s.itemBuffer);
     f.items.y = s.sampler;
@@ -318,7 +318,7 @@ void update(gfx::CommandList& cmd, const scene::View& view, const scene::FrameRe
             const froxel::gpu::FroxelGrid& grid)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     // Attached decals whose owner is gone (an owner normally removes its decals first).
     if (s.attached)
         for (size_t i = s.order.size(); i > 0; --i)
@@ -398,7 +398,7 @@ void prepare()
 void release()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     gfx::Buffer* const buffers[] = {&s.recordBuffer, &s.orderBuffer, &s.itemBuffer, &s.boundsBuffer, &s.countBuffer};
     for (gfx::Buffer* b : buffers)
     {

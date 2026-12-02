@@ -1,7 +1,7 @@
 // rend-rewrite M3.3: the standard surface; see Standard.h.
 #include "Standard.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 
 #include <cstdio>
 
@@ -75,7 +75,7 @@ gpu::StandardSurface block(const Desc& desc)
         b.params.z |= gpu::kStandardAlphaTimesDetail;
     b.params.w = alphaMode(desc.state.alpha);
 
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device)
         return b;
     b.textures.x = colourDescriptor(desc.baseColour, desc.name, "base colour");

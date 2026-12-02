@@ -78,7 +78,7 @@ EngineTexture* TextureManager::loadTextureFromFile(const std::string& name, Engi
 
     m_loadingFileName = prefixedName;
 
-    vk::gfx::Device* const device = vk::bridge::device();
+    vk::gfx::Device* const device = vk::device();
     if (!device)
     {
         vk::texture::logSkipped(path.c_str(), "no graphics device yet");

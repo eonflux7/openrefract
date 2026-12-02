@@ -28,7 +28,7 @@ void textureReleaseGpu(EngineTexture* tex)
 {
     if (!tex->gpuTexture)
         return;
-    if (::rendvk::gfx::Device* device = ::rendvk::bridge::device())
+    if (::rendvk::gfx::Device* device = ::rendvk::device())
         device->destroy(tex->gpuTexture);
     tex->gpuTexture = ::rendvk::gfx::Texture();
 }
@@ -41,7 +41,7 @@ TextureLockRecord* textureLockGpu(EngineTexture* tex, TextureLockRecord* rec)
     rec->pBits = 0;
     gfx::Format format;
     gfx::Swizzle swizzle;
-    gfx::Device* const device = ::rendvk::bridge::device();
+    gfx::Device* const device = ::rendvk::device();
     if (!device || !::rendvk::texture::loadFormat(tex->format, format, swizzle))
     {
         std::fprintf(stderr, "[rend-vk] texture lock of %s: no device or format\n", tex->name.c_str());
@@ -93,7 +93,7 @@ bool textureUnlockGpu(EngineTexture* tex, TextureLockRecord* rec)
 {
     if (rec->pBits)
     {
-        if (::rendvk::gfx::Device* const device = ::rendvk::bridge::device())
+        if (::rendvk::gfx::Device* const device = ::rendvk::device())
         {
             const uint32_t layer = rec->face == 0x7FFFFFFF ? 0 : rec->face;
             if (::rendvk::texture::expandsTo8(tex->format))

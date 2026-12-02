@@ -3,7 +3,7 @@
 
 #include "Texture.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 
 #include <algorithm>
 #include <cmath>
@@ -456,7 +456,7 @@ void preserve(gfx::Texture texture, float cutoff, const char* name)
 void update(gfx::CommandList& cmd)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (s.queue.empty() || !device)
         return;
     uint32_t done = 0;
@@ -482,7 +482,7 @@ void update(gfx::CommandList& cmd)
 
 void prepare()
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     static bool checked = false;
     if (!device || !makePipelines(*device) || checked)
         return;

@@ -1,7 +1,7 @@
 // rend-rewrite M2.10, M3.4: the sky dome on the GPU; see Sky.h.
 #include "Sky.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Light/Light.h"
 #include "../Scene/Scene.h"
 
@@ -123,7 +123,7 @@ void record(gfx::CommandList& cmd, const Frame& f, const float* toClipMatrix, co
             float output, gfx::Pipeline list, gfx::Pipeline strip, bool capture)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     const mesh::Geometry& g = *f.geometry;
 
     SkyRecord r{};
@@ -202,7 +202,7 @@ void drawCapture(gfx::CommandList& cmd, const float* worldToClip, void* user)
 // What the dome draws, for the environment: its geometry, mode, textures and lighting blend.
 uint64_t captureKey(const Frame& f)
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     uint64_t h = 1469598103934665603ull;  // FNV-1a over the fields
     auto mix = [&h](uint64_t v) {
         for (int i = 0; i < 8; ++i)
@@ -243,7 +243,7 @@ void draw(gfx::CommandList& cmd, const Frame& f)
         logOnce(logged, "the sky template has no geometry in the pool; the dome is not drawn");
         return;
     }
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || !s.prepared)
     {
         static bool logged = false;
@@ -281,7 +281,7 @@ void draw(gfx::CommandList& cmd, const Frame& f)
 void prepare()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (s.prepared || !device)
         return;
     s.prepared = true;

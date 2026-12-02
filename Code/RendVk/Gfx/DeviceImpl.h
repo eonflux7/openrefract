@@ -275,6 +275,7 @@ struct Device::Impl
     PFN_vkGetPipelineExecutableStatisticsKHR executableStatistics = nullptr;
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     VkPhysicalDevice gpu = VK_NULL_HANDLE;
+    AdapterInfo adapter;  // filled by pickGpu
     VkDevice device = VK_NULL_HANDLE;
     uint32_t queueFamily = 0;
     VkQueue queue = VK_NULL_HANDLE;

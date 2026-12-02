@@ -1,7 +1,7 @@
 // rend-rewrite M5.9: the particles' test scene; see ParticleTest.h.
 #include "ParticleTest.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../GpuScene/GpuScene.h"
 #include "../Material/Material.h"
 #include "../Material/Standard.h"
@@ -677,7 +677,7 @@ void prepare()
 void update(const View& view)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!s.on || !device)
         return;
     if (!s.made)
@@ -736,7 +736,7 @@ void update(const View& view)
 void release()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     for (particle::InstanceId& i : s.instances)
         particle::remove(i);
     for (particle::EmitterId& e : s.emitters)

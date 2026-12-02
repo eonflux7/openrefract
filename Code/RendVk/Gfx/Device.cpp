@@ -368,6 +368,15 @@ bool Device::Impl::pickGpu()
     }
     VkPhysicalDeviceProperties props;
     vkGetPhysicalDeviceProperties(gpu, &props);
+    adapter.vendorId = props.vendorID;
+    adapter.deviceId = props.deviceID;
+    adapter.driverVersion = props.driverVersion;
+    std::snprintf(adapter.name, sizeof(adapter.name), "%s", props.deviceName);
+    VkPhysicalDeviceMemoryProperties memory;
+    vkGetPhysicalDeviceMemoryProperties(gpu, &memory);
+    for (uint32_t i = 0; i < memory.memoryHeapCount; ++i)
+        if (memory.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
+            adapter.localMemory = std::max<uint64_t>(adapter.localMemory, memory.memoryHeaps[i].size);
     logf("GPU %s (Vulkan %u.%u.%u, driver 0x%x), queue family %u", props.deviceName,
          VK_API_VERSION_MAJOR(props.apiVersion), VK_API_VERSION_MINOR(props.apiVersion),
          VK_API_VERSION_PATCH(props.apiVersion), props.driverVersion, queueFamily);
@@ -902,6 +911,11 @@ void Device::addCpuTime(const char* name, double ms)
 bool Device::timing() const
 {
     return impl_->timer != nullptr;
+}
+
+const AdapterInfo& Device::adapter() const
+{
+    return impl_->adapter;
 }
 
 void Device::addCount(const char* name, uint64_t value)

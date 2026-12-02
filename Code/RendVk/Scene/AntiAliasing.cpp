@@ -1,7 +1,7 @@
 // rend-rewrite M6.4: anti-aliasing; see AntiAliasing.h.
 #include "AntiAliasing.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../External/smaa/AreaTex.h"
 #include "../External/smaa/SearchTex.h"
 
@@ -329,7 +329,7 @@ void setSharpen(float amount)
 void beginFrame()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (device && s.applied != s.mode)
     {
         device->setDetailBias(s.mode == Mode::temporal ? kTemporalDetailBias : 0.0f);
@@ -381,7 +381,7 @@ uint32_t ditherPhases()
 gfx::Texture resolve(gfx::CommandList& cmd, const FrameInputs& in)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (s.mode != Mode::temporal || !device || !s.resolve)
         return in.colour;
     if (!prepareTargets(*device, in.width, in.height))
@@ -416,7 +416,7 @@ gfx::Texture tonemapTarget(uint32_t width, uint32_t height)
 {
     State& s = state();
     s.tonemapped = gfx::Texture();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device)
         return gfx::Texture();
     const bool smaa = usesSmaa(s.mode);
@@ -438,7 +438,7 @@ gfx::Texture tonemapTarget(uint32_t width, uint32_t height)
 void finish(gfx::CommandList& cmd, const FrameInputs& in)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || !s.tonemapped)
         return;
     // Where the last of SMAA's passes writes: the sharpening's input, or the swapchain (or the output).
@@ -503,7 +503,7 @@ void finish(gfx::CommandList& cmd, const FrameInputs& in)
 void prepare()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (s.prepared || !device)
         return;
     s.prepared = true;
@@ -601,7 +601,7 @@ void prepare()
 void release()
 {
     State& s = state();
-    if (gfx::Device* const device = bridge::device())
+    if (gfx::Device* const device = rendvk::device())
     {
         destroyTargets(*device);
         device->destroy(s.area);

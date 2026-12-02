@@ -97,10 +97,10 @@
             }
             if (!sceneCommands)
             {
-                // No scene this frame (the window has no area, or no device): the D3D9 frame clear.
-                flushRenderTargetsSeam();
-                IDirect3DDevice9* dev = static_cast<RendDX9Base*>(g_rendererBase)->device;
-                dev->Clear(0, 0, 7, 0, 1.0f, 0);
+                // No scene this frame (the window has no area, or no device): the frame clear, on the
+                // screen (M6.14).
+                ::rendvk::bridge::endPass();
+                ::rendvk::screen::clear(true, ::rendvk::gfx::Colour{0.0f, 0.0f, 0.0f, 0.0f}, true, true);
             }
 
             // RSMTZOnly holds only the depth of first-person bundled meshes, which retail writes into
@@ -243,10 +243,10 @@
                     && (!m_postProductionNeedsActive || postProductionActive()))
                     ::rendvk::retail::postProductionFrame();
                 ::rendvk::scene::end();
-                // The back buffer's depth and stencil for the overlays; the colour is the scene's.
-                flushRenderTargetsSeam();
-                IDirect3DDevice9* dev = static_cast<RendDX9Base*>(g_rendererBase)->device;
-                dev->Clear(0, 0, 6, 0, 1.0f, 0);
+                // The back buffer's depth and stencil for the overlays, on the screen (M6.14); the colour
+                // is the scene's.
+                ::rendvk::bridge::endPass();
+                ::rendvk::screen::clear(false, ::rendvk::gfx::Colour{0.0f, 0.0f, 0.0f, 0.0f}, true, true);
             }
             ::rendvk::scene::addCpuTime("world", std::chrono::duration<double, std::milli>(
                                                      std::chrono::steady_clock::now() - rendvkWorldStart).count());

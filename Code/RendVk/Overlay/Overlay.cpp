@@ -3,7 +3,7 @@
 
 #include "Blocks.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Material/Standard.h"
 #include "../Scene/Scene.h"
 
@@ -250,7 +250,7 @@ void sortWriters()
 
 void destroyLevels(View& v)
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (device)
     {
         device->destroy(v.colour);
@@ -303,7 +303,7 @@ void drawRect(gfx::CommandList& cmd, uint32_t level, const Rect& rect, const gfx
               const std::vector<uint32_t>& meshRows)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     const float t = texelOf(level);
     const int32_t n = int32_t(kLevelSize);
     // Split where the window wraps: each part has one shift between world and stored texels.
@@ -591,7 +591,7 @@ void update(gfx::CommandList& cmd, const scene::View& view)
     s.frame.levelsDrawn = s.frame.levelsWaiting = 0;
     s.frame.texels = 0;
     s.frame.draws = 0;
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || !s.pipeline || !s.enabled)
         return;
     sortWriters();
@@ -750,7 +750,7 @@ Stats stats()
 
 void endFrame()
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device)
         return;
     const Stats st = stats();
@@ -766,7 +766,7 @@ void endFrame()
 void prepare()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device)
         return;
     gfx::PipelineDesc p;

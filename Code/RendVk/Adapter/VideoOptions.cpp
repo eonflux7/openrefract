@@ -20,7 +20,7 @@
 
 #include "VideoOptions.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../GpuScene/GpuScene.h"
 #include "../Lights/Lights.h"
 #include "../Scene/AntiAliasing.h"
@@ -163,7 +163,7 @@ void videoOptionsUpdate()
         report("geometry", text, pin.pixels);
     }
 
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     const int filtering = options->getQuality(7);
     if (device && (filtering != applied.filtering || applied.first))
     {

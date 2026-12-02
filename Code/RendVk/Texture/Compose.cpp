@@ -1,7 +1,7 @@
 // rend-rewrite M4.3: texture composition (Compose.h).
 #include "Compose.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 
 #include <algorithm>
 #include <cmath>
@@ -220,7 +220,7 @@ uint64_t bytes(const Desc& d)
 gfx::Texture compose(const Desc& d, const Cell* cells)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     const char* const name = d.name ? d.name : "composed texture";
     if (const char* why = refusal(d, cells))
     {
@@ -267,14 +267,14 @@ void destroy(gfx::Texture texture)
             s.queue.erase(s.queue.begin() + static_cast<std::ptrdiff_t>(i));
         else
             ++i;
-    if (gfx::Device* const device = bridge::device())
+    if (gfx::Device* const device = rendvk::device())
         device->destroy(texture);
 }
 
 void update(gfx::CommandList& cmd)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (s.queue.empty() || !device)
         return;
     for (const Work& w : s.queue)
@@ -482,7 +482,7 @@ bool run(gfx::Device& device)
 void prepare()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || s.pipeline)
         return;
     gfx::ComputePipelineDesc cd;

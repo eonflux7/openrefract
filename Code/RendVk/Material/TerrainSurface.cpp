@@ -1,7 +1,7 @@
 // rend-rewrite M3.10, M4.3: the terrain surface; see TerrainSurface.h.
 #include "TerrainSurface.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -95,7 +95,7 @@ void fadeOverride(float fade[2])
 
 Block block(const Desc& desc)
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     Block b{};
     gpu::TerrainSurface& s = b.surface;
     const uint32_t layers = std::min<uint32_t>(desc.layerCount, gpu::kTerrainLayers);

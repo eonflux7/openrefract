@@ -1,7 +1,7 @@
 // rend-rewrite M6.6: the sun's cascaded shadow maps; see Shadow.h.
 #include "Shadow.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Heightfield/Heightfield.h"
 #include "../Scene/AntiAliasing.h"
 #include "../Scene/DepthViews.h"
@@ -268,7 +268,7 @@ void beginFrame(const scene::View& camera, const float sun[3], gpu::ShadowFrame&
     readSettings();
     out = gpu::ShadowFrame{};
     const Setting& setting = kSettings[static_cast<int>(s.quality)];
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     float forward[3] = {sun[0], sun[1], sun[2]};
     // A perspective camera only: the cascades are fitted to its frustum.
     const bool perspective = camera.projection[11] != 0.0f && camera.projection[0] != 0.0f &&
@@ -379,7 +379,7 @@ void beginFrame(const scene::View& camera, const float sun[3], gpu::ShadowFrame&
 void release()
 {
     State& s = state();
-    if (gfx::Device* const device = bridge::device())
+    if (gfx::Device* const device = rendvk::device())
         device->destroy(s.target);
     s.target = gfx::Texture();
     s.targetSize = s.targetLayers = 0;

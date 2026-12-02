@@ -1,7 +1,7 @@
 // rend-rewrite M6.5: depth views; see DepthViews.h.
 #include "DepthViews.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Ground/Ground.h"
 
 #include <algorithm>
@@ -201,7 +201,7 @@ void beginFrame(const scene::View& camera, const float sun[3])
     s.pending.clear();
     if (s.views.empty() && s.testSide > 0.0f)
     {
-        gfx::Device* const device = bridge::device();
+        gfx::Device* const device = rendvk::device();
         if (device && !s.testTarget)
         {
             gfx::TextureDesc td;
@@ -236,7 +236,7 @@ void beginFrame(const scene::View& camera, const float sun[3])
 void draw(gfx::CommandList& cmd)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device)
         return;
     for (uint32_t i = 0; i < s.views.size(); ++i)
@@ -268,7 +268,7 @@ void draw(gfx::CommandList& cmd)
 void endFrame(gfx::CommandList& cmd)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (device && s.debugView >= 0 && uint32_t(s.debugView) < s.views.size() && s.debugPipeline)
     {
         const ViewDesc& d = s.views[uint32_t(s.debugView)];
@@ -319,7 +319,7 @@ void endFrame(gfx::CommandList& cmd)
 void prepare()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     readSettings();
     if (!device || s.debugView < 0 || s.debugPipeline)
         return;
@@ -336,7 +336,7 @@ void prepare()
 void release()
 {
     State& s = state();
-    if (gfx::Device* const device = bridge::device())
+    if (gfx::Device* const device = rendvk::device())
         device->destroy(s.testTarget);
     s.testTarget = gfx::Texture();
     s.debugPipeline = gfx::Pipeline();

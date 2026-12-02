@@ -10,7 +10,7 @@
 
 #include "Census.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 
 #include <cstring>
 #include <unordered_map>
@@ -123,7 +123,7 @@ void countObject(State& s, Counts& c, world::IObject* object)
 
 void objectDrawerCount(const ObjectDrawerSet& visible, const ObjectDrawerSet& drawn)
 {
-    ::rendvk::gfx::Device* const device = ::rendvk::bridge::device();
+    ::rendvk::gfx::Device* const device = ::rendvk::device();
     if (!device || !device->timing())
         return;
     State& s = state();

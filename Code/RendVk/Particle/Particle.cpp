@@ -1,7 +1,7 @@
 // rend-rewrite M5.9: GPU particles (Particle.h). Native (README, Rules).
 #include "Particle.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Wind/Wind.h"
 
 #include <algorithm>
@@ -310,7 +310,7 @@ float curveAt(const C& c, uint32_t channel, float age, uint32_t channels)
 void writeEmitter(uint32_t index, const Desc& d)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     gpu::ParticleEmitterRecord& r = s.emitterRecords[index];
     r = gpu::ParticleEmitterRecord{};
     uint32_t flags = 0;
@@ -527,7 +527,7 @@ gfx::Buffer makeBuffer(gfx::Device& device, uint64_t size, const char* name, gfx
 bool makeBuffers()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (s.ready)
         return true;
     if (!device)
@@ -602,7 +602,7 @@ SimPush basePush(gfx::Device& device)
 void writeQuads(gfx::CommandList& cmd, const gpuscene::QuadTarget& target, void*)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!s.simulated || !device)
         return;
     const bool overlay = target.list == gpuscene::QuadList::overlay;
@@ -626,7 +626,7 @@ void writeQuads(gfx::CommandList& cmd, const gpuscene::QuadTarget& target, void*
 void writeMeshRows(gfx::CommandList& cmd, const gpuscene::StreamTarget& target, void*)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!s.simulated || !device || !s.meshCount)
         return;
     SimPush p = basePush(*device);
@@ -953,7 +953,7 @@ void advance(float seconds)
 void update(gfx::CommandList& cmd, const scene::View& view)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     s.simulated = false;
     s.spawned = 0;
     ++s.frame;
@@ -1145,7 +1145,7 @@ gpu::ParticleFrame frame()
 {
     State& s = state();
     gpu::ParticleFrame f{};
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || !makeBuffers())
         return f;
     f.buffers = {device->descriptor(s.poolBuffer), device->descriptor(s.instanceBuffer),
@@ -1167,7 +1167,7 @@ gpu::ParticleFrame frame()
 void endFrame()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device)
         return;
     // The frame's counts are copied to a readback by the next frame's update, outside a pass.
@@ -1192,7 +1192,7 @@ void prepare()
 void release()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     gfx::Buffer* const buffers[] = {&s.poolBuffer, &s.emitterBuffer, &s.curveBuffer, &s.instanceBuffer, &s.countBuffer,
                                     &s.countReadback[0], &s.countReadback[1], &s.countReadback[2]};
     static_assert(kCountsRing == 3, "release lists the readbacks");

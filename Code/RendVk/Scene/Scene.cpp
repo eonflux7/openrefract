@@ -308,7 +308,7 @@ void columns(const float* m, float out[4][4])
 bool preparePipelines()
 {
     State& s = state();
-    gfx::Device* device = bridge::device();
+    gfx::Device* device = rendvk::device();
     if (!device)
         return false;
     if (s.pipelinesMade)
@@ -476,7 +476,7 @@ void viewPlanes(const View& view, float planes[6][4])
 float pixelScale(const View& view, bool* perspective)
 {
     uint32_t width = 0, height = 0;
-    if (gfx::Device* const device = bridge::device())
+    if (gfx::Device* const device = rendvk::device())
         device->swapchainExtent(width, height);
     // Row vectors: the y scale is row 1, column 1; a perspective projection puts view z into w.
     if (perspective)
@@ -536,7 +536,7 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     State& s = state();
     s.open = false;
     s.pass = Pass::main;
-    gfx::Device* device = bridge::device();
+    gfx::Device* device = rendvk::device();
     if (!device || !preparePipelines())
     {
         static bool logged = false;
@@ -734,7 +734,7 @@ FrameRef bakeFrame(const View& view, uint32_t width, uint32_t height)
 {
     State& s = state();
     FrameRef out;
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device)
         return out;
     const gfx::TransientAllocation constants = device->transient(sizeof(FrameConstants), 256);
@@ -754,7 +754,7 @@ FrameRef viewFrame(const View& view, uint32_t width, uint32_t height)
 {
     State& s = state();
     FrameRef out;
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device)
         return out;
     const gfx::TransientAllocation constants = device->transient(sizeof(FrameConstants), 256);
@@ -775,7 +775,7 @@ FrameRef viewFrame(const View& view, uint32_t width, uint32_t height)
 bool overlay(const View& view, FrameRef& out)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     gfx::CommandList* const cmd = s.open && device ? device->beginFrame() : nullptr;
     if (!cmd)
         return false;
@@ -834,7 +834,7 @@ bool overlay(const View& view, FrameRef& out)
 bool readDepth()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     gfx::CommandList* const cmd = s.open && device ? device->beginFrame() : nullptr;
     if (!cmd)
         return false;
@@ -846,7 +846,7 @@ bool readDepth()
 bool writeDepth()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     gfx::CommandList* const cmd = s.open && device ? device->beginFrame() : nullptr;
     if (!cmd)
         return false;
@@ -858,7 +858,7 @@ bool writeDepth()
 bool shadeWater()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     gfx::CommandList* const cmd = s.open && device ? device->beginFrame() : nullptr;
     if (!cmd)
         return false;
@@ -935,7 +935,7 @@ void drawDebugViews(gfx::CommandList& cmd)
 
 gfx::CommandList* commands()
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     return state().open && device ? device->beginFrame() : nullptr;
 }
 
@@ -945,7 +945,7 @@ void end()
     if (!s.open)
         return;
     s.open = false;
-    gfx::Device* device = bridge::device();
+    gfx::Device* device = rendvk::device();
     gfx::CommandList* cmd = device ? device->beginFrame() : nullptr;
     if (!cmd)
         return;
@@ -1121,7 +1121,7 @@ float depthViewBiasSlope()
 
 void addCpuTime(const char* name, double ms)
 {
-    if (gfx::Device* const device = bridge::device())
+    if (gfx::Device* const device = rendvk::device())
         device->addCpuTime(name, ms);
 }
 
@@ -1145,7 +1145,7 @@ void release()
     material::release();
     light::release();
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     aa::release();
     post::release();
     depthview::release();

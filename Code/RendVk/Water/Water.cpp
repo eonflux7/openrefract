@@ -1,7 +1,7 @@
 // rend-rewrite M5.11: water; see Water.h.
 #include "Water.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../GpuScene/GpuScene.h"
 #include "../Heightfield/Heightfield.h"
 #include "../Particle/Particle.h"
@@ -490,7 +490,7 @@ void update(gfx::CommandList& cmd, const scene::View& view)
     State& s = state();
     s.drawing = false;
     s.seaDrawn = s.seaOn && view.position[1] >= s.seaHeight;
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || (!s.seaDrawn && !gpuscene::drawsWater()))
         return;
     s.drawing = true;
@@ -501,7 +501,7 @@ gpu::WaterFrame frame()
 {
     State& s = state();
     gpu::WaterFrame f{};
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device)
         return f;
     if (s.simulated)
@@ -567,7 +567,7 @@ void draw(gfx::CommandList& cmd)
 void endFrame()
 {
     State& s = state();
-    if (gfx::Device* const device = bridge::device())
+    if (gfx::Device* const device = rendvk::device())
     {
         device->addCount("water drawn", s.drawing ? 1 : 0);
         device->addCount("water sea", s.drawing && s.seaDrawn ? 1 : 0);
@@ -579,7 +579,7 @@ void endFrame()
 void prepare()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (device)
     {
         gfx::ComputePipelineDesc cd;
@@ -642,7 +642,7 @@ void prepare()
 void release()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (device)
     {
         for (gfx::Texture& t : s.cascades)

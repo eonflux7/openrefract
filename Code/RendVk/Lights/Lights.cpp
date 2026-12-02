@@ -1,7 +1,7 @@
 // rend-rewrite M6.7: point and spot lights; see Lights.h.
 #include "Lights.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Froxel/Froxel.h"
 
 #include <algorithm>
@@ -481,7 +481,7 @@ void beginFrame(const scene::View& camera, uint32_t width, uint32_t height, cons
     ++s.frame;
     out = gpu::LocalLightFrame{};
     // Measurements dispatched kMeasureRing frames ago are read back and logged.
-    if (gfx::Device* const device = bridge::device())
+    if (gfx::Device* const device = rendvk::device())
     {
         const uint32_t ring = static_cast<uint32_t>(s.frame % kMeasureRing);
         if (s.measureFrame[ring] && !s.measureBatch[ring].empty())
@@ -504,7 +504,7 @@ void beginFrame(const scene::View& camera, uint32_t width, uint32_t height, cons
     s.camera = camera;
     gpuscene::setLocalViews(nullptr, 0, nullptr, 0);
     const Setting& st = setting();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     // The caster changes are taken every frame, so none piles up while nothing listens.
     std::vector<gpuscene::Sphere> changes;
     gpuscene::takeCasterChanges(changes);
@@ -879,7 +879,7 @@ void beginFrame(const scene::View& camera, uint32_t width, uint32_t height, cons
 void dispatchMeasurements(gfx::CommandList& cmd)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     const uint32_t ring = static_cast<uint32_t>(s.frame % kMeasureRing);
     if (!device || s.measureQueue.empty() || !s.measurePipeline || !s.measureBatch[ring].empty())
         return;
@@ -931,7 +931,7 @@ void dispatchMeasurements(gfx::CommandList& cmd)
 void bin(gfx::CommandList& cmd, const scene::FrameRef& frame, const froxel::gpu::FroxelGrid& grid)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     dispatchMeasurements(cmd);
     if (!device || !s.block || s.listedCount == 0)
         return;
@@ -943,7 +943,7 @@ void bin(gfx::CommandList& cmd, const scene::FrameRef& frame, const froxel::gpu:
 void draw(gfx::CommandList& cmd)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || !s.block || s.draws.empty())
         return;
     const uint32_t buffer = device->descriptor(s.block.buffer);
@@ -1027,7 +1027,7 @@ void measure(const Desc& light, float distance, const char* label, float expecte
 void endFrame(gfx::CommandList& cmd)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || !s.debugAtlas || !s.insetPipeline || !s.atlas)
         return;
     uint32_t width = 0, height = 0;
@@ -1061,7 +1061,7 @@ void endFrame(gfx::CommandList& cmd)
 void prepare()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     readSettings();
     if (!device)
         return;
@@ -1102,7 +1102,7 @@ void prepare()
 void release()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (device)
     {
         device->destroy(s.atlas);

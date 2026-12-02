@@ -15,7 +15,7 @@
 
 #include "Particles.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../GpuScene/GpuScene.h"
 #include "../Particle/Particle.h"
 #include "../Scene/Scene.h"
@@ -1280,7 +1280,7 @@ void particleAdapterUpdate(float seconds, unsigned int qualityLevel)
             destroy(i);
         }
     }
-    if (::rendvk::gfx::Device* const device = ::rendvk::bridge::device())
+    if (::rendvk::gfx::Device* const device = ::rendvk::device())
     {
         device->addCount("particles adapter instances", uint32_t(s.instances.size()));
         device->addCount("particles adapter removed", uint32_t(s.removed.size()));

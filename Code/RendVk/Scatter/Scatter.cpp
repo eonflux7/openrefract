@@ -1,7 +1,7 @@
 // rend-rewrite M5.6: the scatter (Scatter.h). Native (README, Rules).
 #include "Scatter.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Heightfield/Heightfield.h"
 #include "../Scene/Scene.h"
 
@@ -192,7 +192,7 @@ void placement(const Map& m, float out[4])
 void writeStream(gfx::CommandList& cmd, const gpuscene::StreamTarget& target, void*)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device)
         return;
 
@@ -431,7 +431,7 @@ void update()
 
 void endFrame()
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device || !state().stream)
         return;
     const Stats st = stats();
@@ -443,7 +443,7 @@ void endFrame()
 void release()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (device)
     {
         device->destroy(s.statsBuffer);

@@ -108,7 +108,7 @@ Vec3 normalize(const Vec3& v)
 // Reads `bytes` of level 0 of `texture` back from the GPU, as a texture lock does.
 bool readBack(gfx::Texture texture, uint64_t bytes, std::vector<unsigned char>& out)
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device)
         return false;
     gfx::BufferDesc bd;
@@ -673,7 +673,7 @@ gfx::Texture tangentSpace(const dx9rend::EngineTexture* source, const Mesh& mesh
     if (e && !same(e->image, source->gpuTexture))
     {
         // The source got a new image: convert again, from this mesh.
-        if (gfx::Device* const device = bridge::device())
+        if (gfx::Device* const device = rendvk::device())
             device->destroy(e->result);
         const std::set<const void*> owners = e->owners;
         *e = Entry();
@@ -718,7 +718,7 @@ gfx::Texture tangentSpace(const dx9rend::EngineTexture* source, const Mesh& mesh
 
 bool poll()
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     bool any = false;
     for (Entry& e : entries())
     {
@@ -774,7 +774,7 @@ void release(const void* owner)
             ++i;
             continue;
         }
-        if (gfx::Device* const device = bridge::device())
+        if (gfx::Device* const device = rendvk::device())
             device->destroy(e.result);
         all.erase(all.begin() + static_cast<std::ptrdiff_t>(i));
     }

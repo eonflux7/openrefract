@@ -24,7 +24,7 @@ task can move as long as those come first.
 | M6.11 | [Frame budget](m6/11-frame-budget.md)                      | done   | M6.3 to M6.10           |
 | M6.12 | [Video options](m6/12-video-options.md)                    | done   | M6.4, M6.6, M6.7, M6.11 |
 | M6.13 | [The session](m6/13-session.md)                            | dropped | M6.3                   |
-| M6.14 | [The renderer owns the device](m6/14-device.md)            | todo   | M6.3, M6.10             |
+| M6.14 | [The renderer owns the device](m6/14-device.md)            | done   | M6.3, M6.10             |
 | M6.15 | [2D without D3D9 state](m6/15-2d-state.md)                 | todo   | M6.14                   |
 | M6.16 | [Code-made textures](m6/16-textures.md)                    | todo   | M6.14                   |
 | M6.17 | [Load paths off the draw layer](m6/17-load-paths.md)       | todo   | M6.14                   |

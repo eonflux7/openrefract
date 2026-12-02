@@ -15,7 +15,7 @@
 
 #include "Light.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 
 #include <cmath>
 #include <cstdio>
@@ -259,7 +259,7 @@ struct Frame
 
 void runCheck()
 {
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!device)
         return;
 

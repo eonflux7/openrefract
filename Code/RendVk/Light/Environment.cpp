@@ -3,7 +3,7 @@
 
 #include "Check.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 
 #include <cmath>
 #include <cstdio>
@@ -207,7 +207,7 @@ void offer(const CaptureSource& source)
 bool filter(gfx::CommandList& cmd, gfx::Texture source)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (!s.prepared || !device)
         return false;
     const uint32_t sourceIndex = device->descriptor(source);
@@ -242,7 +242,7 @@ void update(gfx::CommandList& cmd)
     State& s = state();
     if (s.shPending && --s.shPending == 0)
     {
-        gfx::Device* const device = bridge::device();
+        gfx::Device* const device = rendvk::device();
         if (const void* mapped = device ? device->mapped(s.shReadback) : nullptr)
         {
             float coefficients[9 * 4];
@@ -310,7 +310,7 @@ float skyUp()
 void describe(gpu::LightFrame& frame)
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     const bool ready = s.ready && device;
     frame.environment.x = ready ? device->descriptor(s.specular) : 0;
     frame.environment.y = kSpecularMips;
@@ -324,7 +324,7 @@ void describe(gpu::LightFrame& frame)
 void prepare()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (s.prepared || !device)
         return;
 
@@ -381,7 +381,7 @@ void prepare()
 void release()
 {
     State& s = state();
-    gfx::Device* const device = bridge::device();
+    gfx::Device* const device = rendvk::device();
     if (device)
         for (gfx::Texture t : {s.capture, s.specular, s.sh, s.dfg})
             if (t)
