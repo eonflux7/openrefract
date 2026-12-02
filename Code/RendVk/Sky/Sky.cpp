@@ -40,8 +40,10 @@ struct SkyRecord
     uint32_t samplers[4];       // clamp, wrap
     float output[4];            // the factor on the output colour
     float previousToClip[4][4]; // the last frame's toClip without its jitter, for the motion (M6.4)
+    float toWorld[4][4];        // columns of the dome-to-world matrix, around the viewer (M6.8)
+    fog::gpu::FogFrame fog;     // the fog the dome takes above the horizon (M6.8); zeros for none
 };
-static_assert(sizeof(SkyRecord) == 320, "SkyRecord matches sky.slang");
+static_assert(sizeof(SkyRecord) == 320 + 64 + sizeof(fog::gpu::FogFrame), "SkyRecord matches sky.slang");
 
 // Shaders/sky.slang, Push.
 struct Push
@@ -130,6 +132,7 @@ void record(gfx::CommandList& cmd, const Frame& f, const float* toClipMatrix, co
         {
             r.toClip[column][row] = toClipMatrix[row * 4 + column];
             r.previousToClip[column][row] = previousMatrix[row * 4 + column];
+            r.toWorld[column][row] = f.domeToWorld[row * 4 + column];
         }
 
     r.texOffset[0] = f.texOffset[0];
@@ -168,6 +171,9 @@ void record(gfx::CommandList& cmd, const Frame& f, const float* toClipMatrix, co
     r.samplers[0] = s.clampSampler;
     r.samplers[1] = s.wrapSampler;
     r.output[0] = output;
+    // The fog (M6.8): the scene's, in a band above the horizon, in the scene and the capture alike.
+    if (f.mode != Mode::underWater)
+        r.fog = scene::fog();
 
     const gfx::TransientAllocation table = device->transient(sizeof(r), 256);
     if (!table)
@@ -213,6 +219,16 @@ uint64_t captureKey(const Frame& f)
     uint32_t blend = 0;
     std::memcpy(&blend, &f.lightingBlend, sizeof(blend));
     mix(blend);
+    // The fog the capture takes (M6.8): its colour and the sun's lobe.
+    const fog::gpu::FogFrame& fog = scene::fog();
+    const float fogValues[8] = {fog.colour.x, fog.colour.y, fog.colour.z, fog.medium.x,
+                                fog.sun.x, fog.sun.y, fog.sun.z, fog.sun.w};
+    for (float v : fogValues)
+    {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &v, sizeof(bits));
+        mix(bits);
+    }
     return h;
 }
 

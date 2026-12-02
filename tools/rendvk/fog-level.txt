@@ -1,0 +1,16 @@
+# rend-rewrite fog (M6.8) on any level (--map): the level's fit, logged, and the world behind the spawn
+# screen from where the game puts its camera, HUD off, then the same view turned to each side. For
+# the levels without a script of their own (Songhua Stalemate, Highway Tampa: the strongest hazes).
+# Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Songhua_Stalemate
+#@ expect fog: retail start
+#@ show fog:
+timeout 300
+include join
+exec renderer.drawHud 0
+wait-frames 60
+capture spawn-view
+wait-frames 2
+include quit

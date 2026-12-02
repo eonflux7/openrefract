@@ -13,10 +13,13 @@
 // content's gamma space to the scene's linear space and scaled by the record's output factor: in the
 // scene, the environment's intensity times the exposure (M3.4); in the environment's capture, 1.
 //
+// Since M6.8 the dome takes the fog in a band above the horizon (fog.slang, fogSky), but under water.
+//
 // The dome is put on the far plane (depth 0 in reverse-Z) and its depth is not written: it fills
 // the pixels nothing else drew (Sky/Sky.h).
 import bindless;
 import frame;
+import fog;
 
 struct Push
 {
@@ -53,6 +56,8 @@ struct Record
     uint4 samplers;     // clamp, wrap
     float4 output;      // x: the factor on the output colour
     float4 previousToClip[4];  // the last frame's toClip, unjittered (M6.4)
+    float4 toWorld[4];  // columns of the dome-to-world matrix, around the viewer (M6.8)
+    FogFrame fog;       // zeros for none
 };
 
 static const uint kModeNoClouds = 0;
@@ -82,6 +87,7 @@ struct SkyOut
     float2 cloudUv : CLOUDUV;
     float2 cloudUv2 : CLOUDUV2;
     float fade : FADE;
+    float3 direction : DIRECTION;  // from the viewer, world space, not unit length (M6.8)
     float4 previousClip : PREVIOUS;  // the motion's (M6.4)
 };
 
@@ -98,6 +104,8 @@ SkyOut vsSky(uint vertex : SV_VulkanVertexID)
     SkyOut o;
     o.position = float4(dot(p, r.toClip[0]), dot(p, r.toClip[1]), 0.0, dot(p, r.toClip[3]));
     o.previousClip = float4(dot(p, r.previousToClip[0]), dot(p, r.previousToClip[1]), 0.0, dot(p, r.previousToClip[3]));
+    const float4 q = float4(position, 1.0);
+    o.direction = float3(dot(q, r.toWorld[0]), dot(q, r.toWorld[1]), dot(q, r.toWorld[2]));
     o.uv = uv;
     o.cloudUv = uv1 + r.texOffset.xy;
     o.cloudUv2 = uv1 + r.texOffset.zw;
@@ -128,7 +136,8 @@ float4 skyColour(SkyOut i)
         const float4 layers = (cloud * r.clouds.z + cloud2 * r.clouds.w) * i.fade;
         colour = lerp(sky.rgb, layers.rgb, layers.a);
     }
-    return float4(toLinear(saturate(colour)) * r.output.x, 1.0);
+    const float3 fogged = fogSky(r.fog, normalize(i.direction), toLinear(saturate(colour)));
+    return float4(fogged * r.output.x, 1.0);
 }
 
 // The environment's capture: the colour alone.

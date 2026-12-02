@@ -21,6 +21,7 @@
 #include "../Wind/Wind.h"
 #include "../Shadow/Shadow.h"
 #include "../Lights/Lights.h"
+#include "../Fog/Fog.h"
 #include "../Sky/Sky.h"
 #include "ParticleTest.h"
 #include "Spheres.h"
@@ -57,8 +58,10 @@ struct FrameConstants
     water::gpu::WaterFrame water;
     shadow::gpu::ShadowFrame shadow;
     lights::gpu::LocalLightFrame localLights;  // M6.7
+    fog::gpu::FogFrame fog;                    // M6.8
 };
-static_assert(sizeof(FrameConstants) == 640 + sizeof(shadow::gpu::ShadowFrame) + sizeof(lights::gpu::LocalLightFrame),
+static_assert(sizeof(FrameConstants) == 640 + sizeof(shadow::gpu::ShadowFrame) + sizeof(lights::gpu::LocalLightFrame) +
+                                            sizeof(fog::gpu::FogFrame),
               "FrameConstants matches frame.slang");
 static_assert(offsetof(FrameConstants, temporal) == 240, "frame.slang, kFrameTemporalOffset");
 
@@ -116,6 +119,7 @@ struct State
     shadow::gpu::ShadowFrame shadow{};          // the frame's cascades (M6.6), for the overlay
     lights::gpu::LocalLightFrame localLights{};  // the frame's local lights (M6.7), likewise
     LightReach lightReach{};  // and what the culling passes test them by
+    fog::gpu::FogFrame fog{};  // the frame's fog (M6.8), for the overlay and the sky
     wind::gpu::WindState wind{};          // this frame's (M5.4), for the overlay's constants
     wind::gpu::WindState previousWind{};
     float ev100 = 15.0f;
@@ -467,6 +471,12 @@ void viewPlanes(const View& view, float planes[6][4])
         planes[4][i] = column[3][i] - column[2][i];
         planes[5][i] = column[2][i];
     }
+    // A perspective view whose range ends before its far plane (M6.8): the far plane is put at the
+    // range along the view's axis, which never cuts inside the range's sphere, so what lies only
+    // beyond the range is left out.
+    if (view.projection[11] != 0.0f && view.range > 0.0f && view.range < view.farPlane)
+        for (int i = 0; i < 4; ++i)
+            planes[5][i] = (i == 3 ? view.range : 0.0f) - view.worldToView[i * 4 + 2];
 }
 
 float pixelScale(const View& view, bool* perspective)
@@ -478,6 +488,20 @@ float pixelScale(const View& view, bool* perspective)
     if (perspective)
         *perspective = view.projection[11] != 0.0f;
     return std::fabs(view.projection[5]) * 0.5f * float(height);
+}
+
+View withFarPlane(const View& view, float farPlane)
+{
+    View v = view;
+    float* p = v.projection;
+    if (p[11] == 0.0f || farPlane <= v.nearPlane)
+        return v;  // orthographic, or no room
+    const float range = farPlane - v.nearPlane;
+    p[10] = -v.nearPlane / range;
+    p[14] = v.nearPlane * farPlane / range;
+    multiply(v.worldToView, v.projection, v.viewProjection);
+    v.farPlane = farPlane;
+    return v;
 }
 
 View makeView(const float* worldToView, const float* projection, const float* cameraPosition,
@@ -597,6 +621,9 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     if (f.localLights.list.buffers.x != 0)
         s.lightReach = LightReach{f.localLights.refs.x, f.localLights.refs.y, lights::listedCount(),
                                   f.localLights.fade.x};
+    // The fog and the range's end (M6.8).
+    f.fog = fog::frame(view.range, l.sunDirection, l.sunIlluminance);
+    s.fog = f.fog;
     // The wind (M5.4): this frame's and the last frame's.
     wind::frame(f.wind, f.previousWind);
     s.wind = f.wind;
@@ -773,6 +800,7 @@ bool overlay(const View& view, FrameRef& out)
     // and its local lights through the camera's grid (M6.7).
     f.shadow = s.shadow;
     f.localLights = s.localLights;
+    f.fog = s.fog;
     std::memcpy(constants.data, &f, sizeof(f));
     out.buffer = device->descriptor(constants.buffer);
     out.offset = static_cast<uint32_t>(constants.offset);
@@ -879,6 +907,11 @@ const PreviousDepth& previousDepth()
 const light::gpu::LightFrame& light()
 {
     return state().light;
+}
+
+const fog::gpu::FogFrame& fog()
+{
+    return state().fog;
 }
 
 const View& view()

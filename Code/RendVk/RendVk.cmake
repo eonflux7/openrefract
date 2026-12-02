@@ -39,6 +39,8 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Shadow/Shadow.cpp"
         "${BF2_REND_VK_DIR}/Lights/Lights.cpp"
         "${BF2_REND_VK_DIR}/Adapter/Lights.cpp"
+        "${BF2_REND_VK_DIR}/Fog/Fog.cpp"
+        "${BF2_REND_VK_DIR}/Adapter/Fog.cpp"
         "${BF2_REND_VK_DIR}/Scene/SceneLight.cpp"
         "${BF2_REND_VK_DIR}/Texture/Texture.cpp"
         "${BF2_REND_VK_DIR}/Texture/Compose.cpp"

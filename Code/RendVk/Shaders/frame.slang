@@ -5,7 +5,8 @@
 // view's froxel grid and the decals the surfaces apply (decal.slang); since M5.9 what the particles
 // draw with (particledraw.slang); since M5.11 what the water draws with (water.slang) and the air's
 // form for it (airWater); since M6.4 what the motion vectors need (sceneMotion); since M6.6 the sun's
-// cascades and the shadow function's entry (sunVisibility); since M6.7 the local lights (localLights).
+// cascades and the shadow function's entry (sunVisibility); since M6.7 the local lights (localLights);
+// since M6.8 the fog, which air() and airWater() apply.
 module frame;
 
 import bindless;
@@ -15,6 +16,7 @@ import froxel;
 import shadow;
 import material;
 import locallight;
+import fog;
 
 #include "Decal/Blocks.h"
 #include "Particle/Blocks.h"
@@ -63,6 +65,10 @@ public struct FrameConstants
     // The local lights (M6.7, Lights/Blocks.h), found through the scene camera's grid; none in the
     // depth views' and the bakes' frames.
     public LocalLightFrame localLights;
+
+    // The fog and the range's end (M6.8, Fog/Blocks.h); none in the depth views' and the bakes'
+    // frames.
+    public FogFrame fog;
 };
 
 public FrameConstants loadFrame(uint buffer, uint offset)
@@ -163,12 +169,13 @@ public SceneOut sceneOut(float4 colour, float2 motion)
 
 // The air between the viewer and a surface (decision 12): every native forward surface hands its lit
 // colour, premultiplied, through this before it writes it. An opaque surface passes alpha 1; a
-// blended one its premultiplied colour and alpha, so that once the air exists it is applied as
-// colour times the transmittance plus the inscattered light times alpha, and additive and blended
-// draws take it alike. `world` is the surface's point. Returns its input unchanged until M6 brings
-// the fog and the haze.
+// blended one its premultiplied colour and alpha, so the fog (M6.8) is applied as colour times the
+// transmittance plus the fog's light times what is left and alpha, and additive and blended draws
+// take it alike. `world` is the surface's point.
 public float4 air(FrameConstants f, float3 world, float4 premultiplied)
 {
+    premultiplied = fogSurface(f.fog, f.cameraPosition.xyz, world, premultiplied,
+                               f.light.exposure.x * f.light.exposure.z);
     // The cascades' debug tint (M6.6, BF2_REND_VK_SHADOW_DEBUG).
     if ((f.shadow.refs.w & kShadowDebugCascades) != 0)
         premultiplied.rgb *= shadowDebugTint(f.shadow, world, viewDepth(f, world));
@@ -180,9 +187,14 @@ public float4 air(FrameConstants f, float3 world, float4 premultiplied)
 
 // The air between the viewer and a water surface (M5.11), the form of air() for a surface that is
 // both seen and seen through: the light it sends towards the viewer (pre-exposed, already weighted by
-// its coverage) and the per-channel transmittance the scene behind it is multiplied by. Once the air
-// exists (M6) it adds its own light to the first and dims what is seen through the water by the
-// second, so the fog changes no interface. Returns its inputs unchanged until then.
+// its coverage) and the per-channel transmittance the scene behind it is multiplied by. The fog
+// (M6.8) dims the water's own light and adds its light where the water covers what is behind; what
+// is seen through the water was fogged when it was drawn, so the transmittance is unchanged.
 public void airWater(FrameConstants f, float3 world, inout float3 radiance, inout float3 transmittance)
 {
+    if (!fogActive(f.fog))
+        return;
+    const float t = fogTransmittance(f.fog, f.cameraPosition.xyz, world);
+    const float3 light = fogLight(f.fog, fogDirection(f.cameraPosition.xyz, world)) * (f.light.exposure.x * f.light.exposure.z);
+    radiance = radiance * t + light * (1.0 - t) * (1.0 - transmittance);
 }

@@ -19,6 +19,7 @@
 
 #include "../Gfx/Device.h"
 #include "../Light/Blocks.h"
+#include "../Fog/Blocks.h"
 
 #include <chrono>
 #include <cstdint>
@@ -116,9 +117,10 @@ struct View
     // terrain layers' fade). makeView leaves it 1; the caller sets it.
     float zoom = 1.0f;
     // The distance beyond which nothing draws in this view (M5.2; the GPU scene culls past it plus an
-    // instance's radius). makeView sets it to the far plane's distance; the world half sets it from
-    // retail's far plane until M6 derives it from the fog (decision 12). The frame constants carry
-    // it for the air (frame.slang).
+    // instance's radius). makeView sets it to the far plane's distance; the world half sets it to
+    // retail's far plane, the level's view distance, and moves the projection's far plane out to twice
+    // it (M6.8, withFarPlane), so the view ends on the range's sphere, in full fog (Fog/Fog.h). The
+    // frame constants carry it for the air (frame.slang).
     float range = 0.0f;
 };
 
@@ -129,9 +131,15 @@ struct View
 View makeView(const float* worldToView, const float* projection, const float* cameraPosition,
               float nearPlane, float farPlane, bool orthographic);
 
+// `view` with its far plane moved to `farPlane` (a distance, as View::farPlane), its range unchanged
+// (M6.8: the scene's far plane lies beyond its range, so it never cuts inside it). A perspective
+// view's depth rows and view-projection are rebuilt; an orthographic view is returned as it is.
+View withFarPlane(const View& view, float farPlane);
+
 // The view's six planes in world space: a point p is inside where dot(p, xyz) + w >= 0 for all of
 // them (the GPU scene's and the ground's culling). From the columns of the view-projection (row
-// vectors): clip x, y within w either way, and depth from 0 (reverse-Z far) to w (near).
+// vectors): clip x, y within w either way, and depth from 0 (reverse-Z far) to w (near). A
+// perspective view whose range ends before its far plane gets a far plane at the range instead.
 void viewPlanes(const View& view, float planes[6][4]);
 
 // The view's pixels per unit at distance 1 along the swapchain's height (for an orthographic view,
@@ -246,6 +254,9 @@ const PreviousDepth& previousDepth();
 
 // The light block of the scene begun last (Light/Blocks.h), as the frame constants hold it.
 const light::gpu::LightFrame& light();
+
+// The fog block of the scene begun last (M6.8, Fog/Blocks.h), as the frame constants hold it.
+const fog::gpu::FogFrame& fog();
 
 // The camera of the scene begun last, for a pass that builds its own matrices from the scene's
 // projection (the sky dome, M2.10).

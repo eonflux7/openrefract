@@ -76,7 +76,15 @@
                     &cameraMatrix[12], nearPlane, nearPlane + view->getFarPlane(),
                     view->getProjectionMode() == 1);
                 sceneView.zoom = view->getZoom();
-                sceneView.range = view->getFarPlane();  // retail's distance cull (radiusBias) until M6
+                // The range is retail's far plane, the level's view distance (M6.8): the culling, the
+                // ground and the water end on its sphere and the fog is full there. The projection's
+                // far plane moves out to twice it, so its flat cut never falls inside the range; the
+                // far plane the engine reads is unchanged.
+                sceneView.range = view->getFarPlane();
+                if (view->getProjectionMode() != 1)
+                    sceneView = ::rendvk::scene::withFarPlane(sceneView, nearPlane + 2.0f * sceneView.range);
+                // The level's fog, converted (Adapter/Fog.cpp).
+                ::rendvk::retail::fogUpdate(sceneView.range);
                 // The light manager's point and spot lights as native lights (M6.7), after the walk
                 // so a flash finds its carriers' instances.
                 ::rendvk::retail::lightsUpdate();

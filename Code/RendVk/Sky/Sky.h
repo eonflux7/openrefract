@@ -5,7 +5,8 @@
 // retail draws it (SkyDome::onRenderPathNotification; the Vulkan version is
 // Sky/SkyDomeDraw.inc). Retail's techniques are modes of one shader (Shaders/sky.slang) with
 // retail's formulas: the sky texture, one or two scrolling cloud layers faded out with the
-// distance, the lit variants and the underwater fog colour.
+// distance, the lit variants and the underwater fog colour. Since M6.8 the dome takes the fog in a
+// band above the horizon (Fog/Fog.h), but under water.
 //
 // Depth: retail projects the dome with a far plane of 2500 and tests it against the world's depth,
 // so it covers what nothing nearer drew. Here the dome is placed on the far plane (depth 0 in

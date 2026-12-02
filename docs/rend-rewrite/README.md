@@ -2042,6 +2042,57 @@ decision 3) every point and spot light lights every surface at runtime and casts
   `light live faces`, `light measure`, the counts `lights listed`, `lights shadowed`, `lights first
   draws`, `lights live faces`, `lights movers`, `lights cached`.
 
+### Fog and the draw range
+
+Since M6.8 (`Fog/Fog.{h,cpp}`, `Fog/Blocks.h`, `Shaders/fog.slang`; the retail side
+`Adapter/Fog.cpp`; M6 decision 4) every forward surface, the water and the sky take an exponential
+height fog, and the view ends on the range's sphere in full fog.
+
+- **The model.** An extinction at a reference height that falls by e every 1 / falloff metres above
+  it, starting at a distance from the viewer; the optical depth along the ray is integrated in
+  closed form. The fog's light is its colour plus a lobe of the sun's colour towards the sun
+  (`pow(cos, sharpness)`, its peak a share of the colour's luminance). Colours are in the
+  environment's units, so the sky draws them as they are and the lit surfaces multiply them by the
+  environment's intensity and the exposure. The frame constants carry one `FogFrame`; `air()`
+  applies it to the premultiplied colour (colour times the transmittance plus the fog's light times
+  what is left and alpha, so blended and additive draws take it alike), `airWater()` dims the water's
+  own light and adds the fog's where the water covers what is behind it (what is seen through the
+  water was fogged when it was drawn). The overlay's frame shares the scene's fog; the depth views'
+  and the bakes' frames have none.
+- **The range's end.** The transmittance is eased to 0 from 85 % of the range to the range
+  (`fog::kWindowStart`), so every view ends in full fog colour whatever the fog's density at the
+  viewer's height. The world half keeps the range at retail's far plane (the level's view distance)
+  and moves the projection's far plane to twice it (`scene::withFarPlane`), so its flat cut never
+  falls inside the range: the GPU scene's culling, the ground and the water all end on the sphere.
+  `scene::viewPlanes` gives a perspective view whose range ends before its far plane a far plane at
+  the range along its axis (which never cuts inside the sphere), so the ground, the scatter, the
+  particles and the decals leave out what lies only beyond it. The far plane the engine reads is
+  unchanged.
+- **The sky** takes the fog in a band above the horizon: full fog colour at and below the horizon,
+  easing to the sky's own colour over about 10 degrees of elevation (`fog::kHorizonBand`), so the
+  range's end meets it without a line and the clouds above stay as retail draws them (owner decision,
+  M6.8: the height fog over the range, as first settled, washed Dalian Plant's clouds out to about 20
+  degrees, its 300 m scale height being large next to the 610 m range). The dome's record carries its
+  dome-to-world matrix for the direction and the fog block; under water the dome is the water's fog
+  colour as before. The environment's capture takes the same band, and captures again when the fog's
+  colour changes.
+- **The retail layer** reads the fog retail would draw this frame: the `FogRange` coefficients and
+  `FogColor` that `postProductionUpdateFog` writes, already blended to the water fog over the first
+  10 m below the surface. The depths where retail's `calcFog` has taken 50 % and 90 % (by bisection,
+  in view depth) become the extinction and the start distance (`fog::fitDepths`): exact where the
+  start falls after the viewer, the 90 % depth alone otherwise. The reference height is the median
+  height of the finest heightfield region; above water the scale height is 300 m (decided, M6.8),
+  under water there is no falloff. The colour goes from the content's gamma space to linear; the
+  sun's lobe peaks at 0.35 of the colour's luminance, sharpness 8. Each new fit is logged (`fog:
+  retail start ...`) with retail's numbers, the native fog's and its transmittance at retail's depths
+  and at the range, measured on the CPU (`fog::transmittance`, the shader's integral). The fit
+  ignores what retail's wall shape does short of the 50 % depth: Dalian Plant's fog starts at 439 m,
+  where retail's has already taken a tenth at 300 m.
+- **Switches.** `BF2_REND_VK_FOG=off` removes the fog and the window; `BF2_REND_VK_FOG_HEIGHT=<m>`
+  sets the scale height (0: no falloff), `BF2_REND_VK_FOG_SUN=<k>` the sun's lobe.
+  `tools/rendvk/fog.txt` holds Dalian Plant's views from the ground, the sea, a hilltop, the air and
+  up into the horizon; `fog-level.txt` logs any level's fit (`--map`) and captures its spawn view.
+
 ### Texture bridge
 
 Every texture the stand-in creates in the default or managed pool gets a GPU copy
@@ -2745,6 +2796,9 @@ Newest last. A decision that replaces an earlier one says so.
   height falloff, blends in over the first 10 m below the surface. The engine's far plane and the
   CPU's readers of retail's fog (the name tags, the AI's view distance) are unchanged (owner
   decision).
+  Amended in M6.8 (2026-12-02): the sky takes the fog in a band above the horizon only, full fog
+  colour at the horizon easing to the sky's own colour over about 10 degrees, not the height fog over
+  the range, which washed Dalian Plant's clouds out to about 20 degrees (owner decision).
 - 2026-12-01: Post-production (M6). The TV view and the shell-shock blur, the only modes vanilla
   reaches, are ported; the expansion's night vision, flashbang and gas mask are dropped, logged and
   refused (owner decision, M6.1).

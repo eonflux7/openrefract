@@ -1,0 +1,59 @@
+# rend-rewrite fog and the draw range (M6.8): Dalian Plant's fog (retail's wall: 50 % at 484 m, 90 %
+# at 589 m, a 610 m view) from the ground, a hilltop and the air, and the range's end: the views look
+# along the ground and over the sea to the range's sphere at the centre and at the edges of the view,
+# and up into the sky's horizon. HUD off. Run through tools/rendvk/run.py; BF2_REND_VK_FOG=off gives
+# the same views without the fog, BF2_REND_VK_FOG_HEIGHT and BF2_REND_VK_FOG_SUN its two constants.
+# Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ map Dalian_plant
+#@ suite features
+#@ expect fog: retail start
+#@ show fog:|reverse-Z projection
+timeout 300
+include join
+exec renderer.drawHud 0
+camera-fov 60
+
+phase ground
+camera -300 160 -150 90 -2
+wait-frames 60
+capture ground-east
+wait-frames 2
+camera -205 158 -20 190 0
+wait-frames 60
+capture ground-south
+wait-frames 2
+
+phase sea
+camera 420 160 -150 90 0
+wait-frames 60
+capture sea-east
+wait-frames 2
+camera 300 150 -300 45 -1
+wait-frames 60
+capture sea-edge
+wait-frames 2
+
+phase hill
+camera -300 230 -150 90 -5
+wait-frames 60
+capture hill
+wait-frames 2
+
+phase air
+camera -150 450 -250 20 -20
+wait-frames 60
+capture air
+wait-frames 2
+camera -150 700 -250 200 -30
+wait-frames 60
+capture air-high
+wait-frames 2
+
+phase sky
+camera -205 160 -20 120 15
+wait-frames 60
+capture sky-horizon
+wait-frames 2
+include quit
