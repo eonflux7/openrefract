@@ -67,8 +67,8 @@ RVK_PUBLIC struct StandardSurface
 };
 
 // Options of the standard surface, in StandardSurface.params.z.
-// The alpha is the base colour's brightness (red + green + blue, at most 1), for content whose
-// base colour alpha holds something else.
+// The alpha is the base colour's brightness (red + green + blue of its sRGB encoding, at most 1),
+// for content whose base colour alpha holds something else.
 RVK_PUBLIC static const uint kStandardAlphaFromBrightness = 0x2000000;
 // The alpha is also times the detail colour texture's alpha (1 without it), as retail's alpha-tested
 // static meshes combine them: a fence's wire cut-out is in its detail map.
@@ -188,7 +188,7 @@ RVK_PUBLIC struct TerrainLayer
     // (kTerrainFar*)
     RVK_PUBLIC uint4 params;
     // x: normal scale; y: specular occlusion (SurfaceInputs.specularOcclusion); z: the specular
-    // occlusion it fades to; w unused
+    // occlusion it fades to; w: the puddles, the colour texture's alpha times this (0: none)
     RVK_PUBLIC float4 shape;
     RVK_PUBLIC float4 fadeTo;  // linear RGB the colour fades to, w: the roughness it fades to
 };

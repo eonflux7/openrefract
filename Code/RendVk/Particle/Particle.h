@@ -200,7 +200,8 @@ struct Desc
     // Lives in the instance's space and moves with it (no collision).
     bool localSpace = false;
 
-    // The texture: linear colour through its sRGB view, alpha the coverage; null for a soft disc.
+    // The texture: linear colour through its sRGB view, alpha the coverage; null for a soft disc, or
+    // on a velocity-aligned quad a streak, brightest at its head and fading out to its tail.
     // Its frames are a grid of `frameColumns` by `frameRows`, `frameCount` of them read row by row;
     // they play once over the life (overLife), at `framesPerSecond` from a random frame, or one
     // frame is chosen at random (randomFrame). A ribbon shows the first frame along its length.
@@ -218,6 +219,10 @@ struct Desc
     // fades over `softness` metres into opaque surfaces and towards the near plane.
     Draw draw = Draw::billboard;
     float stretch = 0.0f;       // velocity: seconds of motion its length adds
+    float aspect = 1.0f;        // velocity: its length over its width (the size) at rest
+    // velocity: its least width on screen, pixels; a thinner particle is drawn this wide with its
+    // opacity scaled down by as much, so a thin streak far off neither vanishes nor flickers (0: off)
+    float minPixels = 0.0f;
     float ribbonTiling = 0.0f;  // ribbon: texture repeats per segment; 0 once along the age
     float lit = 1.0f;
     float emission = 0.0f;

@@ -365,7 +365,8 @@ void writeEmitter(uint32_t index, const Desc& d)
     uint32_t radiusBits = 0;
     std::memcpy(&radiusBits, &meshRadius, 4);
     r.mesh = {d.mesh.index, d.variant, radiusBits, 0u};
-    r.shape2 = {std::max(d.innerRadius, 0.0f), std::min(std::max(d.arc, 0.0f), 360.0f) * kDegrees, 0.0f, 0.0f};
+    r.shape2 = {std::max(d.innerRadius, 0.0f), std::min(std::max(d.arc, 0.0f), 360.0f) * kDegrees,
+                std::max(d.aspect, 0.01f), std::max(d.minPixels, 0.0f)};
     r.forces2 = {std::max(d.quadraticDrag, 0.0f), 0.0f, 0.0f, 0.0f};
 
     gpu::float4* const rows0 = &s.curveRows[size_t(index) * gpu::kParticleCurveRows];

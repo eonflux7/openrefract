@@ -50,7 +50,7 @@ constexpr float kSideV = -0.0061514801f;
 // Roughness and specular occlusion by the detail texture's name (decision 11 as amended). Retail's
 // terrain has no gloss and no sun highlight (TerrainShader_Hi.fx lights it diffusely, the
 // environment-mapped layers aside); the specular occlusion is how much of its reflection a surface's
-// small-scale geometry hides: most for grass and other vegetation, least for wet and smooth surfaces.
+// small-scale geometry hides: most for grass and other vegetation, least for smooth surfaces.
 // Kept low on dry ground, whose sun lobe at a grazing view towards the sun otherwise washes it out to
 // a flat sheen (2026-12-02). Tuned by eye.
 struct SurfaceClass
@@ -65,14 +65,15 @@ const SurfaceClass kClasses[] = {
     {"beach", 0.9f, 0.15f},  {"gravel", 0.9f, 0.15f},
 };
 const SurfaceClass kDefaultClass = {"", 0.95f, 0.1f};  // grass, dirt, leaves, fields
-const SurfaceClass kWetClass = {"", 0.35f, 1.0f};      // the environment-mapped layers
+// The environment-mapped layers keep their puddles in the colour's alpha: retail mixes the
+// environment map in by it (TerrainShader_Hi.fx, FullDetailWithEnvMap), up to about a half in the
+// shipped textures. [CHOSEN] twice the alpha is the native puddles' share, so those are full puddles.
+constexpr float kPuddles = 2.0f;
 constexpr float kDefaultRoughness = 0.95f;             // kDefaultClass's, also the far terrain's
 constexpr float kDefaultSpecularOcclusion = 0.1f;
 
-const SurfaceClass& surfaceClass(const dx9rend::EngineTexture* texture, bool wet)
+const SurfaceClass& surfaceClass(const dx9rend::EngineTexture* texture)
 {
-    if (wet)
-        return kWetClass;
     if (!texture)
         return kDefaultClass;
     std::string name(texture->name);
@@ -218,9 +219,10 @@ mt::Desc patchDesc(const geom::Terrain& t, const Key& k, const TerrainMaps& maps
         if (r->sideNormalTexture != r->normalTexture)
             l.sideNormal = gpu(r->sideNormalTexture);
         l.colourFactor[0] = l.colourFactor[1] = l.colourFactor[2] = kDetailFactor;
-        const SurfaceClass& c = surfaceClass(static_cast<const dx9rend::EngineTexture*>(r->texture), r->envMap != 0);
+        const SurfaceClass& c = surfaceClass(static_cast<const dx9rend::EngineTexture*>(r->texture));
         l.roughness = c.roughness;
         l.specularOcclusion = c.specularOcclusion;
+        l.puddles = r->envMap != 0 ? kPuddles : 0.0f;
         l.mapping.projection = r->planeMap ? mt::Projection::triplanar : mt::Projection::top;
         l.mapping.topScale = r->topTiling / patch;
         l.mapping.sideScale[0] = r->sideTiling.x / patch;

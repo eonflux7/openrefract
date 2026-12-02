@@ -62,7 +62,7 @@ struct FrameConstants
     lights::gpu::LocalLightFrame localLights;  // M6.7
     fog::gpu::FogFrame fog;                    // M6.8
 };
-static_assert(sizeof(FrameConstants) == 640 + sizeof(shadow::gpu::ShadowFrame) + sizeof(lights::gpu::LocalLightFrame) +
+static_assert(sizeof(FrameConstants) == 656 + sizeof(shadow::gpu::ShadowFrame) + sizeof(lights::gpu::LocalLightFrame) +
                                             sizeof(fog::gpu::FogFrame),
               "FrameConstants matches frame.slang");
 static_assert(offsetof(FrameConstants, temporal) == 240, "frame.slang, kFrameTemporalOffset");

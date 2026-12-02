@@ -3,6 +3,7 @@
 
 #include "../D3D9Off/Bridge.h"
 #include "../GpuScene/GpuScene.h"
+#include "../Heightfield/Heightfield.h"
 #include "../Particle/Particle.h"
 
 #include <algorithm>
@@ -510,6 +511,7 @@ gpu::WaterFrame frame()
         f.scales = {1.0f / kCascadeSize[0], 1.0f / kCascadeSize[1], 1.0f / kCascadeSize[2], s.unresolvedSlope};
     }
     f.refs.w = s.clampSampler;
+    f.ground.x = heightfield::table();
     // BF2_REND_VK_WATER_DEBUG=1: the ground's sun map is not read (full sun), for comparing the
     // highlight with and without the terrain's shadow.
     static const bool noSunMap = [] {

@@ -6,6 +6,11 @@ module terrainsurface;
 import bindless;
 import material;
 
+// A puddle's surface (Material/TerrainSurface.h): what the water leaves of the ground's colour, and
+// its roughness.
+static const float kPuddleDarkening = 0.5;
+static const float kPuddleRoughness = 0.05;
+
 // A point on the terrain, in world space.
 public struct TerrainPoint
 {
@@ -212,15 +217,28 @@ public SurfaceInputs evaluateTerrain(uint buffer, uint address, TerrainPoint p, 
                 // Near the view: the layer's own textures, blended towards its far values.
                 const Planes c = planes(l.scale, p.position, dpx, dpy);
                 float3 near = l.colour.rgb;
+                float puddle = 0.0;
                 if (l.textures.x != 0)
-                    near *= projected(l.textures.x, l.textures.z != 0 ? l.textures.z : l.textures.x, layerSampler,
-                                      l.params.x, c, w).rgb;
+                {
+                    const float4 t = projected(l.textures.x, l.textures.z != 0 ? l.textures.z : l.textures.x,
+                                               layerSampler, l.params.x, c, w);
+                    near *= t.rgb;
+                    puddle = saturate(t.a * l.shape.w) * (1.0 - fade);
+                }
                 colour = lerp(near, colour, fade);
                 layerRoughness = lerp(l.colour.w, layerRoughness, fade);
                 layerSpecular = lerp(l.shape.y, layerSpecular, fade);
                 if (l.textures.y != 0)
                     layerNormal = projectedNormal(l.textures.y, l.textures.w != 0 ? l.textures.w : l.textures.y,
                                                   layerSampler, l.params.x, c, w, l.scale, l.shape.x, n);
+                // A puddle: still water over the layer, smooth, flat and darkening it.
+                if (puddle > 0.0)
+                {
+                    colour *= lerp(1.0, kPuddleDarkening, puddle);
+                    layerRoughness = lerp(layerRoughness, kPuddleRoughness, puddle);
+                    layerSpecular = lerp(layerSpecular, 1.0, puddle);
+                    layerNormal = normalize(lerp(layerNormal, n, puddle));
+                }
             }
             colourSum += weight * colour;
             roughnessSum += weight * layerRoughness;

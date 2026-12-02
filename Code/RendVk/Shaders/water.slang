@@ -15,10 +15,12 @@
 //   back, c the extinction, h the way down the light behind came), and the water adds the sun's and
 //   the sky's light scattered back to the viewer along those d metres (single scattering, isotropic,
 //   the light dimmed as it goes down);
-// - foam: where the waves fold (the cascades' foam) and along the shore (where h is small), a rough
-//   white surface over the water, hiding what is below;
+// - foam: where the waves fold (the cascades' foam) and along the shore, a rough white surface over
+//   the water, hiding what is below;
 // - the shore: within the shore fade's depth the whole surface fades out, so it meets the bed
-//   without an edge.
+//   without an edge. The shore's depth is the ground's under the point (the heightfield), so what
+//   stands in shallow water (grass, posts, legs) takes neither foam nor the fade; h where no ground
+//   covers the point.
 // Native (README, Rules).
 module water;
 
@@ -26,6 +28,7 @@ import bindless;
 import frame;
 import lighting;
 import material;
+import ground;
 
 static const float kPi = 3.14159265358979;
 // Water's reflectance at normal incidence (an index of 1.33).
@@ -186,8 +189,18 @@ public WaterShade shadeWater(FrameConstants f, WaterSurface m, float3 world, flo
     o.radiance = reflected + crossing * inscattered;
     o.transmittance = crossing * behind;
 
+    // The shore's depth: the ground's under the point, else the scene's behind it.
+    float shoreDepth = depthBelow;
+    if (f.water.ground.x != 0)
+    {
+        int region;
+        const float bed = groundHeight(f.water.ground.x, world.xz, region);
+        if (region >= 0)
+            shoreDepth = max(world.y - bed, 0.0);
+    }
+
     // Foam: a rough, white, diffuse surface over the water where the waves fold and along the shore.
-    const float shoreFoam = m.shore.z * saturate(1.0 - depthBelow / max(m.shore.y, 1e-3)) * (0.5 + waves.foam);
+    const float shoreFoam = m.shore.z * saturate(1.0 - shoreDepth / max(m.shore.y, 1e-3)) * (0.5 + waves.foam);
     const float foam = saturate(waves.foam * m.waves.w + shoreFoam);
     if (foam > 0.0)
     {
@@ -203,7 +216,7 @@ public WaterShade shadeWater(FrameConstants f, WaterSurface m, float3 world, flo
     }
 
     // The shore: the surface fades in over its first centimetres of depth.
-    const float fade = saturate(depthBelow / max(m.shore.x, 1e-3));
+    const float fade = saturate(shoreDepth / max(m.shore.x, 1e-3));
     o.radiance *= fade;
     o.transmittance = lerp(float3(1.0, 1.0, 1.0), o.transmittance, fade);
     airWater(f, world, o.radiance, o.transmittance);

@@ -100,7 +100,8 @@ RVK_PUBLIC struct ParticleEmitterRecord
     // x: the mesh's GPU-scene row (gpuscene::MeshId::index); y: its variant; z: asfloat, its radius at
     // scale 1; w unused
     RVK_PUBLIC uint4 mesh;
-    // x: the disc's inner radius, y: its arc, radians; zw unused
+    // x: the disc's inner radius, y: its arc, radians; z: a velocity-aligned quad's length over its
+    // width at rest; w: its least width on screen, pixels (0: none)
     RVK_PUBLIC float4 shape2;
     // x: the quadratic drag, per metre (an acceleration of x times the speed through the air squared);
     // yzw unused

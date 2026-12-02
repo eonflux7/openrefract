@@ -33,14 +33,19 @@ float4 sampleOr(uint texture, uint sampler, float2 uv, float2 dx, float2 dy, flo
 }
 
 // The surface's alpha from its base colour sample `base` and detail colour sample `detail`
-// (Material/Standard.h): the base colour's alpha, or its brightness (kStandardAlphaFromBrightness),
-// or the block's alpha when the texture's alpha holds the roughness instead; times the detail's
+// (Material/Standard.h): the base colour's alpha, or its brightness (kStandardAlphaFromBrightness:
+// red + green + blue of the sRGB-encoded colour, not the linear one, which dark colours would sink
+// below the cut-off), or the block's alpha when the texture's alpha holds the roughness instead; times the detail's
 // alpha with kStandardAlphaTimesDetail.
 float standardAlpha(StandardSurface m, float4 base, float4 detail)
 {
     float alpha;
     if ((m.params.z & kStandardAlphaFromBrightness) != 0)
-        alpha = min(base.r + base.g + base.b, 1.0);
+    {
+        const float3 c = saturate(base.rgb);
+        const float3 encoded = select(c <= 0.0031308, c * 12.92, 1.055 * pow(c, 1.0 / 2.4) - 0.055);
+        alpha = min(encoded.r + encoded.g + encoded.b, 1.0);
+    }
     else
     {
         const uint mask = (m.params.z & kStandardMaskBits) >> kStandardMaskShift;

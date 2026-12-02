@@ -128,3 +128,32 @@ now 0.1 (grass, default and far), 0.15 (sand, beach, gravel), 0.2 (tarmac, concr
 stone), 0.3 (mud) and 0.5 (snow); the wet layers keep 1. Checked on Dalian Plant with held views
 facing the fences and towards, across and away from the sun, before and after: the fence shows its
 wire with the container behind it, and the paved ground towards the sun keeps its texture.
+
+### 2026-12-02 — the gunner's machine gun, the sparks, the shore and the puddles
+
+Four of the owner's reports, each traced to its cause:
+
+- **The jeep gunner's M2 half transparent** (the HMMWV's gunner seat on Dalian Plant). The gun's one
+  material is `alpha_test` with `colormapgloss`, whose colour alpha holds the gloss, so retail tests
+  the colour's brightness, `dot(texDiffuse.rgb, 1)` against 15/255 (`RaShaderBM.fx`,
+  `_HASDOT3ALPHATEST_`), on the texel as stored. Ours summed the linear colour from the sRGB view,
+  which dark colours sink under the cut-off: on `ushmg_m2hb_c.dds` 94.8 % of the texels were cut,
+  against retail's 1.3 %. `kStandardAlphaFromBrightness` now sums the sRGB-encoded colour.
+- **Blobby sparks.** The 44 spark emitters draw `mp_spark`, a tube 4 mm across and 19 mm long at
+  scale 1 whose texture fades from head to tail; the import drew a soft disc a twentieth of the scale
+  wide (15 cm at scale 3, the real spark 1.3 cm). Additive mesh particles now take their width and
+  length from the mesh's bounds (`Desc::aspect`), stretch by a hundredth of a second of motion per
+  unit of the template's directional scale ([CHOSEN]: retail's own use of it is not recovered), and
+  draw untextured as a streak, bright at its head and fading to its tail, at least 1.5 pixels wide
+  (`Desc::minPixels`, the opacity divided by the widening).
+- **Whitish grass in shallow water.** The shore foam and the shore fade read the depth under the
+  surface from the scene's depth, so grass blades within 40 cm of the surface took foam in their own
+  shapes and those within 15 cm no water at all. The shore's depth is now the ground's under the
+  point (the heightfield, `WaterFrame::ground`); the scene's depth still gives what the light crosses.
+- **Puddles on seven levels** (Daqing Oilfields, Great Wall, Kubra Dam, Operation Smoke Screen,
+  Songhua Stalemate, Taraba Quarry, Zatar Wetlands: their environment-mapped detail layers). Retail
+  mixes the sky's cube in by the layer's colour alpha, a patchy mask up to about a half; ours ignored
+  the alpha and made the whole layer semi-gloss (roughness 0.35, no specular occlusion). Terrain
+  layers gain puddles (`Layer::puddles`): the colour alpha times it is a share of still water,
+  darker, smooth (roughness 0.05) and flat. The import sets twice the alpha on those layers, which
+  otherwise keep their dry class by name.

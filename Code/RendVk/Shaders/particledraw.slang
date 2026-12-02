@@ -8,7 +8,8 @@
 // its neighbours), picks the texture's frames and lights the corner: the sun with its visibility at
 // the particle and the sky's irradiance along the corner's normal, which leans outward by the
 // emitter's volume, times the colour and its curves, plus the emission, pre-exposed. The fragment
-// stage reads the texture (two frames blended, or a soft disc without a texture), fades the particle
+// stage reads the texture (two frames blended; without one a soft disc, or on a velocity-aligned quad a
+// streak bright at its head), fades the particle
 // into the opaque depth and towards the near plane while the depth can be read, and writes it
 // premultiplied through the air hook, additive particles with their alpha taken out. Native
 // (README, Rules).
@@ -27,7 +28,7 @@ public struct ParticleCorner
     public float3 world;
     public float4 colour;    // lit, pre-exposed radiance and opacity
     public float4 uv;        // the two frames' coordinates
-    public float4 params;    // x: the frames' blend, y: additive, z: softness (metres), w unused
+    public float4 params;    // x: the frames' blend, y: additive, z: softness (metres), w: 1 a streak
     public uint texture;     // 0: a soft disc
 };
 
@@ -98,6 +99,7 @@ public ParticleCorner particleCorner(FrameConstants f, uint values, uint records
     float3 flat;   // the quad's own normal, towards the camera
     float2 uv = c * float2(0.5, -0.5) + 0.5;
     const uint mode = e.kinds.y;
+    float widening = 1.0;  // a velocity quad drawn wider than it is: its opacity divided by as much
     if (mode == kParticleDrawRibbon)
     {
         // The segment from p to the next particle; this corner's end is one of them.
@@ -144,9 +146,26 @@ public ParticleCorner particleCorner(FrameConstants f, uint values, uint records
             const float3 across = v - forward * dot(v, forward);
             const float3 axis = safeNormalize(across, up);
             const float3 side = safeNormalize(cross(axis, forward), right);
-            const float length = size + sqrt(dot(v, v)) * e.spin.z;
-            offset = axis * (q.y * length) + side * (q.x * size);
-            bulge = axis * (c.y * length) + side * (c.x * size);
+            const float stretched = size * e.shape2.z + sqrt(dot(v, v)) * e.spin.z;
+            // At least the least width on screen: the pixels a metre across covers at the particle.
+            float width = size;
+            if (e.shape2.w > 0.0)
+            {
+                const float4 a = worldToClip(f, centre), b = worldToClip(f, centre + side);
+                if (a.w > 1e-4 && b.w > 1e-4)
+                {
+                    const float perMetre = length((b.xy / b.w - a.xy / a.w) * f.target.xy * 0.5);
+                    const float least = perMetre > 0.0 ? e.shape2.w / perMetre : 0.0;
+                    if (width < least)
+                    {
+                        widening = least / max(width, 1e-6);
+                        width = least;
+                    }
+                }
+            }
+            const float drawn = max(stretched, width);
+            offset = axis * (q.y * drawn) + side * (q.x * width);
+            bulge = axis * (c.y * drawn) + side * (c.x * width);
         }
         else if (mode == kParticleDrawOriented)
         {
@@ -194,7 +213,7 @@ public ParticleCorner particleCorner(FrameConstants f, uint values, uint records
     ParticleCorner o;
     o.world = centre + offset;
     o.position = worldToClip(f, o.world);
-    o.colour = float4(radiance * L.exposure.x, saturate(colour.a * r.params.x));
+    o.colour = float4(radiance * L.exposure.x, saturate(colour.a * r.params.x / widening));
     if (mode == kParticleDrawRibbon)
     {
         // A ribbon over a grid of frames shows the first, once along its length.
@@ -204,7 +223,7 @@ public ParticleCorner particleCorner(FrameConstants f, uint values, uint records
     }
     else
         o.uv = float4(frameUv(e, frames.x, uv), frameUv(e, frames.y, uv));
-    o.params = float4(frames.z, e.light.z, e.light.w, 0.0);
+    o.params = float4(frames.z, e.light.z, e.light.w, mode == kParticleDrawVelocity && e.texture.x == 0 ? 1.0 : 0.0);
     o.texture = e.texture.x;
     return o;
 }
@@ -222,6 +241,13 @@ public float4 particlePixel(FrameConstants f, float4 position, float3 world, flo
         const SamplerState s = g_samplers[f.particles.refs.y];
         texel = lerp(g_textures2D[NonUniformResourceIndex(texture)].Sample(s, uv.xy),
                      g_textures2D[NonUniformResourceIndex(texture)].Sample(s, uv.zw), params.x);
+    }
+    else if (params.w > 0.5)
+    {
+        // A streak: soft across, fading linearly from its head (v 0, the leading edge) to its tail.
+        const float x = uv.x * 2.0 - 1.0;
+        const float across = saturate(1.0 - x * x);
+        texel = float4(1.0, 1.0, 1.0, across * across * saturate(1.0 - uv.y));
     }
     else
     {

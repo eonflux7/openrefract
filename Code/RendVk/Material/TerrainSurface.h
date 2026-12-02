@@ -23,6 +23,11 @@
 //   times the factor, the far roughness and specular occlusion the layer's own;
 // - normal = normalize(mix(normalize(sum(weight * layer normal) + r * normal), normal, f)), each
 //   layer's normal map read in its planes' frames, the side normal map on the side planes;
+// - puddles: a layer with `puddles` above 0 holds still water where its colour texture's alpha is
+//   high, a share p = clamp(alpha * puddles, 0, 1) * (1 - f) of it: its colour times
+//   mix(1, kPuddleDarkening, p), its roughness mix(roughness_i, kPuddleRoughness, p), its specular
+//   occlusion mix(occlusion_i, 1, p) and its normal mix(layer normal, normal, p), before the weights
+//   sum them (Shaders/terrainsurface.slang holds the two constants);
 // - base colour = macro colour * detail colour * the variation terms. A term with a texture is
 //   max(mix(1, 2 * v, s), 0) ^ contrast, where v is its texture's channel (the top plane's channel
 //   on the top plane, the side channel on the side planes) and s its channel of the strength map
@@ -82,6 +87,7 @@ struct Layer
     float roughness = 1.0f;
     float specularOcclusion = 1.0f;  // 0..1, 1 for none (SurfaceInputs.specularOcclusion)
     float normalScale = 1.0f;
+    float puddles = 0.0f;  // the colour texture's alpha times this is the puddles' share (0: none)
     Mapping mapping;
     uint8_t weightSlice = 0;    // the weights' array slice
     uint8_t weightChannel = 0;  // red, green, blue or alpha: 0 to 3

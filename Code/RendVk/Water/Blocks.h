@@ -56,9 +56,13 @@ RVK_PUBLIC struct WaterFrame
     RVK_PUBLIC uint4 refs;
     // The visibility map's texel (i, j) centred at world x = x + i / z, z = y + j / w
     RVK_PUBLIC float4 sunMap;
+    // x: the heightfield's region table (bindless buffer; 0 none), whose ground under the surface
+    // gives the shore its depth; yzw unused
+    RVK_PUBLIC uint4 ground;
 };
 
 #ifdef __cplusplus
+static_assert(sizeof(WaterFrame) == 5 * 16, "WaterFrame is 5 rows");
 } // namespace gpu
 } // namespace water
 } // namespace rendvk

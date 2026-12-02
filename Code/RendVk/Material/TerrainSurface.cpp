@@ -131,7 +131,8 @@ Block block(const Desc& desc)
         l.params.z = in.weightChannel & 3u;
         l.params.w = in.farColourFromMean ? gpu::kTerrainFarFromMean : 0u;
         l.shape = f4(in.normalScale, in.specularOcclusion,
-                     in.farSpecularOcclusion < 0.0f ? in.specularOcclusion : in.farSpecularOcclusion, 0.0f);
+                     in.farSpecularOcclusion < 0.0f ? in.specularOcclusion : in.farSpecularOcclusion,
+                     std::max(in.puddles, 0.0f));
         l.fadeTo = f4(in.farColour[0], in.farColour[1], in.farColour[2],
                       in.farRoughness < 0.0f ? in.roughness : in.farRoughness);
     }

@@ -526,21 +526,37 @@ void convert(IParticleSystemTemplate* t, Converted& c)
         d.spin[1] = spin + wide;
         d.rotation[0] = 0.0f;
         d.rotation[1] = 360.0f;
+        const std::string geometry = ::renddx9abi::fromHostString(s->getGeometry());
+        MeshParticleMesh* const m = meshParticleMesh(geometry);
+        const ::rendvk::retail::BundledTemplate* const import = m && m->bundled ? &m->bundled->m_import : nullptr;
         if (additive)
         {
-            // Additive meshes are sparks: emissive streaks along their motion. [CHOSEN] their width
-            // a twentieth of the mesh's scale, a fortieth of a second of motion long.
+            // Additive meshes are sparks (mp_spark: a thin tube, its texture fading from head to
+            // tail): untextured streaks along their motion, as wide and long as the mesh's bounds
+            // across and along at the particle's scale, at least 1.5 pixels wide. [CHOSEN] the
+            // stretch: retail lengthens the mesh by its directional scale, here a hundredth of a
+            // second of motion per unit of it.
+            float extent[3] = {0.0f, 0.0f, 0.0f};
+            if (import)
+                for (size_t i = 0; i + 5 < import->partBounds.size(); i += 6)
+                {
+                    const float* b = &import->partBounds[i];
+                    for (int a = 0; a < 3; ++a)
+                        if (b[a] <= b[a + 3])
+                            extent[a] = std::max(extent[a], b[a + 3] - b[a]);
+                }
+            std::sort(extent, extent + 3);
+            const float width = extent[1] > 0.0f ? extent[1] : 0.05f;
             d.draw = pt::Draw::velocity;
-            d.size[0] *= 0.05f;
-            d.size[1] *= 0.05f;
-            d.stretch = 0.025f;
+            d.size[0] *= width;
+            d.size[1] *= width;
+            d.aspect = extent[2] > width ? extent[2] / width : 1.0f;
+            d.stretch = 0.01f * std::max(s->getDirectionalScale(), 0.0f);
+            d.minPixels = 1.5f;
             d.softness = 0.0f;
             d.spin[0] = d.spin[1] = 0.0f;
             break;
         }
-        const std::string geometry = ::renddx9abi::fromHostString(s->getGeometry());
-        MeshParticleMesh* const m = meshParticleMesh(geometry);
-        const ::rendvk::retail::BundledTemplate* const import = m && m->bundled ? &m->bundled->m_import : nullptr;
         if (!import || !::rendvk::gpuscene::alive(import->mesh) || import->generatedVariant.empty())
         {
             std::fprintf(stderr, "[rend-vk] particles: %s: mesh %s has no GPU-scene mesh; not drawn\n", name.c_str(),
