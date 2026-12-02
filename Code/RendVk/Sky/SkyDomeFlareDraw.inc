@@ -58,7 +58,7 @@ void SkyDome::drawFlare(int mode)
     const float halfSide = 0.5f * (width > height ? width : height);
     flare.halfAngle = halfSide / distance;
     flare.texture = ::rendvk::texture::of(m_flareTextureTex);
-    flare.luminance = ::rendvk::scene::light().exposure.z;
+    flare.luminance = ::rendvk::scene::light().exposure.w;
     if (g_flareAngleFadeEnabled)
     {
         flare.angleFadeScale = m_flareAngleFadeMul;

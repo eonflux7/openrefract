@@ -601,7 +601,7 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
     const bool sun = l.sunDirection[0] != 0.0f || l.sunDirection[1] != 0.0f || l.sunDirection[2] != 0.0f;
     lf.sunDirection = {l.sunDirection[0], l.sunDirection[1], l.sunDirection[2], sun ? 1.0f : 0.0f};
     lf.sunIlluminance = {l.sunIlluminance[0], l.sunIlluminance[1], l.sunIlluminance[2], 0.0f};
-    lf.exposure = {exposure, 1.0f / exposure, l.environmentIntensity, 0.0f};
+    lf.exposure = {exposure, 1.0f / exposure, l.environmentIntensity, l.displayIntensity};
     light::describe(lf);
     s.light = lf;
     // The sun's cascades (M6.6), fitted to the camera and handed to the depth views.
@@ -617,6 +617,18 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
                                   f.localLights.fade.x};
     // The fog and the range's end (M6.8).
     f.fog = fog::frame(view.range, l.sunDirection, l.sunIlluminance);
+    // The fog's colours are display colours; the sky and the surfaces take them in the environment's
+    // units (Fog/Blocks.h).
+    if (l.environmentIntensity > 0.0f && l.displayIntensity > 0.0f)
+    {
+        const float toEnvironment = l.displayIntensity / l.environmentIntensity;
+        f.fog.colour.x *= toEnvironment;
+        f.fog.colour.y *= toEnvironment;
+        f.fog.colour.z *= toEnvironment;
+        f.fog.sun.x *= toEnvironment;
+        f.fog.sun.y *= toEnvironment;
+        f.fog.sun.z *= toEnvironment;
+    }
     s.fog = f.fog;
     // The wind (M5.4): this frame's and the last frame's.
     wind::frame(f.wind, f.previousWind);

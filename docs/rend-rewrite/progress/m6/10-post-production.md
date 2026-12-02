@@ -79,4 +79,16 @@ within the frame budget's share (the chain under 0.5 ms at 1080p on the RTX 2060
 - Timing (`--timing dragon`, RelWithDebInfo, 1080p, RTX 2060): the bloom chain 0.13 ms (first down
   0.06, five downs 0.03, five ups 0.04), the tonemap 0.08 ms.
 - `postfx`, the four map scripts and `--suite quick` pass, validation 0/0.
-
+- Follow-up, 2026-12-02: the owner found Daqing Oilfields (not among the four tuned maps) too
+  contrasty, its shadows almost black. The cause was the sky light, not the tonemap: it was the
+  captured dome times 0.2 of the sun's luminance, so a dark painted dome lit the shadows little,
+  whatever the level's own sky colour. Daqing's dome measures 0.115 units straight up against
+  Karkand's 0.767, while its sky colour over its sun is 0.48 (Dalian 0.55). The dome's intensity now
+  keeps each level's `Lightmanager.skyColor` over `sunColor` (README, the retail layer's
+  conversion), with a balance of 0.62 that keeps the four tuned maps' sky light at a geometric mean
+  of 1: Daqing x4.1, Dalian x1.14, FuShe x1.57, Karkand x0.98, Dragon Valley x0.57. The fog and the
+  flare keep the old scale (`exposure.w`), so they look as tuned; the dome, its reflections and the
+  ambient light move together. Checked on Daqing (refinery and old city, shaded and sunlit sides)
+  and `dragon` against the old balance (`BF2_REND_VK_SKY_BALANCE` set to the old value): Daqing's
+  shadowed sides open up and its sky lightens, the fog unchanged on both; Dragon Valley's sky and
+  shadows a little darker. Validation 0/0.

@@ -1737,9 +1737,17 @@ material spheres show it, and static meshes draw through it since M3.5.
   so a physical sky (M7) replaces the dome without changing the lighting. The DFG table is made at
   start-up. Retail's environment maps are not loaded (decisions).
 - **The retail layer's conversion** (`Scene/SceneLight.cpp`): the sun is the level's
-  `Lightmanager.sunColor` times 80,000 lux, and the dome's display colours become luminance at 0.2
-  times the sun's illuminance per unit; `BF2_REND_VK_SUN_LUX` and `BF2_REND_VK_SKY_RATIO` override
-  them for tuning (`scene::retailLux` gives the lux scale to the retail imports). The clear colour
+  `Lightmanager.sunColor` times 80,000 lux. Since M6.10 the dome's intensity keeps the level's own
+  balance of sky and sun: a white floor lit by the sky alone is 0.62 times the level's
+  `Lightmanager.skyColor` over its `sunColor` (by luminance) as bright as the floor facing the sun.
+  The dome's brightness straight up is read back from the SH of the first capture after a level
+  load (`light::skyUp`) and kept until the next. The dome's textures are painted, not measured
+  (Daqing's overcast dome is a quarter as bright as Karkand's), so they set the sky light's colour
+  and direction, not its strength. 0.62 keeps the four tuned maps' sky light on average. Until the
+  read-back, and always for the display colours (the fog, the flare: `LightFrame.exposure.w`), one
+  unit is 0.2 times the sun's luminance. `BF2_REND_VK_SUN_LUX`, `BF2_REND_VK_SKY_BALANCE` and
+  `BF2_REND_VK_SKY_RATIO` override them for tuning (`scene::retailLux` gives the lux scale to the
+  retail imports). The clear colour
   is a display value whose 1 becomes the luminance of a white diffuser in the sun. Since M3.10 the
   terrain is lit by this light too; the terrain's own sun and GI colours and the frame constants
   that carried them are gone.

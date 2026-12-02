@@ -50,6 +50,7 @@ struct State
     gfx::Texture specular;  // prefiltered
     gfx::Texture sh;        // 9x1, RGBA32F
     gfx::Texture dfg;       // kDfgSize squared, RG16F
+    gfx::Buffer shReadback; // the SH coefficients of the last capture, for skyUp()
     gfx::Pipeline prefilter;
     gfx::Pipeline project;
     gfx::Pipeline dfgPipeline;
@@ -59,7 +60,30 @@ struct State
     uint64_t captured = 0;
     bool offered = false;
     CaptureSource offer;
+    // update() calls left until the GPU has finished the first capture's SH copy (0: none pending).
+    uint32_t shPending = 0;
+    float skyUp = 0.0f;  // skyUp(): 0 until the first capture's coefficients have been read
 };
+
+// The frames a copy recorded in update() can still be in flight (Device.h: two), plus the frame
+// recording it.
+constexpr uint32_t kShReadbackDelay = 3;
+
+// The luminance of the irradiance over pi at the normal straight up (+y) from the nine RGBA32F SH
+// coefficients, as Shaders/lighting.slang's environmentIrradiance evaluates it: at +y only the basis
+// functions 0, 1, 6 and 8 are not zero.
+float upwardLuminance(const float* coefficients)
+{
+    const float weight[9] = {0.282095f, 0.488603f * (2.0f / 3.0f), 0.0f, 0.0f, 0.0f, 0.0f,
+                             -0.315392f * 0.25f, 0.0f, -0.546274f * 0.25f};
+    float rgb[3] = {0.0f, 0.0f, 0.0f};
+    for (int i = 0; i < 9; ++i)
+        for (int c = 0; c < 3; ++c)
+            rgb[c] += coefficients[i * 4 + c] * weight[i];
+    for (float& c : rgb)
+        c = c > 0.0f ? c : 0.0f;
+    return 0.2126f * rgb[0] + 0.7152f * rgb[1] + 0.0722f * rgb[2];
+}
 
 State& state()
 {
@@ -216,6 +240,19 @@ bool filter(gfx::CommandList& cmd, gfx::Texture source)
 void update(gfx::CommandList& cmd)
 {
     State& s = state();
+    if (s.shPending && --s.shPending == 0)
+    {
+        gfx::Device* const device = bridge::device();
+        if (const void* mapped = device ? device->mapped(s.shReadback) : nullptr)
+        {
+            float coefficients[9 * 4];
+            std::memcpy(coefficients, mapped, sizeof(coefficients));
+            s.skyUp = upwardLuminance(coefficients);
+            std::fprintf(stderr, "[rend-vk] light: environment read: %.4f units straight up (irradiance over pi)\n",
+                         s.skyUp);
+            std::fflush(stderr);
+        }
+    }
     const bool offered = s.offered;
     s.offered = false;
     if (!offered || !s.prepared || (s.hasCapture && s.captured == s.offer.key))
@@ -246,6 +283,10 @@ void update(gfx::CommandList& cmd)
         }
     ok = ok && filter(cmd, s.capture);
     s.ready = ok;
+    // Only the first capture after invalidate() is read back: later ones (the dome under water, the
+    // fog it takes) must not move the light that skyUp() sets.
+    if (ok && s.skyUp == 0.0f && !s.shPending && s.shReadback && cmd.copyToBuffer(s.sh, 0, 0, s.shReadback))
+        s.shPending = kShReadbackDelay;
     std::fprintf(stderr, "[rend-vk] light: environment %s (source %016llx)\n",
                  ok ? "captured and filtered" : "capture FAILED; no ambient light",
                  static_cast<unsigned long long>(s.offer.key));
@@ -257,6 +298,13 @@ void invalidate()
     State& s = state();
     s.ready = false;
     s.hasCapture = false;
+    s.shPending = 0;
+    s.skyUp = 0.0f;
+}
+
+float skyUp()
+{
+    return state().skyUp;
 }
 
 void describe(gpu::LightFrame& frame)
@@ -309,12 +357,17 @@ void prepare()
     dfg.width = dfg.height = kDfgSize;
     dfg.name = "light: DFG";
     s.dfg = device->createTexture(dfg);
+    gfx::BufferDesc readback;
+    readback.size = 9 * 4 * sizeof(float);
+    readback.memory = gfx::Memory::readback;
+    readback.name = "light: SH readback";
+    s.shReadback = device->createBuffer(readback);
 
     s.prefilter = fullscreen(*device, "light: prefilter", "prefilterPs", kCaptureFormat);
     s.project = fullscreen(*device, "light: SH projection", "shPs", gfx::Format::rgba32Float);
     s.dfgPipeline = fullscreen(*device, "light: DFG table", "dfgPs", gfx::Format::rg16Float);
 
-    if (!s.capture || !s.specular || !s.sh || !s.dfg || !s.prefilter || !s.project || !s.dfgPipeline ||
+    if (!s.capture || !s.specular || !s.sh || !s.dfg || !s.shReadback || !s.prefilter || !s.project || !s.dfgPipeline ||
         !makeDfg(*device))
     {
         log("the environment could not be made; nothing has ambient light");
@@ -333,6 +386,8 @@ void release()
         for (gfx::Texture t : {s.capture, s.specular, s.sh, s.dfg})
             if (t)
                 device->destroy(t);
+    if (device && s.shReadback)
+        device->destroy(s.shReadback);
     s = State();  // the pipelines and the sampler go with the device
 }
 

@@ -33,7 +33,8 @@ RVK_PUBLIC struct LightFrame
     // rgb: the sun's illuminance on a surface facing it, lux; w unused
     RVK_PUBLIC float4 sunIlluminance;
     // x: exposure, the factor from luminance to scene values; y: its inverse; z: the environment's
-    // intensity, the luminance of one unit of its stored radiance; w unused
+    // intensity, the luminance of one unit of its stored radiance; w: the display intensity, the
+    // luminance of one unit of a colour shown as it is (the fog's, the flare's)
     RVK_PUBLIC float4 exposure;
     // x: the prefiltered specular cube (bindless cube index), y: its mip count (mip m holds
     // perceptual roughness m / (count - 1)), z: the diffuse environment's nine SH coefficients

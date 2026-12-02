@@ -153,6 +153,7 @@ struct Light
     float sunDirection[3] = {0.0f, 0.0f, 0.0f};    // the direction the light travels; zero for no sun
     float sunIlluminance[3] = {0.0f, 0.0f, 0.0f};  // lux, linear RGB, on a surface facing the sun
     float environmentIntensity = 0.0f;             // cd/m2 per unit of the environment's radiance
+    float displayIntensity = 0.0f;                 // cd/m2 per unit of a colour shown as it is (fog, flare)
 };
 
 // The light of one frame, read by the world half.

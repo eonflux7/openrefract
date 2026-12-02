@@ -61,6 +61,12 @@ bool filter(gfx::CommandList& cmd, gfx::Texture source);
 // The environment forgets its contents: until the next capture there is no ambient light.
 void invalidate();
 
+// The captured environment's irradiance on a surface facing straight up, divided by pi, as luminance
+// in the source's units: the radiance a white Lambert floor reflects from one unit of environment
+// intensity. Read back from the SH of the first capture after invalidate(), a few frames after it,
+// and kept until the next invalidate(); 0 before that.
+float skyUp();
+
 // Fills `frame.environment` and `frame.params` with the environment's state.
 void describe(gpu::LightFrame& frame);
 
