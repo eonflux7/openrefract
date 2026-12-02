@@ -24,7 +24,7 @@
 //
 // The settings are the console rows `renderer.antiAliasing` (off, smaa, smaa-t2x or temporal), off at
 // first unless BF2_REND_VK_ANTI_ALIASING names another, and `renderer.sharpen`; the video options
-// map onto them in M6.11. Native (README, Rules): nothing here knows retail.
+// map onto them in M6.12. Native (README, Rules): nothing here knows retail.
 #ifndef RENDVK_SCENE_ANTIALIASING_H
 #define RENDVK_SCENE_ANTIALIASING_H
 

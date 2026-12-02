@@ -1,6 +1,6 @@
-# M6.11 Video options
+# M6.12 Video options
 
-Status: see the [index](../m6-retail-finish.md). After M6.4, M6.6, M6.7.
+Status: see the [index](../m6-retail-finish.md). After M6.4, M6.6, M6.7, M6.11.
 
 ## Scope
 

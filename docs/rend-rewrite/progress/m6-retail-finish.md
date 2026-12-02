@@ -9,23 +9,23 @@ task can move as long as those come first.
 
 ## Tasks
 
-| ID    | Task                                                       | Status | After              |
-| ----- | ---------------------------------------------------------- | ------ | ------------------ |
-| M6.1  | [Finish census](m6/01-finish-census.md)                    | done   |                    |
-| M6.2  | [Harness at 1080p](m6/02-harness-1080p.md)                 | done   | M6.1               |
-| M6.3  | [HUD and name tags](m6/03-hud.md)                          | done   | M6.2               |
-| M6.4  | [Motion vectors and anti-aliasing](m6/04-anti-aliasing.md) | done   | M6.2               |
-| M6.5  | [Shadow views](m6/05-shadow-views.md)                      | done   | M6.1               |
-| M6.6  | [Sun shadows](m6/06-sun-shadows.md)                        | done   | M6.5               |
-| M6.7  | [Point lights](m6/07-point-lights.md)                      | done   | M6.6               |
-| M6.8  | [Fog and the draw range](m6/08-fog.md)                     | done   | M6.1               |
-| M6.9  | [The flare and the glows](m6/09-flare-glows.md)            | done   | M6.8               |
-| M6.10 | [Post-production and exposure](m6/10-post-production.md)   | done   | M6.4, M6.6 to M6.8 |
-| M6.11 | [Video options](m6/11-video-options.md)                    | todo   | M6.4, M6.6, M6.7   |
-| M6.12 | [Frame budget](m6/12-frame-budget.md)                      | todo   | M6.3 to M6.11      |
-| M6.13 | [The session](m6/13-session.md)                            | todo   | M6.3               |
-| M6.14 | [D3D9 out](m6/14-d3d9-out.md)                              | todo   | M6.3, M6.10        |
-| M6.15 | [Close](m6/15-close.md)                                    | todo   | all                |
+| ID    | Task                                                       | Status | After                   |
+| ----- | ---------------------------------------------------------- | ------ | ----------------------- |
+| M6.1  | [Finish census](m6/01-finish-census.md)                    | done   |                         |
+| M6.2  | [Harness at 1080p](m6/02-harness-1080p.md)                 | done   | M6.1                    |
+| M6.3  | [HUD and name tags](m6/03-hud.md)                          | done   | M6.2                    |
+| M6.4  | [Motion vectors and anti-aliasing](m6/04-anti-aliasing.md) | done   | M6.2                    |
+| M6.5  | [Shadow views](m6/05-shadow-views.md)                      | done   | M6.1                    |
+| M6.6  | [Sun shadows](m6/06-sun-shadows.md)                        | done   | M6.5                    |
+| M6.7  | [Point lights](m6/07-point-lights.md)                      | done   | M6.6                    |
+| M6.8  | [Fog and the draw range](m6/08-fog.md)                     | done   | M6.1                    |
+| M6.9  | [The flare and the glows](m6/09-flare-glows.md)            | done   | M6.8                    |
+| M6.10 | [Post-production and exposure](m6/10-post-production.md)   | done   | M6.4, M6.6 to M6.8      |
+| M6.11 | [Frame budget](m6/11-frame-budget.md)                      | active | M6.3 to M6.10           |
+| M6.12 | [Video options](m6/12-video-options.md)                    | todo   | M6.4, M6.6, M6.7, M6.11 |
+| M6.13 | [The session](m6/13-session.md)                            | todo   | M6.3                    |
+| M6.14 | [D3D9 out](m6/14-d3d9-out.md)                              | todo   | M6.3, M6.10             |
+| M6.15 | [Close](m6/15-close.md)                                    | todo   | all                     |
 
 ## Decisions
 
@@ -157,3 +157,8 @@ Four of the owner's reports, each traced to its cause:
   layers gain puddles (`Layer::puddles`): the colour alpha times it is a share of still water,
   darker, smooth (roughness 0.05) and flat. The import sets twice the alpha on those layers, which
   otherwise keep their dry class by name.
+
+### 2026-12-02 — the frame budget before the video options
+
+The owner swapped M6.11 and M6.12: the frame budget comes first, so the video options wire the
+qualities with the numbers it tunes. References to either task were renumbered with it.

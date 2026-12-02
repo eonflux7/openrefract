@@ -47,11 +47,11 @@ task: README decisions, 2026-12-01, Point lights).
   comparison per light, M5 decision 17) and the overlay's meshes (their world position in the scene
   camera's grid) take the lights. Filtering is M6.6's shadow function with the light's size and fewer
   taps (8 search, 12 filter), the search skipped where the widest penumbra is under two texels.
-- **Per lighting quality** (wired to the video options in M6.11; the numbers M6.12's to tune): low,
+- **Per lighting quality** (wired to the video options in M6.12; the numbers M6.11's to tune): low,
   the lamps from the red channel everywhere and no effect lights (retail's low); medium, lamps at
   runtime with 64² faces, effect lights to 100 m, a 2048² atlas, 8 faces redrawn a frame; high, 128²
   faces, effect lights to 200 m, a 4096 x 2048 atlas, 24 faces; ultra, 128² faces, effect lights to
-  the draw range, a 4096² atlas, 48 faces. Until M6.11, `BF2_REND_VK_LIGHTS=low|medium|high|ultra`
+  the draw range, a 4096² atlas, 48 faces. Until M6.12, `BF2_REND_VK_LIGHTS=low|medium|high|ultra`
   (high by default).
 - A debug view of the atlas next to M6.5's depth inset, and of the lights per froxel cell.
 - The meshes' per-object light gather skips retired.
@@ -134,7 +134,7 @@ The shading is most of it: about 1 to 1.5 ms of the scene pass with 12 shadowed 
 0.1 ms a light. The faces cost little: the whole ring's first draws after the cut (156 faces at Clean
 Sweep) 0.23 to 0.26 ms in one frame, a frame's live faces at most 0.09 ms, the batched cull at most
 0.06 ms, the binning 0.01 ms. The shots' scene numbers vary with the bots more than with the quality.
-Left for M6.12: the per-light shading cost (a cheaper shadow where the light is far, fewer filter
+Left for M6.11: the per-light shading cost (a cheaper shadow where the light is far, fewer filter
 taps for small penumbras), and the movers counted on Clean Sweep (about 120, flags and props that
 animate), which keep lamps' faces live.
 
@@ -173,7 +173,7 @@ GPU ms per frame, p50 / p95, the `shadows` script's held views, Release, 1080p, 
 
 At quality low the cost is gone. At high, what lamps' spheres touch still draws lit, a whole instance
 or ground node at a time; it costs 0.5 to 1.5 ms in these daytime views, where lamps sit near the
-plant. Option 2 of the cost check, the frame constants from a uniform buffer, is in M6.12's notes; it
+plant. Option 2 of the cost check, the frame constants from a uniform buffer, is in M6.11's notes; it
 may lower both pipelines. Validation 0/0 in `lights`, `lights-debug` and `lights-cleansweep`; the
 ground's check (`BF2_REND_VK_GROUND_CHECK=1`) found its eight lists matching the CPU's selection in
 every frame.

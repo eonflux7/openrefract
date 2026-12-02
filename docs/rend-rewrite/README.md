@@ -1808,7 +1808,7 @@ Since M6.4 (`Scene/AntiAliasing.{h,cpp}`, `Shaders/temporal.slang`, `Shaders/sma
 `off` (the default), `smaa`, `smaa-t2x` or `temporal`; `BF2_REND_VK_ANTI_ALIASING` sets the one a
 run starts with. It is applied when the next scene begins. `renderer.sharpen` (0 to 1, 0.5 by
 default) sets the sharpening after the two temporal settings. The video options map onto both in
-M6.11.
+M6.12.
 
 - **The scene's targets.** Every scene pass binds three colour targets (`Scene.h`): the colour, the
   motion (RG16F) and the mask (R8), both cleared to 0 when the scene begins. Only the water's
@@ -1945,7 +1945,7 @@ sun casts through cascaded shadow maps near the camera and the receivers' baked 
   slice that shade it are drawn. Every caster goes in (statics, trees and their impostors, the
   scattered plants, the ground, bundled and skinned meshes), every frame, into the layers of one D32F
   array, through the depth views' passes (`shadow cascade 0` to `3`).
-- **Quality** (`shadow::Quality`; `BF2_REND_VK_SHADOWS=off|low|medium|high` until M6.11 wires the
+- **Quality** (`shadow::Quality`; `BF2_REND_VK_SHADOWS=off|low|medium|high` until M6.12 wires the
   video options): off (no cascades, the baked visibility everywhere, moving objects cast nothing), low
   3 cascades of 1024² to 150 m (12 MB), medium 4 of 1536² to 175 m (36 MB), high 4 of 2048² to 200 m
   (64 MB, the default).
@@ -2058,7 +2058,7 @@ decision 3) every point and spot light lights every surface at runtime and casts
   the guard band; the search is skipped where the widest penumbra is under two texels. The taps follow
   the receiver's plane in the face as the sun's do (`receiverSlope`), on Vogel discs
   (`kShadowDisc8`, `kShadowDisc12`).
-- **Quality** (`lights::Quality`, `BF2_REND_VK_LIGHTS=low|medium|high|ultra` until M6.11): low lists
+- **Quality** (`lights::Quality`, `BF2_REND_VK_LIGHTS=low|medium|high|ultra` until M6.12): low lists
   no light (the baked light everywhere, no effect lights); medium 64² faces, effect lights to 100 m, a
   2048² atlas (16 MB, 784 slots), 8 live faces, 12 first draws a frame; high 128² faces, 200 m,
   4096 × 2048 (32 MB, 392 slots), 24 live, 24 first draws (the default); ultra 128² faces, the camera's
@@ -2872,7 +2872,7 @@ Newest last. A decision that replaces an earlier one says so.
   casters up-sun of a cascade are kept by depth clamping, the view's culling dropping its near plane
   (done instead by pulling each cascade's near plane back by the camera's range, M6.6: D32F keeps a
   fraction of a millimetre over that depth, so no device feature is needed).
-  The cascades are layers of one D32F array (D16 checked in M6.12). Bias is a normal offset scaled by
+  The cascades are layers of one D32F array (D16 checked in M6.11). Bias is a normal offset scaled by
   the cascade's texel and a small slope-scaled raster bias. Filtering takes the light's size: a
   penumbra from a blocker search and the sun's 0.53°, falling back to plain PCF where the penumbra is
   under a texel; M6.7's lights reuse the function. Cascades blend over a band at each split, the
@@ -2880,7 +2880,7 @@ Newest last. A decision that replaces an earlier one says so.
   position, and the local soldier's third-person body casts as a shadow-only caster where the
   engine keeps it. Per shadow quality: off (the far mask everywhere), low 3 cascades of 1024² to
   150 m, medium 4 of 1536² to 175 m, high 4 of 2048² to 200 m; every cascade redrawn every frame,
-  with less frequent far cascades or cached static casters left to M6.12 (owner decision).
+  with less frequent far cascades or cached static casters left to M6.11 (owner decision).
 - 2026-12-01: Point lights (M6). Every light carries whether it lights lightmapped surfaces. The
   lamps the glow bundles carry are already baked into the lightmaps' red channel, so they light only
   what has no lightmap (vehicles, soldiers, particles), as retail's `affectLightmappedObjects`
@@ -2916,7 +2916,7 @@ Newest last. A decision that replaces an earlier one says so.
   the filter never crosses a face's edge. An instance is settled once its transform has not changed
   for about a second (the CPU sees every change through `setTransform`); a light's cached faces hold
   its settled casters, and a cached caster that moves, hides or goes away has the faces its old and
-  new bounds touch redrawn once, and again once it settles (M6.12 may reuse this for the far
+  new bounds touch redrawn once, and again once it settles (M6.11 may reuse this for the far
   cascades). A face with moving casters this frame gets a live slot in the same atlas: the cached
   slot copied in and the movers drawn over it, the shading reading the live slot. Lamps stay in the
   runtime list while their sphere reaches within the fade distance (100 m); each pixel weights their
@@ -2931,11 +2931,11 @@ Newest last. A decision that replaces an earlier one says so.
   muzzle flash's shooter and weapon, found by the adapter through the light's parents). The overlay
   finds its lights at its world position in the scene camera's grid. The light list is uploaded from
   the CPU each frame and binned like the decals, 512 at most; a spot wider than 90° takes a whole
-  cube. Per lighting quality (retail's 0 to 3, wired in M6.11): low, the lamps from the red channel
+  cube. Per lighting quality (retail's 0 to 3, wired in M6.12): low, the lamps from the red channel
   everywhere and no effect lights (as retail's low); medium, lamps at runtime with 64² faces, effect
   lights to 100 m, a 2048² D32F atlas, 8 faces redrawn a frame; high, 128² faces, effect lights to
   200 m, a 4096 x 2048 atlas, 24 faces; ultra, 128² faces, effect lights to the draw range, a 4096²
-  atlas, 48 faces. The numbers are M6.12's to tune (owner decision). Settled in M6.7: the live slots
+  atlas, 48 faces. The numbers are M6.11's to tune (owner decision). Settled in M6.7: the live slots
   are a small atlas of their own (the budget's slots), so the copy is a draw from one atlas into the
   other; each atlas has one face size, so muzzle flashes take the quality's; the placed lamps are told
   by `castsStaticShadow` (the content marks every light dynamic), and a lamp's fixture is left out of
@@ -2943,7 +2943,7 @@ Newest last. A decision that replaces an earlier one says so.
   every lit material gets an unlit pipeline without the light walk, and the culling passes send what
   no listed light reaches to it, since the walk's registers cost the scene pass 1.5 to 2 ms with no
   light in view; reading the frame constants from a uniform buffer, which may lower every shader's
-  registers, is M6.12's.
+  registers, is M6.11's.
 - 2026-12-01: Fog (M6). Each level's fog is an exponential height fog fitted so that it reaches 50 %
   and 90 % at retail's depths (M6.1's table); the sky takes the fog towards the horizon (owner
   decision, M6.1).

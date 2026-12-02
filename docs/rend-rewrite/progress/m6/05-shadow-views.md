@@ -62,7 +62,7 @@ held views, 700 frames): the test view's pass (2048², 100 m) 0.38 ms at the med
 1.00 at most; its culling 0.02 + 0.01 ms (`cull depth view`, `... stream`), its ground selection
 0.01 ms; the inset 0.03 ms. The whole frame's GPU time 4.8 to 5.6 ms at the median across the
 views. Depth pipelines are drawn in the camera's bin order, so a view switches pipeline more often
-than it needs; M6.12 sorts them if the cascades show it.
+than it needs; M6.11 sorts them if the cascades show it.
 
 For M6.6: the gfx layer has no depth bias and a depth attachment binds layer 0 only, so cascades in
 one array texture need `DepthAttachment` to take a layer, or one texture per cascade.

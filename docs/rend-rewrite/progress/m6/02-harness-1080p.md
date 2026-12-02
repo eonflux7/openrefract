@@ -13,7 +13,7 @@ The test harness at 1920x1080 (decision 6).
   the comments that give the old formulas updated.
 - The frame-timing runs (`--timing`, `frametimes.py`) at 1080p, and a timing baseline of today's
   frame on the four maps (Dalian Plant, FuShe Pass, Strike at Karkand, Dragon Valley) that the later
-  tasks and M6.12 measure against, with a fly-over for Dragon Valley (`dragon-flyover.txt`) like the
+  tasks and M6.11 measure against, with a fly-over for Dragon Valley (`dragon-flyover.txt`) like the
   others'.
 - New capture baselines for every script.
 
@@ -69,4 +69,4 @@ Plant 2.24 to 3.63 ms, the firefight 3.48 to 5.44 ms); the ground's draw is stil
 (2.0 to 3.4 ms). Against decision 6's 10 ms at the 95th percentile, today's frame takes 4.0 to 6.7
 ms, so M6's shadows, lights, fog, anti-aliasing, HUD and post-production have about 3.3 ms in the
 firefight. The firefight's 99th percentile (10.4 ms) and its worst frames (13 to 16 ms) are CPU
-frames outside the renderer, whose `world` part stays under 2.3 ms at p99; M6.12 looks at them.
+frames outside the renderer, whose `world` part stays under 2.3 ms at p99; M6.11 looks at them.

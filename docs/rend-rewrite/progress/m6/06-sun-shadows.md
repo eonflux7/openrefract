@@ -17,7 +17,7 @@ Cascaded shadow maps for the sun (decision 2, settled before this task: README d
   the view's culling and the ground's selection drop the near plane so they are drawn. Every caster:
   statics, trees, the ground, moving objects, and the local soldier's third-person body as a
   shadow-only caster where the engine keeps it (checked here; left out and noted if it does not).
-- **Per shadow quality** (wired to the video options in M6.11): off (no cascades, the far mask
+- **Per shadow quality** (wired to the video options in M6.12): off (no cascades, the far mask
   everywhere, moving objects casting nothing); low 3 cascades of 1024² to 150 m; medium 4 of 1536²
   to 175 m; high 4 of 2048² to 200 m.
 - **One shadow function** (native, shared): the cascade chosen by distance, a normal offset scaled
@@ -102,7 +102,7 @@ views:
 | high    | 1.26                  | 3.70 / 5.25           | 5.57 / 8.41     | 10.37 / 11.43        | 9.18 / 9.42          | 6.59 / 8.12        |
 
 Culling the four views costs 0.1 ms, their ground selection 0.03 ms. The rest of the difference is
-the shading. Left for M6.12: high exceeds the 10 ms p95 at the plant; the shadow code costs the
+the shading. Left for M6.11: high exceeds the 10 ms p95 at the plant; the shadow code costs the
 ground about 0.7 ms even with shadows off (with the call removed the ground drew in 2.84 ms; the
 registers it reserves, not its taps), which pipelines without it for the off setting would recover;
 the far cascade (0.6 to 1.1 ms) could take a larger `sizeScale` or be redrawn less often.
@@ -168,4 +168,4 @@ plant, so no change shows beyond that:
 
 The computed-taps build (the Vogel taps as a formula instead of tables) compiles to the same
 registers and local memory as the final one (its binary 128 bytes smaller), so the gap between their
-rows is noise too. A Release timing for M6.12 should take more than one run per build.
+rows is noise too. A Release timing for M6.11 should take more than one run per build.

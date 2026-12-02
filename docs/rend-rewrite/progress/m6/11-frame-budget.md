@@ -1,6 +1,6 @@
-# M6.12 Frame budget
+# M6.11 Frame budget
 
-Status: see the [index](../m6-retail-finish.md). After M6.3 to M6.11.
+Status: see the [index](../m6-retail-finish.md). After M6.3 to M6.10.
 
 ## Scope
 

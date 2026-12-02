@@ -16,7 +16,7 @@ Three anti-aliasing settings: off, SMAA and temporal (decision 1).
   texture mip bias while it is on; a reset on a camera cut and a resize.
 - **SMAA.** The reference's edge detection, blend weights and neighbourhood blending on the
   tonemapped image, its area and search textures vendored with their licence.
-- The setting as a renderer console row; the video options map onto it in M6.11.
+- The setting as a renderer console row; the video options map onto it in M6.12.
 
 ## Done when
 
