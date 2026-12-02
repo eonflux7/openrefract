@@ -24,8 +24,12 @@ task can move as long as those come first.
 | M6.11 | [Frame budget](m6/11-frame-budget.md)                      | done   | M6.3 to M6.10           |
 | M6.12 | [Video options](m6/12-video-options.md)                    | done   | M6.4, M6.6, M6.7, M6.11 |
 | M6.13 | [The session](m6/13-session.md)                            | dropped | M6.3                   |
-| M6.14 | [D3D9 out](m6/14-d3d9-out.md)                              | todo   | M6.3, M6.10             |
-| M6.15 | [Close](m6/15-close.md)                                    | todo   | all                     |
+| M6.14 | [The renderer owns the device](m6/14-device.md)            | todo   | M6.3, M6.10             |
+| M6.15 | [2D without D3D9 state](m6/15-2d-state.md)                 | todo   | M6.14                   |
+| M6.16 | [Code-made textures](m6/16-textures.md)                    | todo   | M6.14                   |
+| M6.17 | [Load paths off the draw layer](m6/17-load-paths.md)       | todo   | M6.14                   |
+| M6.18 | [The link without D3D9](m6/18-link.md)                     | todo   | M6.15 to M6.17          |
+| M6.19 | [Close](m6/19-close.md)                                    | todo   | all                     |
 
 ## Decisions
 
@@ -70,6 +74,12 @@ Owner decisions of 2026-12-01, after M6.1's census. The full entries, dated, are
    drained colour, vignette; no frame history) and a camera feed on the picture (monochrome, grain,
    scanlines, rolling tear, dropout). A half-resolution bloom chain now, shared with the concussion.
    AgX with a tuned look and one global EV100, aimed at a good look on every level, not retail parity.
+9. **D3D9 out** (settled before M6.14, 2026-12-03): the removal split into four tasks (the device,
+   the 2D state, the code-made textures, the load paths) and the link; the device side of
+   `RendDX9Init` and `BF2Render` replaced by a retail-layer adapter with shared `.inc` bodies, not
+   `#if` arms; link-clean, with the Vulkan build on our own `D3D9Subset.h` and no DXVK, the shared
+   headers keeping their D3D types; no warm effect cache for rend-vk; the debug drawers log and
+   refuse; each task checked on the scripts its paths reach, every script only at the link.
 
 ## Notes
 
@@ -196,6 +206,18 @@ hides them. The fly-over's timing run: interval 4.89 / 7.36 ms p50 / p95 (run
 ### 2026-12-03 — the session dropped
 
 The owner dropped M6.13: the owner has played networked sessions with bots extensively on the
-Vulkan build, which covers the join, the play and the map change it planned to script. M6.15's
-close keeps a single-player map reload leaving nothing behind (the renderer's teardown), not the
+Vulkan build, which covers the join, the play and the map change it planned to script. The
+close (now M6.19) keeps a single-player map reload leaving nothing behind (the renderer's teardown), not the
 session or the rejoin.
+
+### 2026-12-03 — the removal planned
+
+The old M6.14 (D3D9 out) is split into M6.14 to M6.18, and the close moves to M6.19 (decision 9).
+Where it starts: a Dragon Valley fly-over (run `20261202-200407-pixelcull-timing`) reaches 13 stand-in
+methods, all but one draw-free: `BeginScene`, `EndScene`, `Present` and `Clear` drive the Vulkan frame
+(about 8,900 frames), one query is issued and read back every other frame, the fonts' textures are
+copied by `UpdateSurface` (162), and one `Reset`, blit and readback. The build still has about 100
+renderer units that use D3D9 interfaces, D3DX or `RendDX9Base.h` (114 units include it), and native
+code reaches the device through `bridge::device()` 164 times. Every map load still compiles the
+retail effects (`compileEffectFromFile`), and `bf2_client` links the effect compiler, vkd3d-shader,
+MojoShader and the D3DX libraries.

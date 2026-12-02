@@ -53,7 +53,7 @@ fog the name tags read stays the engine's, in the alphas the manager computes.
 18,553 presents, validation 0/0. Every capture shows its HUD: the spawn screen, the minimap (masked
 round), the big map, the scoreboard, the squad screen, the commo rose, the scope, kill and chat
 messages, name tags with their distances and the control-point icons. The census's only draw to the
-stand-in is the start-up probe (`rendererRenderProbe`, M6.14); the HUD's and name tags' 32 skipped
+stand-in is the start-up probe (`rendererRenderProbe`, M6.14, the device task); the HUD's and name tags' 32 skipped
 draws a frame are gone. The session's captures are its new baseline. The other scripts' baselines
 predate the HUD and will differ where it shows; they are refreshed as those scripts next run.
 

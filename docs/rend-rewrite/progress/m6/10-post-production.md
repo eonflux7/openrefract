@@ -15,7 +15,7 @@ the effects keep only what drives them, and the tonemap aims at a look that hold
   tinnitus: attack, hold, release) and drives the native effects. Retail's frame
   (`postProductionPrepare`, `postProductionFinish`, `FSQuadDrawer`, the TV's and tinnitus' textures)
   no longer runs; the expansion's night vision, flashbang and gas mask are logged and refused
-  (decision 5). `PostProductionFrameWork.cpp` leaves the Vulkan build here, not in M6.14.
+  (decision 5). `PostProductionFrameWork.cpp` leaves the Vulkan build here, not in the link task (M6.18).
 - **The bloom chain** (native): the resolved scene downsampled and upsampled at half resolution and
   below (a dual-filter chain), energy-conserving, mixed in at a few percent before the tonemap, so
   the sun, the flare, the glows, muzzle flashes and explosions read as bright. Its levels are shared

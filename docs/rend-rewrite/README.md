@@ -49,7 +49,7 @@ touched; the engine's bone matrices are uploaded, and the meshes skinned in the 
 `ShaderManager`, `Ra/` (shaders and permutations), `StateManager`, `RenderQueues`,
 `PostProductionFrameWork`, `BufferManager`, `TextureManager`, and the D3DX dependency. Until M6
 these are still built and partly run in the Vulkan flavour (the 2D halves read their parameters
-back from the retail effects; unported renderers fill the Ra queues); the last task of M6 removes
+back from the retail effects; unported renderers fill the Ra queues); M6.14 to M6.18 remove
 them, the D3D9 stand-in and the texture bridge from the build (PLAN.md).
 
 **Not touched.** The editor uses D3D9 directly and stays on `RendDX9`.
@@ -2520,6 +2520,17 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   `Geom/SkyDome.cpp` (the flare draw's include, the D3D9 `drawFlare` kept in its `#else`) and
   `RendDX9/BF2Render.cpp` (the flare and glare headers; sky pass 2 does nothing, the flare having been
   drawn in the scene).
+- 2026-12-03: D3D9 out (M6.14 to M6.18). The removal is split into five tasks, each leaving the
+  build working: the renderer owns the device (the stand-in no longer creates or presents it), the 2D
+  halves set their own state, code-made textures are `gfx::Texture`s, loading creates no D3D9
+  resource and compiles no effect, and the link drops the stand-in. Retail files whose device side
+  moves (`RendDX9Init`, `BF2Render`) are replaced by a retail-layer adapter with their other bodies
+  shared through `.inc` files, as in M5 and M6.10, not given `#if BF2_REND_VK` arms. The goal is
+  link-clean: no D3D9 object, stand-in, forwarding layer, D3DX or effect compiler in the Vulkan
+  build, which compiles against our own `Platform/Gfx/D3D9Subset.h` and so needs no DXVK; the shared
+  retail headers keep their plain D3D types. The Vulkan build then needs no warm effect cache. The
+  debug and editor drawers log and refuse. Each task is checked on the scripts its paths reach;
+  every script runs at the link (owner decisions).
 
 ## How this is tracked
 

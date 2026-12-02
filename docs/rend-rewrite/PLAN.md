@@ -125,14 +125,16 @@ layering rule): M7 builds on them rather than replacing them.
   motion vectors).
 - **The 2D halves** (Swiff menu, fonts, movies, HUD, nametags) draw through the graphics layer
   directly. The menu stays Swiff: the RmlUi front end (`ui-rmlui`) is not ready.
-- **The removal** is M6's last task, once nothing draws through the D3D9 layer: the 2D halves set
-  their own shader parameters instead of reading them back from the retail effects, code-made
-  textures (Swiff, fonts, video, `create2DOrVolumeTexture`, `createCubeTexture`) are made as
-  `gfx::Texture`s, the `Renderer` object's device side calls no D3D9, and `BF2_REND_VK_REPLACED`
-  (`RendVk.cmake`) lists `DiceEffect`, `Effect`, `FXParameter`, `ShaderManager`, `Ra/`,
-  `StateManager`, `RenderQueues`, `PostProductionFrameWork` (listed since M6.10, which ported what
-  it drew in a session), `BufferManager` and `TextureManager`'s draw-layer parts, with D3DX gone,
-  until the Vulkan build links without them and without the stand-in.
+- **The removal** comes last, in four steps and a link (decision 9): the renderer creates and
+  presents its own Vulkan device instead of the D3D9 stand-in; the 2D halves set their own state and
+  shader parameters instead of reading them back from the D3D9 state and the retail effects;
+  code-made textures (Swiff, fonts, video, `create2DOrVolumeTexture`, `createCubeTexture`) are made
+  as `gfx::Texture`s; loading creates no D3D9 resource and compiles no effect. Then
+  `BF2_REND_VK_REPLACED` (`RendVk.cmake`) lists `DiceEffect`, `Effect`, `FXParameter`,
+  `ShaderManager`, `Ra/`, `StateManager`, `RenderQueues`, `PostProductionFrameWork` (listed since
+  M6.10, which ported what it drew in a session), `BufferManager` and `TextureManager`'s draw-layer
+  parts, with D3DX and the effect compiler gone, until the Vulkan build links without them, without
+  the stand-in and without DXVK.
 
 Kept as they are: retail's lightmaps as baked inputs (their occlusion, and their baked point light
 beyond the lamps' fade distance), the sky dome, the instances' sun and sky visibility for content

@@ -1,4 +1,4 @@
-# M6.15 Close
+# M6.19 Close
 
 Status: see the [index](../m6-retail-finish.md). After every other M6 task.
 
