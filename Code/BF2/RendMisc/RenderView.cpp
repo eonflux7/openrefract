@@ -38,6 +38,52 @@ extern const unsigned int CID_RenderView  = 820301u;
 // literally written as `DEG_TO_RAD * 60.0`, so 60 degrees.
 static const float RD9_DEG_TO_RAD = 0.017453292f;
 
+#if defined(BF2_REND_VK)
+// rend-rewrite M6.17: the two D3DX matrix helpers the view used, as the engine's own maths.
+
+// The general inverse (cofactors over the determinant), in double; a singular matrix leaves `out`
+// as it is, as D3DXMatrixInverse leaves its output when it answers null.
+static void vkMatrixInverse(Mat4& out, const Mat4& in)
+{
+    const float* const a = in.m;
+    double c[16];
+    c[0]  =  a[5]*a[10]*a[15] - a[5]*a[11]*a[14] - a[9]*a[6]*a[15] + a[9]*a[7]*a[14] + a[13]*a[6]*a[11] - a[13]*a[7]*a[10];
+    c[4]  = -a[4]*a[10]*a[15] + a[4]*a[11]*a[14] + a[8]*a[6]*a[15] - a[8]*a[7]*a[14] - a[12]*a[6]*a[11] + a[12]*a[7]*a[10];
+    c[8]  =  a[4]*a[9]*a[15]  - a[4]*a[11]*a[13] - a[8]*a[5]*a[15] + a[8]*a[7]*a[13] + a[12]*a[5]*a[11] - a[12]*a[7]*a[9];
+    c[12] = -a[4]*a[9]*a[14]  + a[4]*a[10]*a[13] + a[8]*a[5]*a[14] - a[8]*a[6]*a[13] - a[12]*a[5]*a[10] + a[12]*a[6]*a[9];
+    c[1]  = -a[1]*a[10]*a[15] + a[1]*a[11]*a[14] + a[9]*a[2]*a[15] - a[9]*a[3]*a[14] - a[13]*a[2]*a[11] + a[13]*a[3]*a[10];
+    c[5]  =  a[0]*a[10]*a[15] - a[0]*a[11]*a[14] - a[8]*a[2]*a[15] + a[8]*a[3]*a[14] + a[12]*a[2]*a[11] - a[12]*a[3]*a[10];
+    c[9]  = -a[0]*a[9]*a[15]  + a[0]*a[11]*a[13] + a[8]*a[1]*a[15] - a[8]*a[3]*a[13] - a[12]*a[1]*a[11] + a[12]*a[3]*a[9];
+    c[13] =  a[0]*a[9]*a[14]  - a[0]*a[10]*a[13] - a[8]*a[1]*a[14] + a[8]*a[2]*a[13] + a[12]*a[1]*a[10] - a[12]*a[2]*a[9];
+    c[2]  =  a[1]*a[6]*a[15]  - a[1]*a[7]*a[14]  - a[5]*a[2]*a[15] + a[5]*a[3]*a[14] + a[13]*a[2]*a[7]  - a[13]*a[3]*a[6];
+    c[6]  = -a[0]*a[6]*a[15]  + a[0]*a[7]*a[14]  + a[4]*a[2]*a[15] - a[4]*a[3]*a[14] - a[12]*a[2]*a[7]  + a[12]*a[3]*a[6];
+    c[10] =  a[0]*a[5]*a[15]  - a[0]*a[7]*a[13]  - a[4]*a[1]*a[15] + a[4]*a[3]*a[13] + a[12]*a[1]*a[7]  - a[12]*a[3]*a[5];
+    c[14] = -a[0]*a[5]*a[14]  + a[0]*a[6]*a[13]  + a[4]*a[1]*a[14] - a[4]*a[2]*a[13] - a[12]*a[1]*a[6]  + a[12]*a[2]*a[5];
+    c[3]  = -a[1]*a[6]*a[11]  + a[1]*a[7]*a[10]  + a[5]*a[2]*a[11] - a[5]*a[3]*a[10] - a[9]*a[2]*a[7]   + a[9]*a[3]*a[6];
+    c[7]  =  a[0]*a[6]*a[11]  - a[0]*a[7]*a[10]  - a[4]*a[2]*a[11] + a[4]*a[3]*a[10] + a[8]*a[2]*a[7]   - a[8]*a[3]*a[6];
+    c[11] = -a[0]*a[5]*a[11]  + a[0]*a[7]*a[9]   + a[4]*a[1]*a[11] - a[4]*a[3]*a[9]  - a[8]*a[1]*a[7]   + a[8]*a[3]*a[5];
+    c[15] =  a[0]*a[5]*a[10]  - a[0]*a[6]*a[9]   - a[4]*a[1]*a[10] + a[4]*a[2]*a[9]  + a[8]*a[1]*a[6]   - a[8]*a[2]*a[5];
+    const double det = a[0] * c[0] + a[1] * c[4] + a[2] * c[8] + a[3] * c[12];
+    if (det == 0.0)
+        return;
+    for (int i = 0; i < 16; ++i)
+        out.m[i] = static_cast<float>(c[i] / det);
+}
+
+// The left-handed orthographic projection D3DXMatrixOrthoLH builds (row vectors, depth 0..1).
+static void vkMatrixOrthoLH(Mat4& out, float width, float height, float zNear, float zFar)
+{
+    float* const m = out.m;
+    for (int i = 0; i < 16; ++i)
+        m[i] = 0.0f;
+    m[0]  = 2.0f / width;
+    m[5]  = 2.0f / height;
+    m[10] = 1.0f / (zFar - zNear);
+    m[14] = zNear / (zNear - zFar);
+    m[15] = 1.0f;
+}
+#endif
+
 
 // Viewport and camera state with lazily rebuilt matrix caches.
 // The x86 interface has 39 slots and the object occupies 0x430 bytes.
@@ -627,8 +673,12 @@ Mat4* RenderView::getInverseProjectionMatrixPtr()
     if ((m_dirty428 & 8u) != 0)
     {
         m_matrix[7] = m_matrix[4];                         // sub_10030E80 - dead, see above
+#if defined(BF2_REND_VK)
+        vkMatrixInverse(m_matrix[7], m_matrix[4]);
+#else
         ::D3DXMatrixInverse(reinterpret_cast<D3DXMATRIX*>(&m_matrix[7]), 0,
                             reinterpret_cast<const D3DXMATRIX*>(&m_matrix[4]));
+#endif
         m_dirty428 &= ~8u;                                 // this one does clear its own bit
     }
 
@@ -669,8 +719,12 @@ void RenderView::rebuildProjection()
     if (m_projectionMode == 1)
     {
         // the ortho arm: sub_101C28D0 calls the d3dx9_25 import.
+#if defined(BF2_REND_VK)
+        vkMatrixOrthoLH(m_matrix[4], m_orthoWidth, m_orthoHeight, m_nearPlane, m_nearPlane + m_farPlane);
+#else
         ::D3DXMatrixOrthoLH(reinterpret_cast<D3DXMATRIX*>(&m_matrix[4]), m_orthoWidth,
                             m_orthoHeight, m_nearPlane, m_nearPlane + m_farPlane);
+#endif
     }
     else
     {

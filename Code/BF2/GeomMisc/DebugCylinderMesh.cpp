@@ -255,6 +255,10 @@ DebugCylinderMeshTemplate::~DebugCylinderMeshTemplate()
 // PE 0x1008FE00. The declaration is fetched and discarded; no HRESULT is tested.
 void DebugCylinderMeshTemplate::createResources()
 {
+#if defined(BF2_REND_VK)
+    dx9rend::debugDrawingRefused("DebugCylinderMesh");   // rend-rewrite M6.17: no mesh; draw returns on its null test
+    return;
+#endif
     D3DXCreateCylinder(static_cast<dx9rend::RendDX9Base*>(dx9rend::g_rendererBase)->device,
                        radius1, radius2, length, slices, stacks, &mesh, 0);
     D3DVERTEXELEMENT9 elements[65];

@@ -50,7 +50,8 @@ touched; the engine's bone matrices are uploaded, and the meshes skinned in the 
 `PostProductionFrameWork`, `BufferManager`, `TextureManager`, and the D3DX dependency. Until M6
 these are still built and partly run in the Vulkan flavour (the loaders; unported renderers fill
 the Ra queues); M6.14 to M6.18 remove them and the D3D9 stand-in from the build (PLAN.md). Since
-M6.16 every texture is the renderer's own (Code-made textures).
+M6.16 every texture is the renderer's own (Code-made textures); since M6.17 a map load creates no
+D3D9 resource and compiles no effect (Where the code lives).
 
 **Not touched.** The editor uses D3D9 directly and stays on `RendDX9`.
 
@@ -2514,6 +2515,19 @@ the stand-in's GPU copies of its textures are gone.
   queries (the graphics layer's frames in flight bound the latency), no start-up probe and no
   second swap chain; the screenshot (`renderer.dumpScreen`) and the harness capture read the
   swapchain back through the graphics layer.
+- The draw layer's entry points (M6.17, decision of 2026-12-03, Load paths) are the retail layer's:
+  `Adapter/Effects.cpp` (the shader manager, name-only effects whose parameter handles are retail's
+  own on the no-op owner, `ShaderParameterShared.inc`, and whose techniques are records made by
+  name; the Ra effect manager; `effectBegin` answers no passes and logs once per effect;
+  `effectD3dxHandle` stops), `Adapter/Buffers.cpp` (the buffer manager: CPU vertex and index buffers
+  with retail's reference counting, declarations as element lists behind our own
+  `IDirect3DVertexDeclaration9`, the resource tracker from `ResourceTrackerShared.inc`) and
+  `Adapter/RaShaders.cpp` (the Ra parameter blocks from `Ra/RaParameterBlocksShared.inc`; no Ra
+  shader is built, and a shader's queue methods stop). The mesh templates read no `.mfx`: their
+  technique masks keep every bit at every quality (`staticMeshBuildTechniqueMasks`). Lightmap
+  generation is not built; `Adapter/Lightmaps.cpp` answers the teardown and stops the silhouette
+  draw. The debug and editor drawers make no D3DX meshes or lines and log once
+  (`debugDrawingRefused`); `RenderView`'s inverse and orthographic matrices are its own.
 - Hooks in shared files are `#if defined(BF2_REND_VK)` blocks, kept to a line or two. Since M6.14
   the renderer units `RendDX9Init.cpp`, `RendDX9Draw.cpp` and `BF2Render.cpp` hold only their
   device side; their other bodies, and so the hooks named below in `BF2Render.cpp`, are in the
@@ -3106,3 +3120,9 @@ Newest last. A decision that replaces an earlier one says so.
   light manager works on them with D3D9 and D3DX; render-target and depth-stencil textures through
   the texture manager log and refuse. Swiff's image files are decoded natively (libpng, libjpeg, our
   own TGA, BMP and DDS readers), not through the D3DX layer (owner decisions).
+- 2026-12-03: Load paths (M6.17). The cut is at the draw layer's entry points: the retail layer
+  answers the shader manager, the effects, the Ra effect manager, `Ra::getShader` and the buffer
+  manager itself. Effects are name-only, with stable parameter and technique handles and a log when
+  one would begin a pass; buffers are CPU memory; no Ra shader is built. The mesh templates' `.mfx`
+  permutation lists and quality masks go: no `.mfx` is read, and every quality level keeps every
+  feature bit. The start-up effects leave in M6.17 too, so M6.18 is only the link (owner decisions).

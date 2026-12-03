@@ -171,7 +171,13 @@ DebugLineDrawer::DebugLineDrawer()
 // PE 0x10093C30. D3DXCreateLine's result is discarded, as shipped.
 void DebugLineDrawer::initialize()
 {
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.17: no D3DX line, and every draw below refuses; the buffered draws keep
+    // filling their CPU ring and submit nothing.
+    dx9rend::debugDrawingRefused("DebugLineDrawer");
+#else
     D3DXCreateLine(static_cast<dx9rend::RendDX9Base*>(dx9rend::g_rendererBase)->device, &m_line);
+#endif
     m_stride = 16;
     const int pool = dx9rend::bufferManagerSwapPool(0);
     m_bufferBytes = m_capacity * m_stride;
@@ -240,6 +246,9 @@ void DebugLineDrawer::drawScreenLine(float x0, float y0, float x1, float y1,
                                     unsigned int colour, float width)
 {
     const D3DXVECTOR2 points[] = {{x0, y0}, {x1, y1}};
+#if defined(BF2_REND_VK)
+    if (!m_line) return;   // rend-rewrite M6.17: refused (initialize)
+#endif
     m_line->SetWidth(width);
     m_line->Draw(points, 2, colour);
 }
@@ -249,6 +258,9 @@ void DebugLineDrawer::drawD3dxLine(float x0, float y0, float z0, float x1, float
                                  float z1, unsigned int colour, float width)
 {
     const D3DXVECTOR3 points[] = {{x0, y0, z0}, {x1, y1, z1}};
+#if defined(BF2_REND_VK)
+    if (!m_line) return;   // rend-rewrite M6.17: refused (initialize)
+#endif
     m_line->SetWidth(width);
     const D3DXMATRIX matrix = d3dxLineMatrix();
     m_line->DrawTransform(points, 2, &matrix, colour);
@@ -258,6 +270,9 @@ void DebugLineDrawer::drawD3dxLine(float x0, float y0, float z0, float x1, float
 void DebugLineDrawer::drawD3dxLine(unsigned int count, const D3DXVECTOR3* points,
                                  unsigned int colour, float width)
 {
+#if defined(BF2_REND_VK)
+    if (!m_line) return;   // rend-rewrite M6.17: refused (initialize)
+#endif
     m_line->SetWidth(width);
     const D3DXMATRIX matrix = d3dxLineMatrix();
     m_line->DrawTransform(points, count, &matrix, colour);
@@ -267,6 +282,9 @@ void DebugLineDrawer::drawD3dxLine(unsigned int count, const D3DXVECTOR3* points
 void DebugLineDrawer::drawD3dxLine(const std::vector<D3DXVECTOR3>& points,
                                  unsigned int colour, float width)
 {
+#if defined(BF2_REND_VK)
+    if (!m_line) return;   // rend-rewrite M6.17: refused (initialize)
+#endif
     m_line->SetWidth(width);
     const D3DXMATRIX matrix = d3dxLineMatrix();
     // shipped defect: drops the final vertex and underflows for an empty vector.
@@ -284,6 +302,10 @@ void DebugLineDrawer::prepare(const char* technique)
 // Shared submission tail of the buffered draws.
 void DebugLineDrawer::submit(unsigned int count, unsigned int primitive)
 {
+#if defined(BF2_REND_VK)
+    (void)count; (void)primitive;
+    return;   // rend-rewrite M6.17: refused (initialize)
+#endif
     dx9rend::vertexBufferBindStream(m_buffer, 0);
     dx9rend::stateManagerPush();
     dx9rend::effectBegin(m_effect);

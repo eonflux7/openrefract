@@ -307,6 +307,11 @@ bool DebugXMeshTemplate::upload(unsigned int numVertices, unsigned int numIndice
         dx9rend::vertexDeclarationD3D(suppliedDeclaration)->GetDeclaration(0, 0);
         declaration = suppliedDeclaration;
     }
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.17: no mesh; the answer is the shipped one for a mesh D3DX could not make.
+    dx9rend::debugDrawingRefused("DebugXMesh");
+    return false;
+#endif
     IDirect3DDevice9* device = static_cast<dx9rend::RendDX9Base*>(dx9rend::g_rendererBase)->device;
     if (D3DXCreateMesh(numIndices / 3, vertexCount, 0x110, elements, device, &staging) != 0)
         return false;

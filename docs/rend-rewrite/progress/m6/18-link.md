@@ -27,3 +27,8 @@ The Vulkan build links without the D3D9 stand-in and DXVK, every script passes, 
 ## Notes
 
 - 2026-12-03: planned (decision 9).
+- 2026-12-03, from M6.17: the debug drawers (circle, sphere and plane meshes, the line and block
+  graphs, `EditorSpline`) begin pass 0 and call `rendererDrawPrimitive` and
+  `rendererDrawIndexedPrimitive` (`StateManager.cpp`) whatever the effect answers; with
+  `StateManager` replaced, those two refuse. The only D3D9 objects still created on the stand-in are
+  `QueryManager`'s two capability probes (an occlusion and an event query) at start-up.

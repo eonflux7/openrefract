@@ -741,6 +741,11 @@ namespace Ra { class MetaFx; }
 Ra::MetaFx* effectManagerGetMetaFx(const std::string& name);
 
 void renderQueuesResetEffects();
+#if defined(BF2_REND_VK)
+// rend-rewrite M6.17: the debug and editor drawers of the Vulkan build make no D3D9 geometry. Each
+// reports here, once per drawer, and draws nothing (Adapter/Effects.cpp).
+void debugDrawingRefused(const char* drawer);
+#endif
 void renderQueuesFlushWorldPass();
 bool  readBoolSetting(const char* name, bool defaultValue);
 // Settings vslot +0x14 - the setter twin of readIntSetting's +0x10 getter.

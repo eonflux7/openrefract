@@ -57,6 +57,9 @@ void addSharedReferences()
     dx9rend::effectAddRef(s_effect);
     s_worldViewProjection->addRef();
     s_diffuseColor->addRef();
+#if defined(BF2_REND_VK)
+    if (s_sphere)   // rend-rewrite M6.17: the Vulkan build makes no sphere
+#endif
     s_sphere->AddRef();
 }
 
@@ -83,11 +86,17 @@ SplineControlPoint::SplineControlPoint(const Vec3& position)
         // The first point creates the sphere: D3DXCreateSphere(device, 1.0f, 5, 5) into a local,
         // cloned into the static as managed write-only XYZ (options 0x660, FVF 2), the local
         // released; then the effect and its two parameters. No result is tested (shipped).
+#if defined(BF2_REND_VK)
+        // rend-rewrite M6.17: no sphere, so every point takes this branch; it takes the same
+        // references the shared branch would, and draw refuses.
+        dx9rend::debugDrawingRefused("SplineControlPoint");
+#else
         IDirect3DDevice9* const device = static_cast<IDirect3DDevice9*>(dx9rend::renderDevice());
         ID3DXMesh* source = 0;
         D3DXCreateSphere(device, 1.0f, 5u, 5u, &source, 0);
         source->CloneMeshFVF(0x660u, D3DFVF_XYZ, device, &s_sphere);
         source->Release();
+#endif
         s_effect = static_cast<dx9rend::Effect*>(
             dx9rend::shaderManagerGetEffect(dx9rend::g_shaderManager, "Shaders/SplineShader"));
         s_worldViewProjection =
@@ -139,6 +148,10 @@ void SplineControlPoint::draw()
 {
     if (m_type == 3)
         return;
+#if defined(BF2_REND_VK)
+    if (!s_sphere)
+        return;   // rend-rewrite M6.17: refused at construction (debugDrawingRefused)
+#endif
 
     Vec4 colour;
     if (m_type == 2)

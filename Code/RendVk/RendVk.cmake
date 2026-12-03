@@ -35,7 +35,18 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         # M6.14: the device side (Adapter/RendererInit.cpp, Adapter/RendererDraw.cpp and
         # Adapter/Renderer.cpp open, begin, clear and present the screen; the rest of each unit is its
         # RendDX9/*Shared.inc).
-        RendDX9/RendDX9Init.cpp RendDX9/RendDX9Draw.cpp RendDX9/BF2Render.cpp)
+        RendDX9/RendDX9Init.cpp RendDX9/RendDX9Draw.cpp RendDX9/BF2Render.cpp
+        # M6.17: the draw layer's entry points (decision 12). Adapter/Effects.cpp answers the shader
+        # and effect managers with name-only effects, Adapter/Buffers.cpp the buffer manager with CPU
+        # buffers, Adapter/RaShaders.cpp the Ra shaders with none; the shared bodies are
+        # ShaderParameterShared.inc, ResourceTrackerShared.inc and Ra/RaParameterBlocksShared.inc.
+        RendDX9/ShaderManager.cpp RendDX9/Effect.cpp RendDX9/DiceEffect.cpp RendDX9/FXParameter.cpp
+        RendDX9/BufferManager.cpp RendDX9/Ra/EffectManager.cpp RendDX9/Ra/RaShader.cpp
+        RendDX9/Ra/RaShaderPermutator.cpp
+        # M6.17: lightmap generation is the editor's (decision 9); Adapter/Lightmaps.cpp answers the
+        # engine's few calls into it.
+        Geom/LightmapGeneration/LightmapGeneration.cpp Geom/LightmapGeneration/MeshLightSampling.cpp
+        Geom/LightmapGeneration/LightmapGenerationConsole.cpp Geom/StaticMeshLightmapGeneration.cpp)
 
     set(BF2_REND_VK_SOURCES
         "${BF2_REND_VK_DIR}/RendVk.cpp"
@@ -74,6 +85,10 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Adapter/Renderer.cpp"
         "${BF2_REND_VK_DIR}/Adapter/RendererInit.cpp"
         "${BF2_REND_VK_DIR}/Adapter/RendererDraw.cpp"
+        "${BF2_REND_VK_DIR}/Adapter/Effects.cpp"
+        "${BF2_REND_VK_DIR}/Adapter/Buffers.cpp"
+        "${BF2_REND_VK_DIR}/Adapter/RaShaders.cpp"
+        "${BF2_REND_VK_DIR}/Adapter/Lightmaps.cpp"
         "${BF2_REND_VK_DIR}/Post/Post.cpp"
         "${BF2_REND_VK_DIR}/Import/StaticMesh.cpp"
         "${BF2_REND_VK_DIR}/Import/BundledMesh.cpp"

@@ -227,6 +227,10 @@ DebugPolygonMeshTemplate::~DebugPolygonMeshTemplate()
 // PE 0x10090CC0. No HRESULT is tested; the declaration is fetched and discarded.
 void DebugPolygonMeshTemplate::createResources()
 {
+#if defined(BF2_REND_VK)
+    dx9rend::debugDrawingRefused("DebugPolygonMesh");   // rend-rewrite M6.17: no mesh; draw returns on its null test
+    return;
+#endif
     D3DXCreatePolygon(static_cast<dx9rend::RendDX9Base*>(dx9rend::g_rendererBase)->device,
                       length, sides, &mesh, 0);
     D3DVERTEXELEMENT9 elements[65];

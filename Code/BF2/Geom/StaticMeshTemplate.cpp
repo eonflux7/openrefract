@@ -275,6 +275,17 @@ bool staticMeshBuildTechniqueMasks(const std::string& mfxPath,
     // the note on g_staticMeshTechniques above for why this is no longer the 48-byte helper.
     techniqueMap.clear();
 
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.17 (decision 12): no permutation list and no quality masks. The .mfx is not
+    // read, no Ra shader is built, and every quality level keeps every feature bit.
+    (void)mfxPath;
+    (void)techniquePrefix;
+    (void)bitNames;
+    maskVectorResize(maskVector, 0u, 0u);
+    maskVectorResize(maskVector, 4u, 0xFFFFFFFFu);
+    return true;
+#endif
+
     // 0x10192204 - `mov ecx, dword_1023D954; push edx; call sub_10033D40`.
     ::dice::hfe::dx9rend::Ra::MetaFx* const fx =
         ::dice::hfe::dx9rend::effectManagerGetMetaFx(mfxPath);
@@ -368,11 +379,7 @@ bool staticMeshBuildTechniqueMasks(const std::string& mfxPath,
                 // 0x1019243D - `mov ecx, dword_1023E408; call sub_10041F20` with skipFileCheck
                 // true here and false at every row of initTechniques: a generated permutation has
                 // no shaders/rashader<name>.fx on disk, so it must be built rather than looked up.
-#if defined(BF2_REND_VK)   // rend-rewrite M2.7: static meshes keep the bits, no RaShader (bundled, skinned: M3)
-                ::dice::hfe::dx9rend::Ra::RaShader* const shader = &techniqueMap == &g_staticMeshTechniques ? 0 :
-#else
                 ::dice::hfe::dx9rend::Ra::RaShader* const shader =
-#endif
                     ::dice::hfe::dx9rend::Ra::getShader(
                         static_cast< ::dice::hfe::dx9rend::Ra::RaShaderTable*>(
                             ::dice::hfe::dx9rend::g_renderQueues),

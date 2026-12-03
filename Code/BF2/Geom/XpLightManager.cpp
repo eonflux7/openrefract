@@ -5772,6 +5772,10 @@ void* RD9_THUNK lm_queryInterface(void* self RD9_THUNK_EDX, unsigned int iid)
 // PE 0x100F17A0.
 void buildLightDebugGeometry(void* self)
 {
+#if defined(BF2_REND_VK)
+    (void)self;
+    return;   // rend-rewrite M6.17: the light volumes are debug drawing; their meshes stay null
+#endif
     IDirect3DDevice9* const device = lm(self).device;
 
     ID3DXMesh* sphereSource = 0;

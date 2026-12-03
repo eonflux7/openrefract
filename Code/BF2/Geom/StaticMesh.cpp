@@ -519,6 +519,15 @@ void staticMeshLightmapName(const StaticMesh* self, std::string& out);
 // PE 0x10198680
 ILightSampling* RD9_THUNK sm_ls_createLightSampler(void* self RD9_THUNK_EDX, float resolutionModifier)
 {
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.17: lightmap generation, the only caller, is not part of the Vulkan build.
+    (void)self;
+    (void)resolutionModifier;
+    std::fprintf(stderr, "[FRONTIER] dice::hfe::geom::StaticMesh::createLightSampler reached: lightmap generation "
+                         "is not part of the Vulkan build\n");
+    std::fflush(stderr);
+    std::abort();
+#else
     StaticMesh* const mesh = fromLightSampleable(self);
     void* const storage = ::renddx9abi::engineAlloc(sizeof(MeshLightSampler));
     MeshLightSampler* const sampler = storage ? new (storage) MeshLightSampler() : 0;
@@ -574,6 +583,7 @@ ILightSampling* RD9_THUNK sm_ls_createLightSampler(void* self RD9_THUNK_EDX, flo
         slot = 0;
     }
     return sampler;
+#endif
 }
 
 // ILightSampleable +0x18: destroys and frees the sampler when one is passed (its destructor
@@ -582,6 +592,15 @@ ILightSampling* RD9_THUNK sm_ls_createLightSampler(void* self RD9_THUNK_EDX, flo
 // PE 0x10198D80
 bool RD9_THUNK sm_ls_destroyLightSampler(void* self RD9_THUNK_EDX, ILightSampling* sampler)
 {
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.17: lightmap generation, the only caller, is not part of the Vulkan build.
+    (void)self;
+    (void)sampler;
+    std::fprintf(stderr, "[FRONTIER] dice::hfe::geom::StaticMesh::destroyLightSampler reached: lightmap generation "
+                         "is not part of the Vulkan build\n");
+    std::fflush(stderr);
+    std::abort();
+#else
     StaticMesh* const mesh = fromLightSampleable(self);
     if (sampler)
     {
@@ -600,6 +619,7 @@ bool RD9_THUNK sm_ls_destroyLightSampler(void* self RD9_THUNK_EDX, ILightSamplin
     mesh->m_byte35A  = 0;
     mesh->loadLightmap();
     return true;
+#endif
 }
 
 #if !defined(_MSC_VER)

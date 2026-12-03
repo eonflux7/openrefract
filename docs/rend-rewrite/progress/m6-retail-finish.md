@@ -27,7 +27,7 @@ task can move as long as those come first.
 | M6.14 | [The renderer owns the device](m6/14-device.md)            | done   | M6.3, M6.10             |
 | M6.15 | [2D without D3D9 state](m6/15-2d-state.md)                 | done   | M6.14                   |
 | M6.16 | [Code-made textures](m6/16-textures.md)                    | done   | M6.14                   |
-| M6.17 | [Load paths off the draw layer](m6/17-load-paths.md)       | todo   | M6.14                   |
+| M6.17 | [Load paths off the draw layer](m6/17-load-paths.md)       | done   | M6.14                   |
 | M6.18 | [The link without D3D9](m6/18-link.md)                     | todo   | M6.15 to M6.17          |
 | M6.19 | [Close](m6/19-close.md)                                    | todo   | all                     |
 
@@ -88,6 +88,10 @@ Owner decisions of 2026-12-01, after M6.1's census. The full entries, dated, are
    leave in M6.16, not M6.17, since they share the texture manager's creation with the name tags;
    render-target and depth textures through it log and refuse; Swiff's image files decoded natively
    (libpng, libjpeg, our TGA, BMP and DDS readers).
+12. **Load paths** (settled before M6.17, 2026-12-03): cut at the draw layer's entry points, the
+   retail layer answering the shader, effect and buffer managers and `Ra::getShader` (name-only
+   effects, CPU buffers, no Ra shaders); no `.mfx` permutation lists or quality masks, every bit kept;
+   the start-up effects leave in M6.17, so M6.18 is only the link.
 
 ## Notes
 

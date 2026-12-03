@@ -286,6 +286,10 @@ DebugBoxMeshTemplate::~DebugBoxMeshTemplate()
 // PE 0x10082E20. HRESULTs and the resulting mesh are deliberately not checked.
 void DebugBoxMeshTemplate::createResources()
 {
+#if defined(BF2_REND_VK)
+    dx9rend::debugDrawingRefused("DebugBoxMesh");   // rend-rewrite M6.17: no mesh; draw returns on its null test
+    return;
+#endif
     D3DXCreateBox(static_cast<dx9rend::RendDX9Base*>(dx9rend::g_rendererBase)->device,
                   boxSize.x, boxSize.y, boxSize.z, &mesh, 0);
     D3DVERTEXELEMENT9 elements[65];
