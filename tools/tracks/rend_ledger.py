@@ -80,10 +80,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import marker_check as mc  # noqa: E402
 
 bl = mc.bl
-LEDGER = os.path.join(REPO, "docs", "tracks", "rend", "ledger.csv")
-SUMMARY = os.path.join(REPO, "docs", "tracks", "rend", "ledger-summary.md")
-RDEBUG_MAP = os.path.join(REPO, "docs", "tracks", "rend", "rdebug-map.csv")
-ATTRIBUTION = os.path.join(REPO, "docs", "tracks", "rend", "attribution.csv")
+LEDGER = os.path.join(REPO, "docs", "heritage", "tracks", "rend", "ledger.csv")
+SUMMARY = os.path.join(REPO, "docs", "heritage", "tracks", "rend", "ledger-summary.md")
+RDEBUG_MAP = os.path.join(REPO, "docs", "heritage", "tracks", "rend", "rdebug-map.csv")
+ATTRIBUTION = os.path.join(REPO, "docs", "heritage", "tracks", "rend", "attribution.csv")
 EXPORT = os.path.join(REPO, "out", "rend-ghidra")
 IMAGES = (("RendDX9.dll", "RendDX9"), ("BF2.exe", "BF2exe"))
 REND_PATHS = tuple(p + "/" for p in mc.REND_PATHS)

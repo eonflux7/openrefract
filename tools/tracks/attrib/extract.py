@@ -380,12 +380,12 @@ def main():
         f["floats"] = [v for v in f["floats"] if math.isfinite(v)]
     result["inputs"] = dict(retail_sha256=digest(a.image), archive_sha256=archive_hash,
                              listing_sha256=digest(a.listing), source_sha256=source_hash,
-                             source_files=nfiles, ledger_sha256=digest(REPO / "docs/tracks/rend/ledger.csv"),
+                             source_files=nfiles, ledger_sha256=digest(REPO / "docs/heritage/tracks/rend/ledger.csv"),
                              source_head=subprocess.check_output(["git", "rev-parse", "HEAD"],
                                                                  cwd=REPO, text=True).strip())
     result["inputs"].update(retail_listing_sha256=digest(root / "rend-evidence/RendDX9.s"),
                              functions_tsv_sha256=digest(root / "rend-ghidra/RendDX9/functions.tsv"),
-                             rdebug_map_sha256=digest(REPO / "docs/tracks/rend/rdebug-map.csv"))
+                             rdebug_map_sha256=digest(REPO / "docs/heritage/tracks/rend/rdebug-map.csv"))
     a.out.write_text(json.dumps(result, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n")
     fs = result["native"]["functions"]
     print("native: %d objects, %d functions, %d source associations, %d pointer tables" % (

@@ -42,7 +42,7 @@ for r in csv.DictReader(open(O + 'aidll_r/map2.tsv'), delimiter='\t'):
                  'elf150_addr': r['elf_addr'] if mapped else '', 'elf150_symbol': r['elf_symbol'] if mapped else '',
                  'tree_file': tree if mapped else '', 'how': r['how'] if mapped else '', 'status': status})
 cols = ['aidll_r_addr', 'aidll_r_size', 'file_tu', 'assert_lines', 'elf150_addr', 'elf150_symbol', 'tree_file', 'how', 'status']
-with open(REPO + 'docs/tracks/dbg/aidll_r_functions.csv', 'w', newline='') as f:
+with open(REPO + 'docs/heritage/tracks/dbg/aidll_r_functions.csv', 'w', newline='') as f:
     w = csv.DictWriter(f, cols)
     w.writeheader()
     w.writerows(rows)

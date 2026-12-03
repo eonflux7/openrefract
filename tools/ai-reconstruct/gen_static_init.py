@@ -749,7 +749,7 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--binary", default=os.path.join(evidence.BIN_DIR, "ia-32", "libaidll.so"))
-    parser.add_argument("--ledger", type=Path, default=REPO / "docs/ai-reconstruct/ledger.csv")
+    parser.add_argument("--ledger", type=Path, default=REPO / "docs/heritage/ai-reconstruct/ledger.csv")
     parser.add_argument("--report", type=Path, default=REPO / "out/g2-static/static-init.json")
     parser.add_argument("--directory", help="one exact directory, relative to AI/ or the repository")
     parser.add_argument("--apply", action="store_true")

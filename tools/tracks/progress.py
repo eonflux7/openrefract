@@ -33,7 +33,7 @@ PARTS = (
 )
 MARKER_PATHS = tuple("Code/BF2/" + name for name in
                      ("Game", "Menu", "Core", "Scene", "Physics", "Sound", "Animation", "IO"))
-MARKERS = "docs/tracks/markers.csv"
+MARKERS = "docs/heritage/tracks/markers.csv"
 MARKER_FIELDS = ("kind", "file", "line", "function", "note")
 MARKER_KINDS = {
     "abort": "A definition or namespace-scope macro that stops at a live frontier.",
@@ -54,7 +54,7 @@ CLIENT_GROUPS = (
 
 
 def load_part(root, directory, image, statuses):
-    path = root / "docs" / directory / "ledger.csv"
+    path = root / "docs" / "heritage" / directory / "ledger.csv"
     if directory == "tracks/client":
         return client.load_ledger(path)
     required = CONTRACT[1:] if directory == "ai-reconstruct" else CONTRACT
@@ -88,7 +88,7 @@ def generation_commit(path):
 
 
 def load_attribution(root):
-    path = root / "docs/tracks/rend/attribution.csv"
+    path = root / "docs/heritage/tracks/rend/attribution.csv"
     rows, _ = client.read_table(path, ("address", "class"))
     out = {}
     for row in rows:
@@ -169,7 +169,7 @@ def build_page(root):
               "Recorded ledger revisions (generation hashes, not a claim of current-source coverage):", ""]
     lines += client.table(["Part", "Recorded revision"], [
         (name, client.review_commits(rows) if directory == "tracks/client" else
-         generation_commit(root / "docs" / directory / "ledger-summary.md"))
+         generation_commit(root / "docs" / "heritage" / directory / "ledger-summary.md"))
         for (name, directory, _, _), rows in zip(PARTS, parts)])
     lines += ["## Renderer open rows by attribution", "",
               "Only current RendDX9.dll `todo` rows are joined to the attribution table by address. "
@@ -259,7 +259,7 @@ def main(argv=None):
         if args.refresh_markers:
             refresh_markers(args.root)
         page = build_page(args.root)
-        path = args.root / "docs/progress.md"
+        path = args.root / "docs/heritage/progress.md"
         if args.check:
             return 0 if client.check_text(path, page) else 1
         path.write_text(page, encoding="utf-8")

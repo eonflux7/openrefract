@@ -1428,8 +1428,8 @@ def emit_class(b):
 
 
 OUT = os.path.join(REPO, "Code", "BF2", "AI", "AIDLL", "AI", "Main", "AIModuleConsole.inc")
-REPORT = os.path.join(REPO, "docs", "ai-reconstruct", "console-bindings.json")
-LEDGER = os.path.join(REPO, "docs", "ai-reconstruct", "ledger.csv")
+REPORT = os.path.join(REPO, "docs", "heritage", "ai-reconstruct", "console-bindings.json")
+LEDGER = os.path.join(REPO, "docs", "heritage", "ai-reconstruct", "ledger.csv")
 
 PRELUDE = r'''// GENERATED FILE - do not edit by hand. Regenerate with
 //     python3 tools/ai-reconstruct/gen_console_bindings.py

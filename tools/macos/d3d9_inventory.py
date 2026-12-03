@@ -373,7 +373,7 @@ def group(r):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--out', type=Path, default=ROOT / 'out/inventory')
-    ap.add_argument('--report', type=Path, default=ROOT / 'docs/macos-d3d9-inventory.md')
+    ap.add_argument('--report', type=Path, default=ROOT / 'docs/heritage/macos-d3d9-inventory.md')
     opts = ap.parse_args()
     start = time.monotonic()
     sources = []

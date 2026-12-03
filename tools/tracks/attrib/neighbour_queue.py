@@ -32,9 +32,9 @@ def file_of(row):
 
 def main():
     out_dir, groups = sys.argv[1], int(sys.argv[2])
-    rows = list(csv.DictReader(open(os.path.join(ROOT, 'docs/tracks/rend/attribution.csv'))))
+    rows = list(csv.DictReader(open(os.path.join(ROOT, 'docs/heritage/tracks/rend/attribution.csv'))))
     sizes = {}
-    ledger = os.path.join(ROOT, 'docs/tracks/rend/ledger.csv')
+    ledger = os.path.join(ROOT, 'docs/heritage/tracks/rend/ledger.csv')
     if os.path.exists(ledger):
         for r in csv.DictReader(open(ledger)):
             a, s = r.get('address') or r.get('addr'), r.get('size')

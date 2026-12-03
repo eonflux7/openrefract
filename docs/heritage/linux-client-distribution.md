@@ -13,7 +13,7 @@ wrapper validation.
 
 ## Build boundary
 
-The client leg of the `linux` matrix in [build.yml](../.github/workflows/build.yml) checks out
+The client leg of the `linux` matrix in [build.yml](../../.github/workflows/build.yml) checks out
 the event's exact engine commit and pins setup to
 `c9e9994b5ec509fa1f115d530f263677f4e22c97`. That setup revision includes the Qt
 frontend, SDL microphone backend, explicit build-root audits and isolation of
@@ -35,9 +35,9 @@ with its existing isolated C++17 effect libraries; setup uses its own C++23
 contract. These are separate build requirements, not requirements to install
 compilers on the user's machine.
 
-[Containerfile](../tools/linux/release/Containerfile),
-[sdk-sources.json](../tools/linux/release/sdk-sources.json) and
-[build-sdk.py](../tools/linux/release/build-sdk.py) define the pinned SDK inputs.
+[Containerfile](../../tools/linux/release/Containerfile),
+[sdk-sources.json](../../tools/linux/release/sdk-sources.json) and
+[build-sdk.py](../../tools/linux/release/build-sdk.py) define the pinned SDK inputs.
 Compiler/runtime packages and source-built dependencies carry their actual
 versions and hashes; a compiler version does not imply the same package version
 for its dynamically linked runtime. All shared components come from the same
@@ -54,7 +54,7 @@ install those services.
 CI caches the exported SDK OCI archive by its recipe and source pins. The
 completed SDK is saved before client compilation, so a later client/setup
 failure does not discard the successful dependency build. The
-[identity helper](../tools/linux/release/sdk-image.py) verifies the archive's
+[identity helper](../../tools/linux/release/sdk-image.py) verifies the archive's
 manifest and image configuration and rejects ambiguous metadata. Both produced
 artifacts record the OCI manifest digest; the image configuration digest is used
 only to select that local image for execution. No SDK registry publication or
@@ -62,7 +62,7 @@ registry credential is required. A changed SDK recipe invalidates the cache.
 
 ## Engine and runtime inputs
 
-[build-client.sh](../tools/linux/release/build-client.sh) runs in the SDK. It
+[build-client.sh](../../tools/linux/release/build-client.sh) runs in the SDK. It
 requires clean committed engine and setup checkouts and fresh output directories.
 It builds the patched native effect dependencies, configures `linux-client`,
 strictly links `bf2_client`, and runs `bf2_linux_client_checks` without game media.
@@ -71,7 +71,7 @@ release packaging policy for the plugin kit's diagnostic trap. An explicit
 `BF2_RENDDX9_FRONTIER=abort` still arms that trap; ordinary development builds
 retain the abort default. This does not implement any remaining frontier.
 
-[stage-artifacts.py](../tools/linux/release/stage-artifacts.py) then creates two
+[stage-artifacts.py](../../tools/linux/release/stage-artifacts.py) then creates two
 inputs using the SDK's provenance catalog:
 
 | Input | Ownership |

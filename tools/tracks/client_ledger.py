@@ -206,8 +206,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--import", dest="import_path", type=Path)
     parser.add_argument("--reviewed")
-    parser.add_argument("--ledger", type=Path, default=REPO / "docs/tracks/client/ledger.csv")
-    parser.add_argument("--summary", type=Path, default=REPO / "docs/tracks/client/ledger-summary.md")
+    parser.add_argument("--ledger", type=Path, default=REPO / "docs/heritage/tracks/client/ledger.csv")
+    parser.add_argument("--summary", type=Path, default=REPO / "docs/heritage/tracks/client/ledger-summary.md")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
     if bool(args.import_path) != bool(args.reviewed) or (args.check and args.import_path):

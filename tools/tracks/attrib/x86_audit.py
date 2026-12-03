@@ -22,8 +22,8 @@ def main():
     ap.add_argument("--out", type=Path, default=REPO / "out/attrib/x86-holdout.json")
     a = ap.parse_args()
     data = json.loads(a.features.read_text())
-    baseline = Matcher(data, rows(REPO / "docs/tracks/rend/ledger.csv"),
-                       rows(REPO / "docs/tracks/rend/rdebug-map.csv"))
+    baseline = Matcher(data, rows(REPO / "docs/heritage/tracks/rend/ledger.csv"),
+                       rows(REPO / "docs/heritage/tracks/rend/rdebug-map.csv"))
     baseline.pairs = {int(k, 16): v for k, v in json.loads(a.pairs.read_text())["pairs"].items()}
     baseline.refresh_reverse()
     matcher = X86Matcher(json.loads(a.x86_features.read_text()), baseline)

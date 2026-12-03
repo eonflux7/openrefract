@@ -433,13 +433,13 @@ class Matcher:
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--features", type=Path, default=REPO / "out/attrib/features.json")
-    ap.add_argument("--ledger", type=Path, default=REPO / "docs/tracks/rend/ledger.csv")
-    ap.add_argument("--rdebug-map", type=Path, default=REPO / "docs/tracks/rend/rdebug-map.csv")
+    ap.add_argument("--ledger", type=Path, default=REPO / "docs/heritage/tracks/rend/ledger.csv")
+    ap.add_argument("--rdebug-map", type=Path, default=REPO / "docs/heritage/tracks/rend/rdebug-map.csv")
     ap.add_argument("--pairs", type=Path, default=REPO / "out/attrib/pairs.json")
     ap.add_argument("--x86-features", type=Path,
                     help="optional PDB-backed i386 cache from x86_extract.py")
-    ap.add_argument("--csv", type=Path, default=REPO / "docs/tracks/rend/attribution.csv")
-    ap.add_argument("--report", type=Path, default=REPO / "docs/tracks/rend/attribution.md")
+    ap.add_argument("--csv", type=Path, default=REPO / "docs/heritage/tracks/rend/attribution.csv")
+    ap.add_argument("--report", type=Path, default=REPO / "docs/heritage/tracks/rend/attribution.md")
     ap.add_argument("--evidence-root", type=Path,
                     default=Path(os.environ.get("REND_EVIDENCE_ROOT", REPO)))
     ap.add_argument("--image", type=Path, default=Path(os.environ.get("REND_GAME_DIR", str(Path.home() /

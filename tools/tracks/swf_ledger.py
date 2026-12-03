@@ -248,8 +248,8 @@ def summary(rows, reviews, boundaries, citations, audits=None):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--alignment", type=Path, default=sa.REPO / "out/swf-align/align.csv")
-    p.add_argument("--ledger", type=Path, default=sa.REPO / "docs/tracks/swf/ledger.csv")
-    p.add_argument("--summary", type=Path, default=sa.REPO / "docs/tracks/swf/ledger-summary.md")
+    p.add_argument("--ledger", type=Path, default=sa.REPO / "docs/heritage/tracks/swf/ledger.csv")
+    p.add_argument("--summary", type=Path, default=sa.REPO / "docs/heritage/tracks/swf/ledger-summary.md")
     p.add_argument("--require-coverage", action="store_true", help="fail unless 85%% of B rows are both named and classified")
     p.add_argument("--completion-overrides", type=Path, default=None,
                    help="one override file; default: every docs/tracks/swf/*-ledger-overrides.csv (per-tag files)")
@@ -258,10 +258,10 @@ def main():
     aligned = sa.read_csv(args.alignment)
     if len(aligned) != 2164:
         raise ValueError("expected 2164 part-B rows")
-    static_path = sa.REPO / "docs/tracks/swf/s1-static.csv"
+    static_path = sa.REPO / "docs/heritage/tracks/swf/s1-static.csv"
     rows = ledger_rows(aligned, sa.read_csv(static_path) if static_path.exists() else [])
     override_paths = ([args.completion_overrides] if args.completion_overrides else
-                      sorted((sa.REPO / "docs/tracks/swf").glob("*-ledger-overrides.csv")))
+                      sorted((sa.REPO / "docs/heritage/tracks/swf").glob("*-ledger-overrides.csv")))
     for override_path in override_paths:   # an address may appear in only one file (checked per file)
         rows = apply_completion_overrides(rows, override_path)
     sa.write_csv(args.ledger, FIELDS, rows)
@@ -269,12 +269,12 @@ def main():
     boundaries = sa.read_csv(directory / "boundaries.csv")
     citations = sa.read_csv(directory / "citations.csv")
     # These exports contain addresses/identifiers only and are safe to retain.
-    sa.write_csv(sa.REPO / "docs/tracks/swf/s1-boundaries.csv", ["address", "decision"], boundaries)
-    sa.write_csv(sa.REPO / "docs/tracks/swf/s1-citations.csv", ["address", "references", "entry", "aligned", "tree_candidates", "decision"], citations)
+    sa.write_csv(sa.REPO / "docs/heritage/tracks/swf/s1-boundaries.csv", ["address", "decision"], boundaries)
+    sa.write_csv(sa.REPO / "docs/heritage/tracks/swf/s1-citations.csv", ["address", "references", "entry", "aligned", "tree_candidates", "decision"], citations)
     vtables = sa.read_csv(directory / "vtables.csv")
-    sa.write_csv(sa.REPO / "docs/tracks/swf/s1-vtables.csv", ["vtable", "class", "known_slots", "slots", "declared_virtuals", "writers", "decision"], vtables)
+    sa.write_csv(sa.REPO / "docs/heritage/tracks/swf/s1-vtables.csv", ["vtable", "class", "known_slots", "slots", "declared_virtuals", "writers", "decision"], vtables)
     inputs = json.loads((directory / "provenance.json").read_text())
-    (sa.REPO / "docs/tracks/swf/s1-inputs.json").write_text(json.dumps(inputs, sort_keys=True, indent=2) + "\n")
+    (sa.REPO / "docs/heritage/tracks/swf/s1-inputs.json").write_text(json.dumps(inputs, sort_keys=True, indent=2) + "\n")
     args.summary.parent.mkdir(parents=True, exist_ok=True)
     audits = {}
     for name in ("sequences", "order", "slots", "templates", "structural", "bindings", "open", "s2-scope"):
@@ -283,7 +283,7 @@ def main():
         target = "s2-scope.csv" if name == "s2-scope" else "s1-" + name + ".csv"
         with path.open(newline="") as f:
             fields = next(csv.reader(f))
-        sa.write_csv(sa.REPO / "docs/tracks/swf" / target, fields, audits[name])
+        sa.write_csv(sa.REPO / "docs/heritage/tracks/swf" / target, fields, audits[name])
     args.summary.write_text(summary(rows, reviews, boundaries, citations, audits))
     print(f"ledger={len(rows)} classifications={dict(Counter(r['match'] for r in rows))}")
     named_classified = sum(r["match"] != "unknown" and not r["symbol"].startswith("FUN_") for r in aligned)

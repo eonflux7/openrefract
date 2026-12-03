@@ -81,7 +81,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 OUT = os.path.abspath(os.environ.get("EVIDENCE_OUT", os.path.join(REPO, "out", "ai-evidence")))
-LEDGER = os.path.join(REPO, "docs", "ai-reconstruct", "ledger.csv")
+LEDGER = os.path.join(REPO, "docs", "heritage", "ai-reconstruct", "ledger.csv")
 BIN_DIR = os.environ.get("EVIDENCE_BIN_DIR") or (
     os.path.join(os.environ["BF2_LINUX_SERVER_DIR"], "bin") if os.environ.get("BF2_LINUX_SERVER_DIR") else None)
 GHIDRA = os.environ.get("GHIDRA_INSTALL_DIR")

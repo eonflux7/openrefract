@@ -8,7 +8,7 @@ issue; see [macos-port.md](macos-port.md)). Every file and arm described here is
 `[CHOSEN, not recovered]`: there was no retail macOS image. Retail PE/ELF behaviour remains
 the reference for everything above the platform seam.
 
-Plan context: [macOSplan.md](../macOSplan.md), package S2.4. The client target (package S2.0)
+Plan context: [macOSplan.md](macOSplan.md), package S2.4. The client target (package S2.0)
 does not link yet, so the host was developed against a standalone test app (see
 [Test app](#test-app)).
 

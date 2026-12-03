@@ -28,8 +28,8 @@ REPO = Path(__file__).resolve().parents[2]
 # SWF_EXPORT_DIR (the Ghidra export of SwiffPlayer.dll), or --history/--export.
 HISTORY = Path(os.environ["GAMESWF_HISTORY_DIR"]) if os.environ.get("GAMESWF_HISTORY_DIR") else None
 EXPORT = Path(os.environ["SWF_EXPORT_DIR"]) if os.environ.get("SWF_EXPORT_DIR") else None
-INVENTORY = REPO / "docs/tracks/swf/swiffplayer-gameswf-functions.csv"
-REVIEWS = REPO / "docs/tracks/swf/s1-reviews.csv"
+INVENTORY = REPO / "docs/heritage/tracks/swf/swiffplayer-gameswf-functions.csv"
+REVIEWS = REPO / "docs/heritage/tracks/swf/s1-reviews.csv"
 FIELDS = ["address", "size", "symbol", "file", "base_rev", "match", "confidence",
           "anchor", "boundary", "reason", "csv_size", "ninstr", "file_inferred", "change_reason"]
 
@@ -792,10 +792,10 @@ def main():
                "size_distance", "first", "last", "decision"], sequences)
     write_csv(args.output / "order.csv", ["file", "first", "last", "first_line", "last_line", "decision"], order_audit)
     rows = make_rows(inventory, funcs, strings, matches, sources, notes, ins, reviews)
-    slots = sequence.reviewed_vtables(sys.modules[__name__], REPO / "docs/tracks/swf/s1-layouts.csv",
+    slots = sequence.reviewed_vtables(sys.modules[__name__], REPO / "docs/heritage/tracks/swf/s1-layouts.csv",
                                      vtables, funcs, rows, sources, decomp)
     write_csv(args.output / "slots.csv", ["vtable", "slot", "address", "symbol", "decision", "writers"], slots)
-    templates = sequence.template_instances(sys.modules[__name__], REPO / "docs/tracks/swf/s1-template-rules.csv",
+    templates = sequence.template_instances(sys.modules[__name__], REPO / "docs/heritage/tracks/swf/s1-template-rules.csv",
                                            decomp, funcs, rows)
     write_csv(args.output / "templates.csv", ["address", "exemplar", "shape", "variant", "symbol", "decision"], templates)
     structural = sequence.structural_templates(decomp, funcs, rows)
@@ -843,8 +843,8 @@ def main():
     provenance["missing_decomp_B"] = [f"0x{a:08X}" for a in sorted(funcs)
                                       if 0x1006DB10 <= a <= 0x100AA56F and a not in decomp]
     provenance["B_vtable_candidates"] = sum(any(0x1006DB10 <= a <= 0x100AA56F for a in v["slots"]) for v in vtables)
-    for path in (args.reviews, REPO / "docs/tracks/swf/s1-layouts.csv",
-                 REPO / "docs/tracks/swf/s1-template-rules.csv", Path(__file__),
+    for path in (args.reviews, REPO / "docs/heritage/tracks/swf/s1-layouts.csv",
+                 REPO / "docs/heritage/tracks/swf/s1-template-rules.csv", Path(__file__),
                  Path(__file__).with_name("swf_sequence.py"), Path(__file__).with_name("swf_ledger.py"),
                  Path(__file__).with_name("test_swf_ledger.py"),
                  REPO / "tools/ai-reconstruct/build_ledger.py"):

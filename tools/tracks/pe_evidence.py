@@ -112,7 +112,7 @@ def load_funcs(image):
 
 def load_names(image):
     names = {}
-    path = os.path.join(REPO, "docs", "tracks", "rend", "ledger.csv")
+    path = os.path.join(REPO, "docs", "heritage", "tracks", "rend", "ledger.csv")
     if os.path.exists(path):
         with open(path, newline="") as f:
             for r in csv.DictReader(f):

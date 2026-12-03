@@ -86,9 +86,9 @@ import sys
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DEFAULT_BINARY = (os.path.join(os.environ["BF2_LINUX_SERVER_DIR"], "bin", "ia-32", "libaidll.so")
                   if os.environ.get("BF2_LINUX_SERVER_DIR") else None)
-LEDGER = os.path.join(REPO, "docs", "ai-reconstruct", "ledger.csv")
-SUMMARY = os.path.join(REPO, "docs", "ai-reconstruct", "ledger-summary.md")
-CONSOLE_REPORT = os.path.join(REPO, "docs", "ai-reconstruct", "console-bindings.json")
+LEDGER = os.path.join(REPO, "docs", "heritage", "ai-reconstruct", "ledger.csv")
+SUMMARY = os.path.join(REPO, "docs", "heritage", "ai-reconstruct", "ledger-summary.md")
+CONSOLE_REPORT = os.path.join(REPO, "docs", "heritage", "ai-reconstruct", "console-bindings.json")
 GHIDRA_DELTA = 0x10000
 AI_ROOT = "Code/BF2/AI/AIDLL/AI/"
 

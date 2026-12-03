@@ -98,7 +98,7 @@ class OriginalInstructions(unittest.TestCase):
         if not binary.exists():
             raise unittest.SkipTest("original ia-32 image unavailable")
         cls.image = evidence.Image("ia-32", str(binary))
-        with open(ROOT / "docs/ai-reconstruct/ledger.csv") as ledger:
+        with open(ROOT / "docs/heritage/ai-reconstruct/ledger.csv") as ledger:
             cls.rows = list(csv.DictReader(ledger))
         cls.groups = gen.static_groups(cls.rows)
 

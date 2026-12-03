@@ -67,9 +67,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--queue')
     args = ap.parse_args()
-    rows = list(csv.DictReader(open(os.path.join(ROOT, 'docs/tracks/rend/attribution.csv'))))
+    rows = list(csv.DictReader(open(os.path.join(ROOT, 'docs/heritage/tracks/rend/attribution.csv'))))
     decisions = {}
-    for p in sorted(glob.glob(os.path.join(ROOT, 'docs/tracks/rend/codex/*-progress.md'))):
+    for p in sorted(glob.glob(os.path.join(ROOT, 'docs/heritage/tracks/rend/codex/*-progress.md'))):
         scan(p, decisions)
     open_rows, settled_by_review, still = [], 0, 0
     for r in rows:

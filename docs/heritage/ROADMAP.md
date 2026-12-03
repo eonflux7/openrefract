@@ -1,6 +1,6 @@
 # OpenBF2 roadmap
 
-This roadmap leads from the current state to 1.0.0. The versions after 0.3.0 are a direction, not a schedule; their scope will change as work is done. Deliberate deviations from retail behaviour are decided in issues before they are implemented ([AGENTS.md](AGENTS.md)); fixes of incorrect retail behaviour are the exception and are listed in [docs/retail-fixes.md](docs/retail-fixes.md).
+This roadmap leads from the current state to 1.0.0. The versions after 0.3.0 are a direction, not a schedule; their scope will change as work is done. Deliberate deviations from retail behaviour are decided in issues before they are implemented ([AGENTS.md](../../AGENTS.md)); fixes of incorrect retail behaviour are the exception and are listed in [docs/retail-fixes.md](retail-fixes.md).
 
 ## Where we are: 0.2.0
 

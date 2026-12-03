@@ -63,8 +63,8 @@ import build_ledger as bl  # noqa: E402
 
 DEFAULT_BINARY = (os.path.join(os.environ["BF2_LINUX_SERVER_DIR"], "bin", "ia-32", "bf2")
                   if os.environ.get("BF2_LINUX_SERVER_DIR") else None)
-LEDGER = os.path.join(REPO, "docs", "tracks", "srv", "ledger.csv")
-SUMMARY = os.path.join(REPO, "docs", "tracks", "srv", "ledger-summary.md")
+LEDGER = os.path.join(REPO, "docs", "heritage", "tracks", "srv", "ledger.csv")
+SUMMARY = os.path.join(REPO, "docs", "heritage", "tracks", "srv", "ledger-summary.md")
 
 # (first TU, last TU, group, occurrence of the first name): FILE-order spans owned by srv.
 SPANS = [
