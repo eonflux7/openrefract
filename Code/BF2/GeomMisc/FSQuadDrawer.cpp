@@ -1023,11 +1023,31 @@ void FSQuadDrawer::setSettings(const FSQuadDrawerSettings& settings)
     refreshCachedGlowTaps();
 }
 
+#if defined(BF2_REND_VK)
+// rend-rewrite M6.15: FSQuadDrawer's draws are not ported to the 2D helper, and no tested path reaches them;
+// in the Vulkan build each logs its name once and draws nothing.
+static bool rendVkRefused(const char* name)
+{
+    static int logged = 0;
+    if (logged < 16)
+    {
+        ++logged;
+        std::fprintf(stderr, "[rend-vk] %s: not drawn, not ported (M6.15)\n", name);
+        std::fflush(stderr);
+    }
+    return true;
+}
+#endif
+
 // sub_100859F0 (pass, source, destination, pushState, grid).
 void FSQuadDrawer::drawTexturePass(unsigned int pass, dx9rend::EngineTexture* source,
                                    dx9rend::EngineTexture* destination, bool pushState,
                                    unsigned int grid)
 {
+#if defined(BF2_REND_VK)
+    if (rendVkRefused("dice::hfe::geom::FSQuadDrawer::drawTexturePass"))
+        return;
+#endif
     if (dx9rend::effectCurrentPassCount(m_effect) <= pass)
         return;
 
@@ -1086,6 +1106,10 @@ void FSQuadDrawer::drawTexturePass(unsigned int pass, dx9rend::EngineTexture* so
 void FSQuadDrawer::drawHemiMap(dx9rend::EngineTexture* source,
                                dx9rend::EngineTexture* destination)
 {
+#if defined(BF2_REND_VK)
+    if (rendVkRefused("dice::hfe::geom::FSQuadDrawer::drawHemiMap"))
+        return;
+#endif
     drawTexturePass(17, source, destination, true, 0);
 }
 
@@ -1095,6 +1119,10 @@ void FSQuadDrawer::drawSourcePass(unsigned short width, unsigned short height, u
                                   dx9rend::EngineTexture* source, bool selectBackBuffer,
                                   bool pushState, unsigned int grid, const void* customMatrix)
 {
+#if defined(BF2_REND_VK)
+    if (rendVkRefused("dice::hfe::geom::FSQuadDrawer::drawSourcePass"))
+        return;
+#endif
     dx9rend::vertexDeclarationBind(m_vertexDeclaration);
     DimensionCacheValue& value = dimensionValue(width, height);
     DrawRecord* const record = ensureHemiQuad(width, height, grid);
@@ -1132,6 +1160,10 @@ void FSQuadDrawer::drawSourcePass(unsigned short width, unsigned short height, u
 // sub_10085990: the grid draw alone, with whatever effect pass the caller has begun.
 void FSQuadDrawer::drawQuad(unsigned short width, unsigned short height, unsigned int grid)
 {
+#if defined(BF2_REND_VK)
+    if (rendVkRefused("dice::hfe::geom::FSQuadDrawer::drawQuad"))
+        return;
+#endif
     dx9rend::vertexDeclarationBind(m_vertexDeclaration);
     DrawRecord* const record = ensureHemiQuad(width, height, grid);
     dx9rend::vertexBufferBindStream(m_vertexBuffer, 0);
@@ -1145,6 +1177,10 @@ void FSQuadDrawer::drawQuad(unsigned short width, unsigned short height, unsigne
 // (_ftol2) and the quad is drawn at that size.
 void FSQuadDrawer::drawViewportQuad(unsigned int grid)
 {
+#if defined(BF2_REND_VK)
+    if (rendVkRefused("dice::hfe::geom::FSQuadDrawer::drawViewportQuad"))
+        return;
+#endif
     const float* const viewport = dx9rend::rendererGetRenderView()->getViewport();
     const int height = static_cast<int>(viewport[3]);
     const int width = static_cast<int>(viewport[2]);
@@ -1158,6 +1194,10 @@ void FSQuadDrawer::drawViewportQuad(unsigned int grid)
 // PE 0x10085D30. Unreachable in 1.50: no code or data references.
 void FSQuadDrawer::resetStencilCuller(int stencilRef, int stencilPass, bool pushState)
 {
+#if defined(BF2_REND_VK)
+    if (rendVkRefused("dice::hfe::geom::FSQuadDrawer::resetStencilCuller"))
+        return;
+#endif
     if (pushState)
         dx9rend::stateManagerPush();
     const std::string savedTechnique = dx9rend::effectCurrentTechniqueName(m_effect);
@@ -1185,6 +1225,10 @@ void FSQuadDrawer::resetStencilCuller(int stencilRef, int stencilPass, bool push
 // PE 0x10085E70. Unreachable in 1.50: no code or data references.
 void FSQuadDrawer::drawStencilPasses(dx9rend::EngineTexture* target, bool pushState)
 {
+#if defined(BF2_REND_VK)
+    if (rendVkRefused("dice::hfe::geom::FSQuadDrawer::drawStencilPasses"))
+        return;
+#endif
     if (pushState)
         dx9rend::stateManagerPush();
     lightManagerSetRenderTargetTexture(0, target);                   // sub_10005920(0, t, 0, max)
@@ -1212,6 +1256,10 @@ void FSQuadDrawer::drawStencilPasses(dx9rend::EngineTexture* target, bool pushSt
 void FSQuadDrawer::drawStencilResolve(dx9rend::EngineTexture* source, bool selectBackBuffer,
                                       bool pushState)
 {
+#if defined(BF2_REND_VK)
+    if (rendVkRefused("dice::hfe::geom::FSQuadDrawer::drawStencilResolve"))
+        return;
+#endif
     if (pushState)
         dx9rend::stateManagerPush();
     IDirect3DSurface9* savedRenderTarget = dx9rend::stateManagerGetRenderTarget(0);

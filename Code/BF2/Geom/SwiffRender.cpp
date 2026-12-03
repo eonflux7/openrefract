@@ -1042,27 +1042,9 @@ unsigned int applyCxform(const float* cx, const unsigned char* rgba)
 }
 
 
-// PE 0x10153140 - advance the VB ring: unlock, next of three, cursor 0, lock discard.
-float* ringAdvance(SwiffRender* s)
-{
-    using namespace ::dice::hfe::dx9rend;
-    if (s->locked)
-    {
-        vertexBufferUnlock(s->vb[s->vbIndex]);
-        s->locked = 0;
-    }
-    if (++s->vbIndex >= 3)
-        s->vbIndex = 0;
-    s->vbCursor = 0;
-    float* base = static_cast<float*>(vertexBufferLock(s->vb[s->vbIndex], 0, 0, 0x2000));
-    s->vbBase = base;
-    if (base)
-        s->locked = 1;
-    return base;
-}
-
-// Forward declarations for the bodies that call one another.
+// Forward declarations for the bodies that call one another (the draw half defines the first two).
 void applyStyleState(SwiffRender* s, SwiffStyle* style);
+float* ringAdvance(SwiffRender* s);
 void flushStrip(SwiffRender* s);
 
 float transformCoordinate(double x, double y, const float* matrix, int column)
@@ -1080,128 +1062,11 @@ float transformCoordinate(double x, double y, const float* matrix, int column)
 }
 
 
-// PE 0x10153D00 - bind the technique, diffuse/texgen parameters, and texture for one style block.
-void applyStyleState(SwiffRender* s, SwiffStyle* style)
-{
-    using namespace ::dice::hfe::dx9rend;
-
-    switch (style->mode)
-    {
-    case 1: effectSetTechniqueRecord(s->effect, s->techRecord[5]); break;   // "Shape"
-    case 2: effectSetTechniqueRecord(s->effect, s->techRecord[6]); break;   // "ShapeTextureWrap"
-    case 3: effectSetTechniqueRecord(s->effect, s->techRecord[7]); break;   // "ShapeTextureClamp"
-    default: break;
-    }
-
-    if (style->mode == 1)
-    {
-        // Solid: latch the diffuse floats, unbind the texture.
-        s->currentTexture = 0;
-        float diffuse[4];
-        diffuse[0] = (float)style->rgba[0] * 0.0039215689f;
-        diffuse[1] = (float)style->rgba[1] * 0.0039215689f;
-        diffuse[2] = (float)style->rgba[2] * 0.0039215689f;
-        diffuse[3] = (float)style->rgba[3] * 0.0039215689f;
-        s->solidColor[0] = diffuse[0];
-        s->solidColor[1] = diffuse[1];
-        s->solidColor[2] = diffuse[2];
-        s->solidColor[3] = diffuse[3];
-        void* fx = effectD3dxHandle(s->effect);
-        void* handle = paramGetHandle(s->paramTexture);
-        fxSetTexture(fx, handle, 0);
-        return;
-    }
-
-    if (style->mode == 2 || style->mode == 3)
-    {
-        // Textured: alpha-blend states, the cxform-derived diffuse, the texgen rows, the texture.
-        const bool additive = style->hasAdditive != 0;
-        smSetRenderState(27, 1);     // D3DRS_ALPHABLENDENABLE
-        smSetRenderState(19, 5);     // D3DRS_SRCBLEND  = srcalpha
-        smSetRenderState(20, 6);     // D3DRS_DESTBLEND = invsrcalpha
-
-        float diffuse[4];
-        if (additive)
-        {
-            diffuse[0] = style->cxform[1] * 0.0039215689f;   // the ADD components / 255
-            diffuse[1] = style->cxform[3] * 0.0039215689f;
-            diffuse[2] = style->cxform[5] * 0.0039215689f;
-            diffuse[3] = 1.0f;
-        }
-        else
-        {
-            diffuse[0] = style->cxform[0];                   // the MUL components, raw
-            diffuse[1] = style->cxform[2];
-            diffuse[2] = style->cxform[4];
-            diffuse[3] = style->cxform[6];
-        }
-        paramSetValue(s->paramDiffuse, diffuse, 0);
-
-#if !defined(_MSC_VER)
-        // [CHOSEN, not recovered] FILD reads signed dimensions; reciprocals
-        // remain in x87 registers until each texgen product is stored.
-        const bf2x87::Real invW = bf2x87::div(bf2x87::wide(1), bf2x87::wide(style->texW));
-        const bf2x87::Real invH = bf2x87::div(bf2x87::wide(1), bf2x87::wide(style->texH));
-#else
-        const double invW = 1.0 / style->texW;
-        const double invH = 1.0 / style->texH;
-#endif
-        float texGenS[4], texGenT[4];
-        texGenS[0] = static_cast<float>(invW * style->texMatrix[0]);
-        texGenS[1] = static_cast<float>(invW * style->texMatrix[1]);
-        texGenS[2] = 0.0f;
-        texGenS[3] = static_cast<float>(invW * style->texMatrix[2]);
-        texGenT[0] = static_cast<float>(invH * style->texMatrix[3]);
-        texGenT[1] = static_cast<float>(invH * style->texMatrix[4]);
-        texGenT[2] = 0.0f;
-        texGenT[3] = static_cast<float>(invH * style->texMatrix[5]);
-        paramSetValue(s->paramTexGenS, texGenS, 0);
-        paramSetValue(s->paramTexGenT, texGenT, 0);
-
-        if (style->texId != -1)
-        {
-            SwiffTextureRecord* rec = s->registry.byId(style->texId);
-
-            // The per-texture technique override map: name -> index into techRecord[].
-            const std::map<std::string, int>::const_iterator node =
-                s->texTechniqueMap.find(rec->name);
-            if (node != s->texTechniqueMap.end())
-            {
-                const unsigned int idx = static_cast<unsigned int>(node->second);
-                effectSetTechniqueRecord(s->effect, s->techRecord[idx]);
-            }
-
-            void* d3dTexture = 0;
-            if (rec)
-            {
-                if (rec->video)
-                {
-                    // The movie-fill arm: advance the Bink movie one frame (BinkWait-gated,
-                    // so it only decodes when the clock says it is time) and bind the VideoTarget's
-                    // D3D texture, which the frame was copied into.
-                    void* frame = videoAcquireFrame(rec->video);
-                    d3dTexture = videoTargetD3DTexture(frame);
-                    videoDoFrame(rec->video);
-                    static_cast<IBase*>(frame)->release();
-                }
-                else
-                {
-                    d3dTexture = rec->texture;
-                }
-            }
-            void* fx = effectD3dxHandle(s->effect);
-            void* handle = paramGetHandle(s->paramTexture);
-            fxSetTexture(fx, handle, d3dTexture);
-            s->currentTexture = d3dTexture;
-        }
-    }
-}
-
 
 #if defined(BF2_REND_VK)
 #include "../../RendVk/Swiff/SwiffRenderDraw.inc"   // rend-rewrite: the Vulkan draw half
 #else
-#include "SwiffRenderDraw.inc"   // flushStrip, sr_drawLineStrip
+#include "SwiffRenderDraw.inc"   // the ring, the style, the draws, the display seams and the masks
 #endif
 
 
@@ -1453,11 +1318,8 @@ void RD9_THUNK sr_beginDisplay(void* self RD9_THUNK_EDX, int bgUnused, int vpX, 
     s->vpW = vpWidth;
     s->vpH = vpHeight;
 
-    IDirect3DDevice9* device = static_cast<IDirect3DDevice9*>(renderDevice());
-    stateManagerPush();
-
     auto& output = *reinterpret_cast<D3DVIEWPORT9*>(s->savedViewport);
-    device->GetViewport(&output);
+    displayBegin(output);                       // the state manager's push, the viewport saved
     const auto menu = ui::MenuViewport::fit(output.Width, output.Height);
     // Clear just the unused pixels. beginFrame has already cleared the movie background.
     D3DRECT margins[2];
@@ -1475,7 +1337,7 @@ void RD9_THUNK sr_beginDisplay(void* self RD9_THUNK_EDX, int bgUnused, int vpX, 
         margins[count++] = {left, LONG(top + menu.y + menu.height), right, bottom};
     }
     if (count)
-        device->Clear(count, margins, D3DCLEAR_TARGET, 0xff000000, 1.0f, 0);
+        displayClear(margins, count);
     s->stencilRef = 1;
 
 #if !defined(_MSC_VER)
@@ -1508,7 +1370,7 @@ void RD9_THUNK sr_beginDisplay(void* self RD9_THUNK_EDX, int bgUnused, int vpX, 
     vp.Y += output.Y + menu.y;
     vp.MinZ   = 0.0f;
     vp.MaxZ   = 1.0f;
-    device->SetViewport(&vp);
+    displaySetViewport(vp);
 
     // M616: the SWF-twips orthographic projection over [xMin..xMax] x [yMin..yMax].
     ::memset(s->mtxOrthoTwips, 0, sizeof(s->mtxOrthoTwips));
@@ -1580,20 +1442,9 @@ void RD9_THUNK sr_beginDisplay(void* self RD9_THUNK_EDX, int bgUnused, int vpX, 
     D3DXMatrixMultiply(reinterpret_cast<D3DXMATRIX*>(combined),
                        reinterpret_cast<const D3DXMATRIX*>(s->mtxOrthoTwips),
                        reinterpret_cast<const D3DXMATRIX*>(s->mtxRemap));
-    paramSetValue(s->paramTransform, combined, 0);
+    displayTransform(s, combined);
 
-    // The eleven state pairs, in the shipped order.
-    smSetRenderState(19, 5);     // srcblend  = srcalpha
-    smSetRenderState(20, 6);     // destblend = invsrcalpha
-    smSetRenderState(27, 1);     // alphablendenable
-    smSetRenderState(22, 1);     // cullmode = none
-    smSetRenderState(23, 8);     // zfunc = always
-    smSetRenderState(7, 0);      // zenable off
-    smSetRenderState(14, 0);     // zwriteenable off
-    smSetRenderState(52, 0);     // stencilenable off
-    smSetRenderState(15, 0);     // alphatestenable off
-    smSetRenderState(9, 2);      // fillmode = solid
-    smSetRenderState(28, 0);     // fogenable off
+    displayStates();                            // the eleven state pairs, in the shipped order
 
     // Refresh every technique record - the effect may have been rebuilt since the last frame.
     s->techRecord[0] = 0;
@@ -1625,18 +1476,16 @@ void RD9_THUNK sr_endDisplay(void* self RD9_THUNK_EDX)
                            (int)(!s->swiffHost || hostSuppressed(s)));
     if (s->deviceLost)
     {
-        stateManagerPop();
+        displayPop();
         return;
     }
     if (!s->swiffHost || hostSuppressed(s))
     {
-        static_cast<IDirect3DDevice9*>(renderDevice())->SetViewport(
-            reinterpret_cast<const D3DVIEWPORT9*>(s->savedViewport));
-        stateManagerPop();
+        displaySetViewport(*reinterpret_cast<const D3DVIEWPORT9*>(s->savedViewport));
+        displayPop();
         return;
     }
 
-    IDirect3DDevice9* device = static_cast<IDirect3DDevice9*>(renderDevice());
     flushStrip(s);
     fontRendererFlush(s->fontRenderer);                 // 0x10154538
 
@@ -1665,13 +1514,12 @@ void RD9_THUNK sr_endDisplay(void* self RD9_THUNK_EDX)
         sc.right += output.X + menu.x;
         sc.top += output.Y + menu.y;
         sc.bottom += output.Y + menu.y;
-        device->SetScissorRect(&sc);
-        device->SetRenderState(D3DRS_SCISSORTESTENABLE, 1);
+        displayScissor(&sc);
 
         creditsRainUpdate(s->trail, s->trailDt);
 
         fontRendererFlush(s->fontRenderer);             // 0x10154617, the rain's names
-        device->SetRenderState(D3DRS_SCISSORTESTENABLE, 0);
+        displayScissor(nullptr);
     }
     ++s->stats[3];      // +1072
 
@@ -1683,16 +1531,7 @@ void RD9_THUNK sr_endDisplay(void* self RD9_THUNK_EDX)
     fontRendererUnlock(s->fontRenderer);                // 0x10154655
     fontRendererEndFrame(s->fontRenderer);              // 0x10154660
 
-    device->SetViewport(reinterpret_cast<D3DVIEWPORT9*>(s->savedViewport));
-
-    if (s->effect)
-    {
-        void* fx = effectD3dxHandle(s->effect);
-        void* handle = paramGetHandle(s->paramTexture);
-        fxSetTexture(fx, handle, 0);
-        fxCommitChanges(effectD3dxHandle(s->effect));
-    }
-    stateManagerPop();
+    displayEnd(s);      // the viewport restored, the texture unbound, the state manager's pop
 }
 
 // PE 0x10152C10. SWF 2x3 -> 4x4, x M616 x M552, latched and pushed to transform.
@@ -1724,7 +1563,7 @@ void RD9_THUNK sr_setTransform(void* self RD9_THUNK_EDX, const float* m2x3)
                        reinterpret_cast<const D3DXMATRIX*>(step),
                        reinterpret_cast<const D3DXMATRIX*>(s->mtxRemap));
     ::memcpy(s->mtxCurrent, combined, sizeof(combined));
-    paramSetValue(s->paramTransform, combined, 0);
+    displayTransform(s, combined);
 }
 
 // PE 0x10152D00
@@ -2121,60 +1960,6 @@ int RD9_THUNK sr_fontSetField104(void* self RD9_THUNK_EDX, void* font, int value
     return 0;
 }
 
-// PE 0x10154320. Begin the Flash clip-mask trio over the stencil buffer.
-void RD9_THUNK sr_beginMask(void* self RD9_THUNK_EDX)
-{
-    SwiffRender* s = static_cast<SwiffRender*>(self);
-    if (sstEnabled()) { ++g_sst.nMasks; SST("[swiff]   beginMask (ref %u)", s->stencilRef); }   // [TEMP] tracer
-    if (!s->swiffHost || hostSuppressed(s))
-        return;
-    flushStrip(s);
-    fontRendererFlush(s->fontRenderer);             // 0x1015434E
-    ++s->stats[2];      // +1068
-    if (++s->stencilRef == 0)      // the shipped 0xFF wrap: 255 rolls to 1
-        s->stencilRef = 1;
-    smSetRenderState(52, 1);                 // stencilenable
-    smSetRenderState(56, 8);                 // stencilfunc = always
-    smSetRenderState(57, s->stencilRef);     // stencilref
-    smSetRenderState(55, 3);                 // stencilpass = replace
-    smSetRenderState(53, 1);                 // stencilfail = keep
-    smSetRenderState(54, 1);                 // stencilzfail = keep
-    smSetRenderState(59, 0xFFFFFFFF);        // stencilwritemask
-    smSetRenderState(58, 0xFFFFFFFF);        // stencilmask
-    smSetRenderState(168, 0);                // colorwriteenable off - the mask is stencil-only
-}
-
-// PE 0x10154400
-void RD9_THUNK sr_endMask(void* self RD9_THUNK_EDX)
-{
-    SwiffRender* s = static_cast<SwiffRender*>(self);
-    SST("[swiff]   endMask (ref %u)", s->stencilRef);   // [TEMP] tracer
-    if (!s->swiffHost || hostSuppressed(s))
-        return;
-    flushStrip(s);
-    fontRendererFlush(s->fontRenderer);             // 0x1015442A
-    ++s->stats[2];
-    smSetRenderState(168, 15);               // colorwriteenable on
-    smSetRenderState(57, s->stencilRef);
-    smSetRenderState(56, 3);                 // stencilfunc = equal - draw inside the mask
-    smSetRenderState(55, 1);                 // keep
-    smSetRenderState(53, 1);
-    smSetRenderState(54, 1);
-}
-
-// PE 0x101544A0
-void RD9_THUNK sr_disableMask(void* self RD9_THUNK_EDX)
-{
-    SwiffRender* s = static_cast<SwiffRender*>(self);
-    SST("[swiff]   disableMask");   // [TEMP] tracer
-    if (!s->swiffHost || hostSuppressed(s))
-        return;
-    flushStrip(s);
-    fontRendererFlush(s->fontRenderer);             // 0x101544C6
-    ++s->stats[2];
-    smSetRenderState(52, 0);
-}
-
 // PE 0x10152880
 void RD9_THUNK sr_setMovieWidth(void* self RD9_THUNK_EDX, unsigned int w)
 {
@@ -2553,11 +2338,7 @@ int RD9_THUNK sr_init(void* self RD9_THUNK_EDX)
 
     s->decl = vertexDeclarationCreate(kSwiffDeclElements);
 
-    const int previousPool = bufferManagerSwapPool(0);
-    for (int i = 0; i < 3; ++i)
-        s->vb[i] = bufferManagerCreateVertexBuffer(10002, 16, 0x208, "SWIFF_VBS");
-    s->vbBase = 0;
-    bufferManagerSwapPool(previousPool);
+    ringCreate(s);
 
     // Slot 49 with "default" - the shipped no-op preload, dispatched virtually as shipped.
     {
@@ -2679,12 +2460,7 @@ int RD9_THUNK sr_shutdown(void* self RD9_THUNK_EDX)
         vertexBufferUnlock(s->vb[s->vbIndex]);
         s->locked = 0;
     }
-    for (int i = 0; i < 3; ++i)
-    {
-        if (s->vb[i])
-            vertexBufferRelease(s->vb[i]);
-        s->vb[i] = 0;
-    }
+    ringRelease(s);
     if (s->decl)
     {
         vertexDeclarationRelease(s->decl);

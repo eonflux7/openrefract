@@ -208,6 +208,13 @@ void* FSMoviePlayer::queryInterface(unsigned int iid) const
     return 0;
 }
 
+// The quad's buffer, defined by the draw half (FSMoviePlayerDraw.inc): made in the buffer manager's
+// pool 1 (4 vertices of 24 bytes, "VB"), locked whole, unlocked and released.
+void* movieQuadCreate();
+void* movieQuadLock(void* vertexBuffer);
+void  movieQuadUnlock(void* vertexBuffer);
+void  movieQuadRelease(void* vertexBuffer);
+
 // Loads a movie with sound and a full-screen textured quad. Call on a fresh player.
 // Failed loads retain any acquired resources for the caller's final release. A failed Video
 // creation still asks the null Video for its frame target, as shipped.
@@ -251,10 +258,8 @@ bool FSMoviePlayer::load(const std::string& path)
         D3DDECL_END()
     };
     m_vertexDeclaration = dx9rend::vertexDeclarationCreate(declaration);
-    const int previousPool = dx9rend::bufferManagerSwapPool(1);
-    m_vertexBuffer = dx9rend::bufferManagerCreateVertexBuffer(4, 24, 8, "VB");
-    dx9rend::bufferManagerSwapPool(previousPool);
-    void* destination = dx9rend::vertexBufferLock(m_vertexBuffer, 0, 0, 0);
+    m_vertexBuffer = movieQuadCreate();
+    void* destination = movieQuadLock(m_vertexBuffer);
     if (!destination)
         return false;
 
@@ -267,7 +272,7 @@ bool FSMoviePlayer::load(const std::string& path)
         {-1.0f,  1.0f, 0.0f, 0xffffffffu, 0.0f, 0.0f}
     };
     std::memcpy(destination, vertices, sizeof(vertices));
-    dx9rend::vertexBufferUnlock(m_vertexBuffer);
+    movieQuadUnlock(m_vertexBuffer);
     return true;
 }
 
@@ -282,7 +287,7 @@ void FSMoviePlayer::releaseAll()
     if (m_videoTarget) static_cast<IBase*>(m_videoTarget)->release();
     if (m_video) static_cast<IBase*>(m_video)->release();
     if (m_vertexDeclaration) dx9rend::vertexDeclarationRelease(m_vertexDeclaration);
-    if (m_vertexBuffer) dx9rend::vertexBufferRelease(m_vertexBuffer);
+    if (m_vertexBuffer) movieQuadRelease(m_vertexBuffer);
 }
 
 #if defined(BF2_REND_VK)

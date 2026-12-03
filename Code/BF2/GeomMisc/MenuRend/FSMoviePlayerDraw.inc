@@ -1,6 +1,26 @@
-// The FSMoviePlayer draw call, moved out of FSMoviePlayer.cpp unchanged and included by it after the
-// class, so that the rend-rewrite Vulkan build can include its own draw half
-// (Code/RendVk/Movie/FSMoviePlayerDraw.inc) in its place. Not a translation unit of its own.
+// The FSMoviePlayer draw call and its quad buffer's calls, moved out of FSMoviePlayer.cpp unchanged
+// and included by it after the class, so that the rend-rewrite Vulkan build can include its own draw
+// half (Code/RendVk/Movie/FSMoviePlayerDraw.inc) in their place. Not a translation unit of its own.
+
+void* movieQuadCreate()
+{
+    const int previousPool = dx9rend::bufferManagerSwapPool(1);
+    void* vertexBuffer = dx9rend::bufferManagerCreateVertexBuffer(4, 24, 8, "VB");
+    dx9rend::bufferManagerSwapPool(previousPool);
+    return vertexBuffer;
+}
+void* movieQuadLock(void* vertexBuffer)
+{
+    return dx9rend::vertexBufferLock(vertexBuffer, 0, 0, 0);
+}
+void movieQuadUnlock(void* vertexBuffer)
+{
+    dx9rend::vertexBufferUnlock(vertexBuffer);
+}
+void movieQuadRelease(void* vertexBuffer)
+{
+    dx9rend::vertexBufferRelease(vertexBuffer);
+}
 
 // Decodes only when Video's clock is ready, renders the current frame, and presents.
 // The effect texture is unbound after drawing so it does not keep the movie alive.

@@ -1,63 +1,111 @@
-// rend-rewrite M6.3: the Vulkan draw of the name tags. Included by
-// Code/BF2/Geom/NameTagRendererDraw.inl, whose ntDraw calls nametagvk::draw in place of the
-// renderer's draw, so it sees NametagVertex and the unit's buffer and effect seams. Not a
-// translation unit of its own.
+// rend-rewrite M6.3: the Vulkan draw half of the name tags. Included by
+// Code/BF2/Geom/NameTagRendererDraw.inl inside its anonymous namespace in place of the D3D9 effect,
+// state and draw calls (ntTechnique, ntSetValue, ntDrawQuad and the rest, there), so it sees
+// NametagVertex. Not a translation unit of its own.
 //
-// The draw functions keep their shipped bodies: the technique, the parameters they set, the effect's
-// Begin and pass (blending, no culling, no depth). The draw reads the technique and its parameters
-// back from the effect, as the menu's 2D halves do, runs the technique's vertex shader from
-// Nametag.fx on the CPU over the vertices the draw would have read (through read-only locks), and
-// records the result through the 2D helper with the technique's pixel shader as a texture mode. Its
-// textures are the renderer's textures the parameters were given (texture::effectTexture): the icons
-// and bars are file loads, which have no D3D9 texture the effect could hold.
+// Since M6.15 the name tags touch no D3D9 state and no effect. The draw functions keep their shipped
+// bodies; what they give Nametag.fx's parameters is kept in a record here (nametagvk::Record), which
+// like the effect keeps each value until it is set again. A draw runs the technique's vertex shader
+// from Nametag.fx on the CPU over the vertices the draw would have read (the CPU buffers of
+// NameTagBuffers.inc) and records the result through the 2D helper with the technique's pixel shader
+// as a texture mode and the pass's state: alpha blending, no culling, no depth. Its textures are the
+// renderer's textures the parameters were given; the icons and bars are file loads.
 
 namespace nametagvk {
 
 namespace draw2d = ::rendvk::draw2d;
 namespace gfx = ::rendvk::gfx;
 
-// Nametag.fx's parameters, read back from the effect.
-struct Parameters
+// One of Nametag.fx's float parameters: its name, floats per element and elements (1 for a value
+// that is not an array), and its value, from the effect's initialiser where it has one.
+struct FloatParameter
 {
-    ID3DXEffect* fx;
-
-    explicit Parameters(ID3DXEffect* effect) : fx(effect) {}
-
-    D3DXHANDLE bySemantic(const char* semantic) const { return fx->GetParameterBySemantic(nullptr, semantic); }
-
-    // `count` floats of the parameter with semantic `semantic` (or, without one, name `name`); zeros
-    // if the effect has no such parameter.
-    void floats(const char* semantic, float* out, unsigned int count, const char* name = nullptr) const
-    {
-        std::memset(out, 0, count * sizeof(float));
-        const D3DXHANDLE h = semantic ? bySemantic(semantic) : fx->GetParameterByName(nullptr, name);
-        if (h)
-            fx->GetFloatArray(h, out, count);
-    }
-
-    int integer(const char* semantic) const
-    {
-        INT value = 0;
-        if (const D3DXHANDLE h = bySemantic(semantic))
-            fx->GetInt(h, &value);
-        return value;
-    }
-
-    // The GPU texture of the texture parameter with semantic `semantic`.
-    gfx::Texture texture(const char* semantic) const
-    {
-        return ::rendvk::texture::of(::rendvk::texture::effectTexture(fx, bySemantic(semantic)));
-    }
+    const char* name;
+    unsigned int columns;
+    unsigned int elements;
+    float* value;
 };
 
-// The current technique's name; empty without one.
-std::string techniqueName(ID3DXEffect* fx)
+// What the draw functions gave the effect, and the technique they set.
+struct Record
 {
-    D3DXHANDLE technique = fx->GetCurrentTechnique();
-    D3DXTECHNIQUE_DESC desc;
-    if (!technique || FAILED(fx->GetTechniqueDesc(technique, &desc)) || !desc.Name)
-        return std::string();
-    return desc.Name;
+    std::string technique;
+    float fadeOut[2] = {};
+    float crossFade = 0.0f;
+    float colours[9 * 4] = {};
+    float transformations[64 * 4] = {};
+    float alphas[64] = {};
+    float aspectMul[4] = {};
+    float arrowMult[4] = {1.05f, 1.05f, 1.0f, 1.0f};  // fArrowMult, never set
+    float arrowTrans[4] = {};
+    float arrowRot[4] = {};
+    float iconRot[4] = {};
+    float iconOffset[2] = {};
+    float flash[4] = {};
+    float barTrans[4] = {};
+    float healthValue = 0.0f;
+    float aspectComp = 4.0f / 3.0f;                   // fAspectComp, never set
+    int colour1 = 0;
+    int colour2 = 0;
+    const ::dice::hfe::dx9rend::EngineTexture* layer0 = nullptr;
+    const ::dice::hfe::dx9rend::EngineTexture* layer1 = nullptr;
+};
+Record g_record;
+
+FloatParameter* floatParameter(const char* name)
+{
+    Record& r = g_record;
+    static FloatParameter table[] = {
+        {"FadeOut", 2, 1, r.fadeOut},
+        {"CrossFadeValue", 1, 1, &r.crossFade},
+        {"ColorArray", 4, 9, r.colours},
+        {"TransformationArray", 4, 64, r.transformations},
+        {"AlphaArray", 1, 64, r.alphas},
+        {"AspectMul", 4, 1, r.aspectMul},
+        {"ArrowTransformation", 4, 1, r.arrowTrans},
+        {"ArrowRotation", 4, 1, r.arrowRot},
+        {"IconRotation", 4, 1, r.iconRot},
+        {"IconTexOffset", 2, 1, r.iconOffset},
+        {"IconFlashTexScaleOffset", 4, 1, r.flash},
+        {"HealthBarTrans", 4, 1, r.barTrans},
+        {"HealthValue", 1, 1, &r.healthValue},
+    };
+    for (FloatParameter& p : table)
+        if (std::strcmp(p.name, name) == 0)
+            return &p;
+    return nullptr;
+}
+
+void logOnce(const char* what, const std::string& name)
+{
+    static std::set<std::string> logged;
+    if (!logged.insert(std::string(what) + name).second)
+        return;
+    std::fprintf(stderr, "[rend-vk] NameTagRenderer: %s '%s' (logged once)\n", what, name.c_str());
+    std::fflush(stderr);
+}
+
+// A parameter's value, as the effect takes it: `count` elements from the first (0: all of them),
+// the rest kept; a texture parameter takes the renderer's texture.
+void set(const char* name, const void* data, unsigned int count)
+{
+    if (std::strcmp(name, "TEXLAYER0") == 0 || std::strcmp(name, "TEXLAYER1") == 0)
+    {
+        const ::dice::hfe::dx9rend::EngineTexture* texture =
+            static_cast<const ::dice::hfe::dx9rend::EngineTexture*>(data);
+        (name[8] == '0' ? g_record.layer0 : g_record.layer1) = texture;
+        return;
+    }
+    FloatParameter* p = floatParameter(name);
+    if (!p)
+    {
+        logOnce("parameter not kept", name);
+        return;
+    }
+    if (!data)
+        return;
+    const unsigned int elements = count && count < p->elements ? count : p->elements;
+    std::memcpy(p->value, data, elements * p->columns * sizeof(float));
 }
 
 float saturate(float v)
@@ -85,92 +133,60 @@ float fadeOut(float w, const float* fade)
     return 1.0f - saturate(w * fade[0] + fade[1]);
 }
 
-void logSkipped(const std::string& technique)
-{
-    static std::set<std::string> logged;
-    if (!logged.insert(technique).second)
-        return;
-    std::fprintf(stderr, "[rend-vk] NameTagRenderer: technique '%s' is not drawn (logged once)\n",
-                 technique.c_str());
-    std::fflush(stderr);
-}
-
-// Records `triangles` triangles of `vertexBuffer` (NametagVertex records) with the current technique
-// of `effect`: through the 16-bit `indexBuffer` from index 0 over `vertexCount` vertices, or without
+// Records `triangles` triangles of `vertexBuffer` (NametagVertex records) with the recorded
+// technique: through the 16-bit `indexBuffer` from index 0 over `vertexCount` vertices, or without
 // one from vertex 0.
-void draw(void* effect, void* vertexBuffer, void* indexBuffer, unsigned int triangles,
-          unsigned int vertexCount)
+void draw(void* vertexBuffer, void* indexBuffer, unsigned int triangles, unsigned int vertexCount)
 {
-    using namespace ::dice::hfe::dx9rend;
-    ID3DXEffect* const fx = static_cast<ID3DXEffect*>(effectD3dxHandle(effect));
-    if (!fx || !triangles)
+    const Record& r = g_record;
+    if (!triangles || !vertexBuffer)
         return;
-    const std::string technique = techniqueName(fx);
-    const Parameters p(fx);
     enum Kind { kName, kArrow, kBar, kIcon } kind;
-    if (technique == "nametag")
+    if (r.technique == "nametag")
         kind = kName;
-    else if (technique == "nametag_arrow")
+    else if (r.technique == "nametag_arrow")
         kind = kArrow;
-    else if (technique == "nametag_healthbar")
+    else if (r.technique == "nametag_healthbar")
         kind = kBar;
-    else if (technique == "nametag_vehicleIcons")
+    else if (r.technique == "nametag_vehicleIcons")
         kind = kIcon;
     else
     {
-        logSkipped(technique);
+        logOnce("technique not drawn", r.technique);
         return;
     }
 
     // The vertices the draw reads, in triangle-list order.
     const unsigned int count = triangles * 3;
     const unsigned int span = indexBuffer ? vertexCount : count;
-    const NametagVertex* const in =
-        static_cast<const NametagVertex*>(vertexBufferLock(vertexBuffer, 0, span, 0x10 /* READONLY */));
+    const NtCpuBuffer* const vb = ntCpuBuffer(vertexBuffer);
+    const NtCpuBuffer* const ib = indexBuffer ? ntCpuBuffer(indexBuffer) : nullptr;
+    if (vb->data.count() < span || (ib && ib->data.count() < count))
+    {
+        logOnce("draw past its buffer", r.technique);
+        return;
+    }
+    const NametagVertex* const in = static_cast<const NametagVertex*>(ntVertexLock(vertexBuffer, 0, span, 0));
     const unsigned short* const indices =
-        indexBuffer ? static_cast<const unsigned short*>(
-                          indexBufferLock(indexBuffer, 0, count, 0x10 /* READONLY */))
-                    : nullptr;
+        ib ? static_cast<const unsigned short*>(ntIndexLock(indexBuffer, 0, count, 0)) : nullptr;
     static std::vector<draw2d::LayeredVertex> out;
     out.clear();
-    if (in && (!indexBuffer || indices))
     {
-        float fade[2], crossFade;
-        float colours[9 * 4];
-        p.floats("FadeOut", fade, 2);
-        p.floats("CrossFadeValue", &crossFade, 1);
-        p.floats("ColorArray", colours, 9 * 4);
-        static float transformations[64 * 4], alphas[64];
-        float aspectMul[4], arrowMult[4], arrowTrans[4], arrowRot[4], barTrans[4], iconRot[4];
-        float iconOffset[2], flash[4], aspectComp;
-        int colour1 = 0, colour2 = 0;
-        switch (kind)
-        {
-        case kName:
-            p.floats("TransformationArray", transformations, 64 * 4);
-            p.floats("AlphaArray", alphas, 64);
-            break;
-        case kArrow:
-            p.floats("AspectMul", aspectMul, 4);
-            p.floats(nullptr, arrowMult, 4, "fArrowMult");
-            p.floats("ArrowTransformation", arrowTrans, 4);
-            p.floats("ArrowRotation", arrowRot, 4);
-            break;
-        case kBar:
-        case kIcon:
-            p.floats("HealthBarTrans", barTrans, 4);
-            colour1 = p.integer("ColorIndex1");
-            colour2 = p.integer("ColorIndex2");
-            if (kind == kIcon)
-            {
-                p.floats("IconRotation", iconRot, 4);
-                p.floats("IconTexOffset", iconOffset, 2);
-                p.floats("IconFlashTexScaleOffset", flash, 4);
-                p.floats(nullptr, &aspectComp, 1, "fAspectComp");
-            }
-            break;
-        }
-
+        const float* const fade = r.fadeOut;
+        const float crossFade = r.crossFade;
+        const float* const colours = r.colours;
+        const float* const transformations = r.transformations;
+        const float* const alphas = r.alphas;
+        const float* const aspectMul = r.aspectMul;
+        const float* const arrowMult = r.arrowMult;
+        const float* const arrowTrans = r.arrowTrans;
+        const float* const arrowRot = r.arrowRot;
+        const float* const barTrans = r.barTrans;
+        const float* const iconRot = r.iconRot;
+        const float* const iconOffset = r.iconOffset;
+        const float* const flash = r.flash;
+        const float aspectComp = r.aspectComp;
+        const int colour1 = r.colour1, colour2 = r.colour2;
         out.resize(count);
         for (unsigned int i = 0; i < count; ++i)
         {
@@ -248,19 +264,15 @@ void draw(void* effect, void* vertexBuffer, void* indexBuffer, unsigned int tria
             o.colour = draw2d::packColour(colour[0], colour[1], colour[2], colour[3]);
         }
     }
-    if (indices)
-        indexBufferUnlock(indexBuffer);
-    if (in)
-        vertexBufferUnlock(vertexBuffer);
-    if (out.empty())
-        return;
 
     draw2d::Draw d;
+    d.name = "nametag";
     d.topology = gfx::Topology::triangleList;
     d.layeredVertices = out.data();
     d.vertexCount = static_cast<uint32_t>(out.size());
     d.flags = draw2d::kVertexColour | draw2d::kTexture | draw2d::kDepth;
-    d.gpuTexture = p.texture("TEXLAYER0");
+    d.blend = draw2d::alphaBlend();
+    d.gpuTexture = ::rendvk::texture::of(r.layer0);
     // psNametag and psNametag_healthbar sample points, the arrow and the icons bilinearly; no mips,
     // clamped.
     const gfx::Filter filter = kind == kName || kind == kBar ? gfx::Filter::nearest : gfx::Filter::linear;
@@ -271,20 +283,71 @@ void draw(void* effect, void* vertexBuffer, void* indexBuffer, unsigned int tria
     {
         // psNametag_healthbar: the empty bar (TEXLAYER1) where HealthValue < u, else the full one.
         d.layer2 = draw2d::Layer2::threshold;
-        p.floats("HealthValue", &d.layer2Mix, 1);
-        d.gpuTexture2 = p.texture("TEXLAYER1");
+        d.layer2Mix = r.healthValue;
+        d.gpuTexture2 = ::rendvk::texture::of(r.layer1);
     }
     else if (kind == kIcon)
     {
         // psNametag_icon: the icon and the flash icon (TEXLAYER1) mixed by CrossFadeValue.
         d.layer2 = draw2d::Layer2::lerp;
-        p.floats("CrossFadeValue", &d.layer2Mix, 1);
-        d.gpuTexture2 = p.texture("TEXLAYER1");
+        d.layer2Mix = r.crossFade;
+        d.gpuTexture2 = ::rendvk::texture::of(r.layer1);
     }
-    // As the renderer's draw wrappers do before the device draw: issue the state manager's deferred
-    // states (the pass's render states) so the helper sees them.
-    stateManagerPreDrawApply();
     draw2d::draw(d);
 }
 
 } // namespace nametagvk
+
+// The seams NameTagRendererDraw.inl calls (its D3D9 build defines them over the effect and device).
+inline void ntTechnique(dx9rend::Effect*, const char* name)
+{
+    nametagvk::g_record.technique = name;
+}
+inline void ntBegin(dx9rend::Effect*)
+{
+}
+inline void ntBeginPass(dx9rend::Effect*, unsigned int)
+{
+}
+inline void ntEnd(dx9rend::Effect*)
+{
+}
+inline void ntSetValue(dx9rend::Effect*, const char* name, const void* data, unsigned int count)
+{
+    nametagvk::set(name, data, count);
+}
+inline void ntSetInt(dx9rend::Effect*, const char* name, int value)
+{
+    if (std::strcmp(name, "ColorIndex1") == 0)
+        nametagvk::g_record.colour1 = value;
+    else if (std::strcmp(name, "ColorIndex2") == 0)
+        nametagvk::g_record.colour2 = value;
+    else
+        nametagvk::logOnce("parameter not kept", name);
+}
+inline void ntSetParam(dx9rend::ShaderParameter*, const char* name, const void* data, unsigned int count)
+{
+    nametagvk::set(name, data, count);
+}
+// The state manager's bracket: the draws set their own state.
+inline void ntStatePush()
+{
+}
+inline void ntStatePop()
+{
+}
+inline void ntBindStream(void*, unsigned int)
+{
+}
+inline void ntBindIndices(void*)
+{
+}
+inline void ntDrawQuad(dx9rend::Effect*, void* vertexBuffer)
+{
+    nametagvk::draw(vertexBuffer, 0, 2, 6);
+}
+inline void ntDrawIndexed(dx9rend::Effect*, void* vertexBuffer, void* indexBuffer, unsigned int triangles,
+                          unsigned int vertexCount)
+{
+    nametagvk::draw(vertexBuffer, indexBuffer, triangles, vertexCount);
+}

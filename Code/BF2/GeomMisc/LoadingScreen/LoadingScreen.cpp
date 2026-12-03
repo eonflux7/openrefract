@@ -10,6 +10,9 @@
 #include "../../RendDX9/ShaderParameter.h"
 #include "../../RendMisc/IRenderer.h"
 #include <new>
+#if defined(BF2_REND_VK)
+#include <cstdio>   // rend-rewrite: the M6.15 refusal log
+#endif
 
 namespace dice { namespace hfe {
 namespace dx9rend {
@@ -169,9 +172,29 @@ void LoadingScreen::releaseAll()
     // Shipped defect: released members remain published, so repeated teardown releases them again.
 }
 
+#if defined(BF2_REND_VK)
+// rend-rewrite M6.15: LoadingScreen's draws are not ported to the 2D helper, and no tested path reaches them;
+// in the Vulkan build each logs its name once and draws nothing.
+static bool rendVkRefused(const char* name)
+{
+    static int logged = 0;
+    if (logged < 16)
+    {
+        ++logged;
+        std::fprintf(stderr, "[rend-vk] %s: not drawn, not ported (M6.15)\n", name);
+        std::fflush(stderr);
+    }
+    return true;
+}
+#endif
+
 // PE 0x100A1DF0
 void LoadingScreen::draw()
 {
+#if defined(BF2_REND_VK)
+    if (rendVkRefused("dice::hfe::geom::LoadingScreen::draw"))
+        return;
+#endif
     using namespace dx9rend;
     stateManagerPush();
     const unsigned int rgb[3] = {255, 0, 0};

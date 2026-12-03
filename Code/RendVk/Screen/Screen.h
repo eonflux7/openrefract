@@ -51,17 +51,27 @@ gfx::Format depthFormat();
 // closed or on a device error.
 gfx::CommandList* begin();
 
+// The pass a frame user keeps open on the command list across its calls, so that consecutive draws
+// share one pass (the 2D helper's, M6.15; the D3D9 stand-in's until M6.18). holdPass ends the pass
+// held now, if any, and records `end` as the function that ends the caller's newly begun one;
+// endPass ends the held pass (anyone who records passes of their own calls it first); a holder
+// that ends its pass itself calls releasePass, which forgets it if `end` holds it.
+void holdPass(void (*end)());
+void endPass();
+void releasePass(void (*end)());
+
 // Records a pass on the swapchain image and the depth target that clears what is asked: the
-// colour (as given; the swapchain's values are gamma-space), depth to 1 and stencil to 0. Nothing
-// else may have a pass open on the command list.
+// colour (as given; the swapchain's values are gamma-space), depth to 1 and stencil to 0. Ends the
+// held pass first.
 void clear(bool colour, const gfx::Colour& value, bool depth, bool stencil);
 
-// Ends and presents the frame (gfx::Device::present), labelled for frame timing with `label`
-// (null for none). False on a device error.
+// Ends the held pass, then ends and presents the frame (gfx::Device::present), labelled for frame
+// timing with `label` (null for none). False on a device error.
 bool present(const char* label);
 
 // Reads the swapchain image as drawn so far into `rgb`: 3 bytes a pixel (red, green, blue), rows
-// tightly packed, waiting for the GPU. False when there is no frame or no image to read.
+// tightly packed, waiting for the GPU; ends the held pass first. False when there is no frame or no
+// image to read.
 bool readBack(std::vector<uint8_t>& rgb, uint32_t& width, uint32_t& height);
 
 // A display mode in pixels and Hz.

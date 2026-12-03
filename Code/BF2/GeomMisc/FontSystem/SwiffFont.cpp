@@ -1423,15 +1423,15 @@ void FontRenderer::init()
     m_u70 = 0;
     m_selectionFrame = 0;
 
-    const int prevPool = bufferManagerSwapPool(0);
+    const int prevPool = fontBufferSwapPool(0);
     for (int i = 0; i < 3; ++i)
-        m_vb[i] = bufferManagerCreateVertexBuffer(kFontRingVertices, 24, 0x208, "FONT_VBS");
-    m_selVb = bufferManagerCreateVertexBuffer(4, 12, 0x208, "FONTSELECTION");
-    bufferManagerSwapPool(prevPool);
+        m_vb[i] = fontBufferCreate(kFontRingVertices, 24, 0x208, "FONT_VBS");
+    m_selVb = fontBufferCreate(4, 12, 0x208, "FONTSELECTION");
+    fontBufferSwapPool(prevPool);
 
-    float* q = static_cast<float*>(vertexBufferLock(m_selVb, 0, 0, 0x2000));
+    float* q = static_cast<float*>(fontBufferLock(m_selVb, 0, 0, 0x2000));
     ::memcpy(q, kFontSelectionQuad, sizeof(kFontSelectionQuad));
-    vertexBufferUnlock(m_selVb);
+    fontBufferUnlock(m_selVb);
 }
 
 // PE 0x100A1470. A display starts a new run at the start of the current buffer; the lock and the
@@ -1454,7 +1454,7 @@ void FontRenderer::endFrame()
     if (m_selectionFrame && m_selectionFrame + 2 < m_frame)
         m_selectionFrame = 0;
     ++m_frame;
-    fxSetTexture(dx9rend::effectD3dxHandle(m_effect), paramGetHandle(m_paramTexture), 0);
+    fontUnbindTexture(m_effect, m_paramTexture);
 }
 
 // PE 0x100A1540. Any other name leaves the index unchanged.
@@ -1471,7 +1471,7 @@ void FontRenderer::advanceRing()
 {
     if (m_locked)
     {
-        dx9rend::vertexBufferUnlock(m_vb[m_vbIndex]);
+        fontBufferUnlock(m_vb[m_vbIndex]);
         m_locked = 0;
     }
     if (++m_vbIndex >= 3)
@@ -1481,7 +1481,7 @@ void FontRenderer::advanceRing()
     m_cursor = 0;
     m_start = 0;
     m_lockFrame = m_frame;
-    m_write = static_cast<FontVertex*>(dx9rend::vertexBufferLock(m_vb[m_vbIndex], 0, 0, 0x2000));
+    m_write = static_cast<FontVertex*>(fontBufferLock(m_vb[m_vbIndex], 0, 0, 0x2000));
     m_locked = 1;
 }
 
@@ -1490,10 +1490,10 @@ void FontRenderer::lockAt(unsigned int firstVertex)
 {
     if (m_locked)
     {
-        dx9rend::vertexBufferUnlock(m_vb[m_vbIndex]);
+        fontBufferUnlock(m_vb[m_vbIndex]);
         m_locked = 0;
     }
-    m_write = static_cast<FontVertex*>(dx9rend::vertexBufferLock(
+    m_write = static_cast<FontVertex*>(fontBufferLock(
         m_vb[m_vbIndex], firstVertex, kFontRingVertices - firstVertex, 0x1000));
     m_locked = 1;
     m_lockFrame = m_frame;
@@ -1505,7 +1505,7 @@ void FontRenderer::unlock()
 {
     if (m_locked)
     {
-        dx9rend::vertexBufferUnlock(m_vb[m_vbIndex]);
+        fontBufferUnlock(m_vb[m_vbIndex]);
         m_locked = 0;
     }
 }
@@ -1526,7 +1526,7 @@ void FontRenderer::onDeviceLost()
 {
     if (m_locked)
     {
-        dx9rend::vertexBufferUnlock(m_vb[m_vbIndex]);
+        fontBufferUnlock(m_vb[m_vbIndex]);
         m_locked = 0;
     }
 }
@@ -1537,10 +1537,10 @@ void FontRenderer::onDeviceReset()
 {
     if (m_selVb)
     {
-        float* q = static_cast<float*>(dx9rend::vertexBufferLock(m_selVb, 0, 0, 0x2000));
+        float* q = static_cast<float*>(fontBufferLock(m_selVb, 0, 0, 0x2000));
         if (q)
             ::memcpy(q, kFontSelectionQuad, sizeof(kFontSelectionQuad));
-        dx9rend::vertexBufferUnlock(m_selVb);
+        fontBufferUnlock(m_selVb);
     }
     if (m_effect)
     {
@@ -1574,16 +1574,16 @@ void FontRenderer::teardown()
     {
         if (m_vb[i])
         {
-            dx9rend::bufferManagerRemoveVertexBuffer(m_vb[i]);
+            fontBufferRemove(m_vb[i]);
             if (m_vb[i])                                   // the shipped re-read (0x100A1949)
-                dx9rend::vertexBufferRelease(m_vb[i]);
+                fontBufferRelease(m_vb[i]);
         }
         m_vb[i] = 0;
     }
     if (m_selVb)
-        dx9rend::bufferManagerRemoveVertexBuffer(m_selVb);
+        fontBufferRemove(m_selVb);
     if (m_selVb)
-        dx9rend::vertexBufferRelease(m_selVb);
+        fontBufferRelease(m_selVb);
     m_selVb = 0;
 }
 

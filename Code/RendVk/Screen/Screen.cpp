@@ -16,12 +16,16 @@ extern "C" __attribute__((weak)) void rendvk_release_device_objects();
 namespace rendvk {
 namespace {
 
-std::unique_ptr<gfx::Device> g_device;
+// Owned, deleted only by close(): a process that exits with the screen open (an input script ending
+// in a menu) must not destroy the device from a static destructor, after the Vulkan loader and its
+// layers have torn down.
+gfx::Device* g_device = nullptr;
 gfx::Texture g_depth;
 gfx::Format g_depthFormat = gfx::Format::undefined;
 uint32_t g_width = 0, g_height = 0;
 gfx::Buffer g_readback;
 uint64_t g_readbackSize = 0;
+void (*g_heldPass)() = nullptr;  // ends the pass held open (screen::holdPass)
 
 gfx::PresentMode presentMode(bool vsync)
 {
@@ -54,7 +58,7 @@ void makeDepth()
 
 gfx::Device* device()
 {
-    return g_device.get();
+    return g_device;
 }
 
 namespace screen {
@@ -66,7 +70,7 @@ bool open(const Desc& desc)
     gfx::DeviceDesc deviceDesc;
     deviceDesc.window = desc.window;
     deviceDesc.presentMode = presentMode(desc.vsync);
-    g_device = gfx::Device::create(deviceDesc);
+    g_device = gfx::Device::create(deviceDesc).release();
     if (!g_device)
     {
         std::fprintf(stderr, "[rend-vk] screen: no Vulkan device\n");
@@ -90,6 +94,7 @@ void close()
 {
     if (!g_device)
         return;
+    endPass();
     if (rendvk_release_device_objects)
         rendvk_release_device_objects();
     g_device->destroy(g_depth);
@@ -97,7 +102,8 @@ void close()
     g_depth = gfx::Texture();
     g_readback = gfx::Buffer();
     g_readbackSize = 0;
-    g_device.reset();
+    delete g_device;
+    g_device = nullptr;
 }
 
 bool reset(const Desc& desc)
@@ -133,8 +139,30 @@ gfx::CommandList* begin()
     return g_device ? g_device->beginFrame() : nullptr;
 }
 
+void holdPass(void (*end)())
+{
+    if (g_heldPass != end)
+        endPass();
+    g_heldPass = end;
+}
+
+void endPass()
+{
+    void (*end)() = g_heldPass;
+    g_heldPass = nullptr;
+    if (end)
+        end();
+}
+
+void releasePass(void (*end)())
+{
+    if (g_heldPass == end)
+        g_heldPass = nullptr;
+}
+
 void clear(bool colour, const gfx::Colour& value, bool depth, bool stencil)
 {
+    endPass();
     gfx::CommandList* cmd = begin();
     if (!cmd || (!colour && !depth && !stencil))
         return;
@@ -160,12 +188,14 @@ bool present(const char* label)
 {
     if (!g_device)
         return false;
+    endPass();
     g_device->setTimingLabel(label);
     return g_device->present();
 }
 
 bool readBack(std::vector<uint8_t>& rgb, uint32_t& width, uint32_t& height)
 {
+    endPass();
     gfx::CommandList* cmd = begin();
     if (!cmd)
         return false;

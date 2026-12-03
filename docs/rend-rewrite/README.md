@@ -48,8 +48,8 @@ touched; the engine's bone matrices are uploaded, and the meshes skinned in the 
 **Replaced.** The draw layer in `RendDX9/`: `DiceEffect`, `Effect`, `FXParameter`,
 `ShaderManager`, `Ra/` (shaders and permutations), `StateManager`, `RenderQueues`,
 `PostProductionFrameWork`, `BufferManager`, `TextureManager`, and the D3DX dependency. Until M6
-these are still built and partly run in the Vulkan flavour (the 2D halves read their parameters
-back from the retail effects; unported renderers fill the Ra queues); M6.14 to M6.18 remove
+these are still built and partly run in the Vulkan flavour (the loaders, and the 2D halves' textures
+until M6.16; unported renderers fill the Ra queues); M6.14 to M6.18 remove
 them, the D3D9 stand-in and the texture bridge from the build (PLAN.md).
 
 **Not touched.** The editor uses D3D9 directly and stays on `RendDX9`.
@@ -2296,12 +2296,16 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   units and the adapter both include. The sky's (M2.10): `Geom/SkyDomeDraw.inc`. Check the move by compiling
   the unit before and after and comparing the objects (when functions change order, their
   instructions, symbols and `.rodata`).
-- A 2D or immediate draw half keeps everything but the draw call: the effect's `Begin` and
-  passes, the state it sets through the state manager, its statistics. Before each draw it calls
-  `stateManagerPreDrawApply` as the renderer's draw wrappers do, so the deferred states reach the
-  stand-in, and then records the draw through `Code/RendVk/Draw2D/` (2D) with the D3D9 states the
-  stand-in holds (`bridge::DrawState`). Parameters the shader needs are read back from the effect,
-  and vertices that sit in a D3D9 vertex buffer are read back through a read-only lock. A queued
+- A 2D draw half (since M6.15) keeps the shipped body's logic but none of its D3D9 side: no state
+  manager, no effect `Begin` or parameters, no buffer-manager buffer. Where the shipped body sets
+  state or parameters, the shared unit calls a seam (`displayStates`, `ntSetValue`,
+  `uploadStateParams`, ...) whose D3D9 version, in the unit's own `.inc`, is the shipped statements
+  unchanged, and whose Vulkan version records the values in the half's own state; parameters an
+  effect keeps between draws stay kept the same way. The half then records its draw through
+  `Code/RendVk/Draw2D/` with that state given explicitly: blend, cull, alpha test and depth per draw,
+  and a current clip (viewport, scissor, Swiff's stencil masks, the colour writes) that the retail
+  layer sets where retail set that state. Its vertex and index buffers are CPU memory
+  (`draw2d::CpuBuffer`), locked as before and copied into the frame's memory at the draw. A queued
   draw half (M2.7) keeps its walk's CPU work and adds draws to our queue instead of render queue
   entries; no effect, state manager or D3D9 resource takes part.
 - `Code/RendVk/Scene/` is the 3D scene's frame (M2.3). `Scene.h` owns the scene targets (linear
@@ -2536,17 +2540,6 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   `Geom/SkyDome.cpp` (the flare draw's include, the D3D9 `drawFlare` kept in its `#else`) and
   `RendDX9/BF2Render.cpp` (the flare and glare headers; sky pass 2 does nothing, the flare having been
   drawn in the scene).
-- 2026-12-03: D3D9 out (M6.14 to M6.18). The removal is split into five tasks, each leaving the
-  build working: the renderer owns the device (the stand-in no longer creates or presents it), the 2D
-  halves set their own state, code-made textures are `gfx::Texture`s, loading creates no D3D9
-  resource and compiles no effect, and the link drops the stand-in. Retail files whose device side
-  moves (`RendDX9Init`, `BF2Render`) are replaced by a retail-layer adapter with their other bodies
-  shared through `.inc` files, as in M5 and M6.10, not given `#if BF2_REND_VK` arms. The goal is
-  link-clean: no D3D9 object, stand-in, forwarding layer, D3DX or effect compiler in the Vulkan
-  build, which compiles against our own `Platform/Gfx/D3D9Subset.h` and so needs no DXVK; the shared
-  retail headers keep their plain D3D types. The Vulkan build then needs no warm effect cache. The
-  debug and editor drawers log and refuse. Each task is checked on the scripts its paths reach;
-  every script runs at the link (owner decisions).
 
 ## How this is tracked
 
@@ -3063,4 +3056,24 @@ Newest last. A decision that replaces an earlier one says so.
   (owner decisions).
 - 2026-12-03: The session (M6.13) dropped: the owner tested networked play with bots by hand. The
   close keeps a single-player reload.
-
+- 2026-12-03: D3D9 out (M6.14 to M6.18). The removal is split into five tasks, each leaving the
+  build working: the renderer owns the device (the stand-in no longer creates or presents it), the 2D
+  halves set their own state, code-made textures are `gfx::Texture`s, loading creates no D3D9
+  resource and compiles no effect, and the link drops the stand-in. Retail files whose device side
+  moves (`RendDX9Init`, `BF2Render`) are replaced by a retail-layer adapter with their other bodies
+  shared through `.inc` files, as in M5 and M6.10, not given `#if BF2_REND_VK` arms. The goal is
+  link-clean: no D3D9 object, stand-in, forwarding layer, D3DX or effect compiler in the Vulkan
+  build, which compiles against our own `Platform/Gfx/D3D9Subset.h` and so needs no DXVK; the shared
+  retail headers keep their plain D3D types. The Vulkan build then needs no warm effect cache. The
+  debug and editor drawers log and refuse. Each task is checked on the scripts its paths reach;
+  every script runs at the link (owner decisions).
+- 2026-12-03: 2D state (M6.15). `Draw2D` keeps a small current clip: the target, the viewport, the
+  scissor and the stencil clip (off, writing mask N, inside mask N), which the retail layer sets
+  where retail sets the D3D9 state, so the fonts Swiff flushes keep its mask, scissor and viewport;
+  the blend, cull, alpha test and depth come with each draw. The shipped bodies that set D3D9 state
+  (Swiff's mask trio and display blocks, the movie's and loading screen's frame, `QuadDrawer`'s
+  flush) move into the Vulkan draw halves, keeping their order and side effects; the state manager
+  forwards nothing. The halves' vertex buffers become CPU rings of the same size (the font ring
+  reuses earlier frames' vertices), copied into the frame's memory at each draw. The loading screen
+  and `OverlayTexture` get draw halves if a script reaches them; `FSQuadDrawer`, with no native
+  caller after M6.10, logs and refuses (owner decisions).

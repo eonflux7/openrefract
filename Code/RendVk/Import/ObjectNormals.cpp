@@ -118,7 +118,7 @@ bool readBack(gfx::Texture texture, uint64_t bytes, std::vector<unsigned char>& 
     const gfx::Buffer readback = device->createBuffer(bd);
     if (!readback)
         return false;
-    bridge::endPass();
+    screen::endPass();
     gfx::CommandList* const cmd = device->beginFrame();
     bool ok = cmd && cmd->copyToBuffer(texture, 0, 0, readback) && device->finish();
     if (ok)

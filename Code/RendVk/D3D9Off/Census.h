@@ -4,11 +4,13 @@
 // Off unless BF2_REND_VK_CENSUS=<file> is set. The stand-in then records every draw, clear, copy
 // and render-target change, every texture and buffer creation and every lock, with the call stack
 // that reached it, the effect technique and pass in use (reported by the effect runtime through
-// rendvk_census_pass), and the render target or resource it concerns. Calls with the same stack,
-// technique and target form one path; each path keeps its call count per presented frame and the
-// bytes its calls created or locked. At exit, and every 1000 frames, the paths are written to the file,
-// with each stack as module offsets; tools/rendvk/census.py resolves the stacks and prints the
-// table.
+// rendvk_census_pass), and the render target or resource it concerns. Since M6.15 it also records
+// the state setters (render, sampler and stage states, viewport, scissor, transforms, shaders and
+// their constants, streams), without a target, to name who still sets D3D9 state. Calls with the
+// same stack, technique and target form one path; each path keeps its call count per presented
+// frame and the bytes its calls created or locked. At exit, and every 1000 frames, the paths are
+// written to the file, with each stack as module offsets; tools/rendvk/census.py resolves the
+// stacks and prints the table.
 #ifndef RENDVK_D3D9OFF_CENSUS_H
 #define RENDVK_D3D9OFF_CENSUS_H
 

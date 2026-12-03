@@ -99,7 +99,6 @@
             {
                 // No scene this frame (the window has no area, or no device): the frame clear, on the
                 // screen (M6.14).
-                ::rendvk::bridge::endPass();
                 ::rendvk::screen::clear(true, ::rendvk::gfx::Colour{0.0f, 0.0f, 0.0f, 0.0f}, true, true);
             }
 
@@ -245,7 +244,6 @@
                 ::rendvk::scene::end();
                 // The back buffer's depth and stencil for the overlays, on the screen (M6.14); the colour
                 // is the scene's.
-                ::rendvk::bridge::endPass();
                 ::rendvk::screen::clear(false, ::rendvk::gfx::Colour{0.0f, 0.0f, 0.0f, 0.0f}, true, true);
             }
             ::rendvk::scene::addCpuTime("world", std::chrono::duration<double, std::milli>(

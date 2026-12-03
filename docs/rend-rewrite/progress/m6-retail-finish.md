@@ -25,7 +25,7 @@ task can move as long as those come first.
 | M6.12 | [Video options](m6/12-video-options.md)                    | done   | M6.4, M6.6, M6.7, M6.11 |
 | M6.13 | [The session](m6/13-session.md)                            | dropped | M6.3                   |
 | M6.14 | [The renderer owns the device](m6/14-device.md)            | done   | M6.3, M6.10             |
-| M6.15 | [2D without D3D9 state](m6/15-2d-state.md)                 | todo   | M6.14                   |
+| M6.15 | [2D without D3D9 state](m6/15-2d-state.md)                 | done   | M6.14                   |
 | M6.16 | [Code-made textures](m6/16-textures.md)                    | todo   | M6.14                   |
 | M6.17 | [Load paths off the draw layer](m6/17-load-paths.md)       | todo   | M6.14                   |
 | M6.18 | [The link without D3D9](m6/18-link.md)                     | todo   | M6.15 to M6.17          |
@@ -80,6 +80,10 @@ Owner decisions of 2026-12-01, after M6.1's census. The full entries, dated, are
    `#if` arms; link-clean, with the Vulkan build on our own `D3D9Subset.h` and no DXVK, the shared
    headers keeping their D3D types; no warm effect cache for rend-vk; the debug drawers log and
    refuse; each task checked on the scripts its paths reach, every script only at the link.
+10. **2D state** (settled before M6.15, 2026-12-03): a current clip in `Draw2D` (target, viewport,
+   scissor, stencil clip) set by the retail layer, the rest per draw; the shipped state-setting bodies
+   moved into the Vulkan draw halves; CPU vertex rings copied into the frame's memory; the loading
+   screen and `OverlayTexture` ported if reached, `FSQuadDrawer` refused.
 
 ## Notes
 

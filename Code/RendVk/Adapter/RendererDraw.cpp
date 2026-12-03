@@ -163,7 +163,6 @@ bool rendererBeginScene(const unsigned int* clearRgb, bool doClear)
             green = *statsByte(b, 916);
             blue = *reinterpret_cast<unsigned int*>(statsByte(b, 920)) & 0xFF;
         }
-        ::rendvk::bridge::endPass();
         ::rendvk::screen::clear(true, ::rendvk::gfx::Colour{red / 255.0f, green / 255.0f, blue / 255.0f, 0.0f}, true, true);
     }
 
@@ -182,7 +181,7 @@ bool rendererEndScene()
     if (geom::g_DebugTextWriterManager)
         geom::debugTextWriterManagerDraw(geom::g_DebugTextWriterManager);
 
-    ::rendvk::bridge::endPass();
+    ::rendvk::screen::endPass();
 
     const bool capture = b->screenDumpRequest != 0;
     b->framePresented = 0;

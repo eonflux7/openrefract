@@ -19,6 +19,9 @@
 #include <cmath>
 #include <cstring>
 #include <set>
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Draw2D/Draw2D.h"   // rend-rewrite: the CPU buffers (NameTagBuffers.inc)
+#endif
 
 namespace dice {
 namespace hfe {
@@ -68,6 +71,54 @@ float fontPortedDrawToTexture(IBase* font, dx9rend::EngineTexture* target, POINT
                               const std::string& text, bool fromSystemMemory);
 
 namespace {
+
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Hud/NameTagBuffers.inc"   // rend-rewrite: the buffers in CPU memory
+#else
+// The buffer manager's calls as the name tags make them, here and in NameTagRendererDraw.inl, so
+// that the rend-rewrite Vulkan build can keep its buffers in CPU memory (RendVk/Hud/NameTagBuffers.inc).
+inline void* ntCreateVertexBuffer(unsigned int count, unsigned int stride, unsigned int usage,
+                                  const char* name)
+{
+    return dx9rend::bufferManagerCreateVertexBuffer(count, stride, usage, name);
+}
+inline void* ntCreateIndexBuffer(unsigned int count, unsigned int usage, unsigned int format)
+{
+    return dx9rend::bufferManagerCreateIndexBuffer(count, usage, format);
+}
+inline void* ntVertexLock(void* vb, unsigned int first, unsigned int count, unsigned int flags)
+{
+    return dx9rend::vertexBufferLock(vb, first, count, flags);
+}
+inline void ntVertexUnlock(void* vb)
+{
+    dx9rend::vertexBufferUnlock(vb);
+}
+inline void ntVertexRelease(void* vb)
+{
+    dx9rend::vertexBufferRelease(vb);
+}
+inline int ntVertexReleaseReference(void* vb)
+{
+    return dx9rend::vertexBufferReleaseReference(vb);
+}
+inline void ntRemoveVertexBuffer(void* vb)
+{
+    dx9rend::bufferManagerRemoveVertexBuffer(vb);
+}
+inline void* ntIndexLock(void* ib, unsigned int first, unsigned int count, unsigned int flags)
+{
+    return dx9rend::indexBufferLock(ib, first, count, flags);
+}
+inline void ntIndexUnlock(void* ib)
+{
+    dx9rend::indexBufferUnlock(ib);
+}
+inline void ntIndexRelease(void* ib)
+{
+    dx9rend::indexBufferRelease(ib);
+}
+#endif
 
 inline IDirect3DDevice9* device()
 {
@@ -127,10 +178,10 @@ void releaseIconResources(NametagIcon& icon)
     }
     if (icon.vertexBuffer)
     {
-        const int remaining = dx9rend::vertexBufferReleaseReference(icon.vertexBuffer);
+        const int remaining = ntVertexReleaseReference(icon.vertexBuffer);
         // Likewise the BufferManager's tracking-set reference (sub_100119A0).
         if (remaining != 0)
-            dx9rend::bufferManagerRemoveVertexBuffer(icon.vertexBuffer);
+            ntRemoveVertexBuffer(icon.vertexBuffer);
     }
 }
 
@@ -190,7 +241,7 @@ NameTagRenderer::~NameTagRenderer()
     if (s_arrowTexture)
         releaseTexture(s_arrowTexture);
     if (m_arrowVertexBuffer)
-        dx9rend::vertexBufferRelease(m_arrowVertexBuffer);
+        ntVertexRelease(m_arrowVertexBuffer);
     if (m_stagingTexture)
         releaseTexture(m_stagingTexture);
     if (s_fadeOut)
@@ -202,9 +253,9 @@ NameTagRenderer::~NameTagRenderer()
     if (s_transformationArray)
         s_transformationArray->release();
     if (m_indexBuffer)
-        dx9rend::indexBufferRelease(m_indexBuffer);
+        ntIndexRelease(m_indexBuffer);
     if (m_vertexBuffer)
-        dx9rend::vertexBufferRelease(m_vertexBuffer);
+        ntVertexRelease(m_vertexBuffer);
     if (m_nameTexture)
         releaseTexture(m_nameTexture);
     if (s_texLayer0)
@@ -225,7 +276,7 @@ NameTagRenderer::~NameTagRenderer()
                 if (released.find(it->second.texture) == released.end())
                 {
                     if (it->second.vertexBuffer)
-                        dx9rend::vertexBufferRelease(it->second.vertexBuffer);
+                        ntVertexRelease(it->second.vertexBuffer);
                     if (it->second.texture)
                         releaseTexture(it->second.texture);
                     released.insert(it->second.texture);
@@ -239,7 +290,7 @@ NameTagRenderer::~NameTagRenderer()
                     releaseTexture(it->second.empty.texture);
                 // The bar's two halves share one vertex buffer; only the first copy is released.
                 if (it->second.full.vertexBuffer)
-                    dx9rend::vertexBufferRelease(it->second.full.vertexBuffer);
+                    ntVertexRelease(it->second.full.vertexBuffer);
             }
         }
 
@@ -345,18 +396,18 @@ void NameTagRenderer::onRenderPathActivated(int path)
     dx9rend::textureUnlock(m_stagingTexture, lock);
 
     // the buffers: IB, the slot VB, the arrow VB, in that order
-    m_indexBuffer = dx9rend::bufferManagerCreateIndexBuffer(
+    m_indexBuffer = ntCreateIndexBuffer(
         static_cast<unsigned int>(m_slotCount * 12), D3DUSAGE_WRITEONLY, D3DFMT_INDEX16);
-    m_vertexBuffer = dx9rend::bufferManagerCreateVertexBuffer(
+    m_vertexBuffer = ntCreateVertexBuffer(
         static_cast<unsigned int>(m_slotCount * 8), sizeof(NametagVertex), D3DUSAGE_WRITEONLY,
         "NametagRenderer");
-    m_arrowVertexBuffer = dx9rend::bufferManagerCreateVertexBuffer(
+    m_arrowVertexBuffer = ntCreateVertexBuffer(
         6, sizeof(NametagVertex), D3DUSAGE_WRITEONLY, "NametagRenderer");
 
     // Two quads per slot: (i, i+1, i+2), (i+1, i+2, i+3), then the same for i+4. The bound is re-read
     // from m_slotCount every pass, and the loop re-tests the pointer - the rotated `p && i < n` form.
     unsigned short* indices = static_cast<unsigned short*>(
-        dx9rend::indexBufferLock(m_indexBuffer, 0, 0, 0));
+        ntIndexLock(m_indexBuffer, 0, 0, 0));
     for (int base = 0; indices != 0 && base < m_slotCount * 8; base += 8)
     {
         *indices++ = static_cast<unsigned short>(base);
@@ -372,15 +423,15 @@ void NameTagRenderer::onRenderPathActivated(int path)
         *indices++ = static_cast<unsigned short>(base + 6);
         *indices++ = static_cast<unsigned short>(base + 7);
     }
-    dx9rend::indexBufferUnlock(m_indexBuffer);
+    ntIndexUnlock(m_indexBuffer);
 
     // The arrow: the unit quad, positions and UVs only - the four blendindices shorts of these six
     // vertices are never written (drawArrows fills slot and colours per item before each draw).
     NametagVertex* const arrow = static_cast<NametagVertex*>(
-        dx9rend::vertexBufferLock(m_arrowVertexBuffer, 0, 0, 0));
+        ntVertexLock(m_arrowVertexBuffer, 0, 0, 0));
     if (arrow)
         fillFullQuad(arrow, 1.0f, 1.0f);
-    dx9rend::vertexBufferUnlock(m_arrowVertexBuffer);
+    ntVertexUnlock(m_arrowVertexBuffer);
 
     // The whole 64-record block, then every vertex's blendindices.x = its slot (for m_slotCount
     // slots; the rest stay 0).
@@ -617,10 +668,10 @@ void NameTagRenderer::setTexture(int key, int count, const std::string& textureN
     if (key == kRankIconKey || key == kTargetIconKey)
         dx9rend::textureManagerSwapManaged(savedManaged);
 
-    void* const vertexBuffer = dx9rend::bufferManagerCreateVertexBuffer(
+    void* const vertexBuffer = ntCreateVertexBuffer(
         6, sizeof(NametagVertex), D3DUSAGE_WRITEONLY, "NametagRenderer");
     NametagVertex* const v =
-        static_cast<NametagVertex*>(dx9rend::vertexBufferLock(vertexBuffer, 0, 0, 0));
+        static_cast<NametagVertex*>(ntVertexLock(vertexBuffer, 0, 0, 0));
 
     const float invHalfWidth =
         1.0f / (dx9rend::rendererGetRenderView()->getViewport()[2] * 0.5f);
@@ -651,7 +702,7 @@ void NameTagRenderer::setTexture(int key, int count, const std::string& textureN
         setVertex(v[4],  halfWidth, -halfHeight, 0.0f, u1, v1);
         setVertex(v[5], -halfWidth, -halfHeight, 0.0f, u0, v1);
     }
-    dx9rend::vertexBufferUnlock(vertexBuffer);
+    ntVertexUnlock(vertexBuffer);
 
     if (count == 0)
     {
@@ -696,10 +747,10 @@ void NameTagRenderer::createBar(int key, const std::string& fullTextureName,
         static_cast<dx9rend::EngineTexture*>(dx9rend::textureManagerGetTexture(fullTextureName));
     dx9rend::EngineTexture* const emptyTexture =
         static_cast<dx9rend::EngineTexture*>(dx9rend::textureManagerGetTexture(emptyTextureName));
-    void* const vertexBuffer = dx9rend::bufferManagerCreateVertexBuffer(
+    void* const vertexBuffer = ntCreateVertexBuffer(
         6, sizeof(NametagVertex), D3DUSAGE_WRITEONLY, "NametagRenderer");
     NametagVertex* const v =
-        static_cast<NametagVertex*>(dx9rend::vertexBufferLock(vertexBuffer, 0, 0, 0));
+        static_cast<NametagVertex*>(ntVertexLock(vertexBuffer, 0, 0, 0));
 
     const float invHalfWidth =
         1.0f / (dx9rend::rendererGetRenderView()->getViewport()[2] * 0.5f);
@@ -709,7 +760,7 @@ void NameTagRenderer::createBar(int key, const std::string& fullTextureName,
     const float invHalfHeight = 1.0f / (viewport[3] * 0.5f);
     const float halfHeight = invHalfHeight * (static_cast<float>(bottom - top) * 0.5f);
     fillFullQuad(v, halfWidth, halfHeight);
-    dx9rend::vertexBufferUnlock(vertexBuffer);
+    ntVertexUnlock(vertexBuffer);
 
     NametagBar bar;
     bar.full.texture       = fullTexture;

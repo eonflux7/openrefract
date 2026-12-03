@@ -1,0 +1,23 @@
+# rend-rewrite 2D check (M6.15): the intro movies (FSMoviePlayer), which no other script plays. A
+# capture in each of the first three; Escape skips the long intro to the welcome movie, and the
+# login page after it is captured too. The console does not open in the menu, so the console overlay
+# (OverlayTexture) stays unreached. 1920x1080 window. Format: docs/macos-c-input-script.md.
+#
+# tools/rendvk/run.py reads these:
+#@ intros
+#@ suite features
+timeout 200
+wait-log EA.bik
+wait-ms 1500
+capture movie-ea
+wait-log dice.bik
+wait-ms 1500
+capture movie-dice
+wait-log intro.bik
+wait-ms 3000
+capture movie-intro
+key escape
+wait-log welcome.bik
+wait-ms 4000
+capture login
+end

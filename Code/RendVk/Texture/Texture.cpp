@@ -59,7 +59,7 @@ TextureLockRecord* textureLockGpu(EngineTexture* tex, TextureLockRecord* rec)
     bd.name = "texture lock readback";
     const gfx::Buffer readback = device->createBuffer(bd);
     const uint32_t layer = rec->face == 0x7FFFFFFF ? 0 : rec->face;
-    ::rendvk::bridge::endPass();
+    ::rendvk::screen::endPass();
     gfx::CommandList* const cmd = device->beginFrame();
     // A format the load expanded (texture::expandsTo8) is packed back into the D3D9 format the
     // caller reads: two bytes a texel, in the first half of the level.

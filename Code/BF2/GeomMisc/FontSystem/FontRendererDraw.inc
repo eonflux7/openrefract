@@ -1,6 +1,38 @@
-// The FontRenderer draw calls, moved out of SwiffFont.cpp unchanged and included by it after the
-// class, so that the rend-rewrite Vulkan build can include its own draw half
-// (Code/RendVk/Font/FontRendererDraw.inc) in their place. Not a translation unit of its own.
+// The FontRenderer draw calls and its buffer and texture seams, moved out of SwiffFont.cpp unchanged
+// and included by it after the class, so that the rend-rewrite Vulkan build can include its own draw
+// half (Code/RendVk/Font/FontRendererDraw.inc) in their place. Not a translation unit of its own.
+
+// The buffer manager's calls, as the renderer's bodies make them.
+int fontBufferSwapPool(int pool)
+{
+    return dx9rend::bufferManagerSwapPool(pool);
+}
+void* fontBufferCreate(unsigned int count, unsigned int stride, unsigned int usage, const char* name)
+{
+    return dx9rend::bufferManagerCreateVertexBuffer(count, stride, usage, name);
+}
+void* fontBufferLock(void* vb, unsigned int first, unsigned int count, unsigned int flags)
+{
+    return dx9rend::vertexBufferLock(vb, first, count, flags);
+}
+void fontBufferUnlock(void* vb)
+{
+    dx9rend::vertexBufferUnlock(vb);
+}
+void fontBufferRemove(void* vb)
+{
+    dx9rend::bufferManagerRemoveVertexBuffer(vb);
+}
+void fontBufferRelease(void* vb)
+{
+    dx9rend::vertexBufferRelease(vb);
+}
+
+// endFrame's TEXTURE unbind.
+void fontUnbindTexture(void* effect, void* paramTexture)
+{
+    fxSetTexture(dx9rend::effectD3dxHandle(effect), paramGetHandle(paramTexture), 0);
+}
 
 // PE 0x100A19C0
 void FontRenderer::drawSelection(const float* matrix)

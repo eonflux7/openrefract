@@ -76,9 +76,6 @@ void  rendererDrawPrimitive(unsigned int primCount, unsigned int type,
 void  rendererDrawIndexedPrimitive(unsigned int primCount, unsigned int type, int baseVertex,
                                    unsigned int minIndex, unsigned int numVertices,
                                    unsigned int startIndex);
-#if defined(BF2_REND_VK)
-void* effectD3dxHandle(void* effect);                            // rend-rewrite: nametagvk::draw
-#endif
 
 } // namespace dx9rend
 
@@ -94,6 +91,76 @@ extern IBase* g_NametagManager;
 // INametagManager slots the image calls.
 
 namespace {
+
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Hud/NameTagDraw.inc"     // rend-rewrite: the Vulkan draw half
+#else
+// The effect, state and device calls of the draw functions below, so that the rend-rewrite Vulkan
+// build can record the parameters and draw through its 2D helper in their place
+// (RendVk/Hud/NameTagDraw.inc). The buffer calls are NameTagRenderer.cpp's (ntVertexLock, ...).
+inline void ntTechnique(dx9rend::Effect* effect, const char* name)
+{
+    dx9rend::effectSetTechniqueByName(effect, std::string(name));
+}
+inline void ntBegin(dx9rend::Effect* effect)
+{
+    dx9rend::effectBegin(effect);
+}
+inline void ntBeginPass(dx9rend::Effect* effect, unsigned int pass)
+{
+    dx9rend::effectBeginPass(effect, pass);
+}
+inline void ntEnd(dx9rend::Effect* effect)
+{
+    dx9rend::effectEnd(effect);
+}
+// A parameter looked up by name (Effect::getShaderParameterBorrowed), then given its value.
+inline void ntSetValue(dx9rend::Effect* effect, const char* name, const void* data, unsigned int count)
+{
+    dx9rend::effectGetShaderParameterBorrowedTyped(effect, std::string(name))->setValue(data, count);
+}
+inline void ntSetInt(dx9rend::Effect* effect, const char* name, int value)
+{
+    dx9rend::effectGetShaderParameterBorrowedTyped(effect, std::string(name))->setInt(value);
+}
+// One of the renderer's own parameter handles (s_colorArray, s_texLayer0, ...), named for the
+// Vulkan half.
+inline void ntSetParam(dx9rend::ShaderParameter* parameter, const char*, const void* data,
+                       unsigned int count)
+{
+    parameter->setValue(data, count);
+}
+inline void ntStatePush()
+{
+    dx9rend::stateManagerPush();
+}
+inline void ntStatePop()
+{
+    dx9rend::stateManagerPop();
+}
+inline void ntBindStream(void* vertexBuffer, unsigned int stream)
+{
+    dx9rend::vertexBufferBindStream(vertexBuffer, stream);
+}
+inline void ntBindIndices(void* indexBuffer)
+{
+    dx9rend::indexBufferBind(indexBuffer);
+}
+
+// The device draw of two triangles from vertex 0 of `vertexBuffer`, just bound.
+inline void ntDrawQuad(dx9rend::Effect*, void*)
+{
+    dx9rend::rendererDrawPrimitive(2, D3DPT_TRIANGLELIST, 0);
+}
+
+// The device draw of `triangles` triangles through `indexBuffer` from index 0 over `vertexCount`
+// vertices of `vertexBuffer`, both just bound.
+inline void ntDrawIndexed(dx9rend::Effect*, void*, void*, unsigned int triangles,
+                          unsigned int vertexCount)
+{
+    dx9rend::rendererDrawIndexedPrimitive(triangles, D3DPT_TRIANGLELIST, 0, 0u, vertexCount, 0u);
+}
+#endif
 
 
 // The item fields this closure reads are NametagItem's typed members (NametagManager.h); the
@@ -223,16 +290,14 @@ void ntSetFadeOutA(dx9rend::Effect* effect, double itemFadeDistance, float start
         const double scale = 1.0f / (itemFadeDistance - itemStart);
         fadeOut[0] = static_cast<float>(scale);
         fadeOut[1] = static_cast<float>(-(scale * itemStart));
-        dx9rend::effectGetShaderParameterBorrowedTyped(effect, std::string("FadeOut"))
-            ->setValue(fadeOut, 0);
+        ntSetValue(effect, "FadeOut", fadeOut, 0);
     }
     else
     {
         const float scale = 1.0f / (end - start);
         fadeOut[0] = scale;
         fadeOut[1] = -(scale * start);
-        dx9rend::effectGetShaderParameterBorrowedTyped(effect, std::string("FadeOut"))
-            ->setValue(fadeOut, 0);
+        ntSetValue(effect, "FadeOut", fadeOut, 0);
     }
 }
 
@@ -245,16 +310,14 @@ void ntSetFadeOutB(dx9rend::Effect* effect, double itemFadeDistance, float start
         const double range = itemFadeDistance - itemStart;
         fadeOut[0] = static_cast<float>(1.0f / range);
         fadeOut[1] = static_cast<float>(-1.0f / range * itemStart);
-        dx9rend::effectGetShaderParameterBorrowedTyped(effect, std::string("FadeOut"))
-            ->setValue(fadeOut, 0);
+        ntSetValue(effect, "FadeOut", fadeOut, 0);
     }
     else
     {
         const float range = end - start;
         fadeOut[0] = 1.0f / range;
         fadeOut[1] = -1.0f / range * start;
-        dx9rend::effectGetShaderParameterBorrowedTyped(effect, std::string("FadeOut"))
-            ->setValue(fadeOut, 0);
+        ntSetValue(effect, "FadeOut", fadeOut, 0);
     }
 }
 
@@ -269,38 +332,6 @@ typedef std::map<int, world::IPlayerControlObject*> NtSeatMap;
 NtSeatMap ntCopySeats(world::IPlayerControlObject* pco)
 {
     return NtSeatMap(*pco->getPcos());                                   // +0x60
-}
-
-#if defined(BF2_REND_VK)
-#include "../../RendVk/Hud/NameTagDraw.inc"     // rend-rewrite: nametagvk::draw, used by ntDrawQuad
-#endif
-
-// The device draw of two triangles from vertex 0 of `vertexBuffer`, just bound. In the Vulkan build,
-// the name tags' own draw (rend-rewrite M6.3), which reads the effect and the buffer back.
-inline void ntDrawQuad(dx9rend::Effect* effect, void* vertexBuffer)
-{
-#if defined(BF2_REND_VK)
-    nametagvk::draw(effect, vertexBuffer, 0, 2, 6);
-#else
-    (void)effect;
-    (void)vertexBuffer;
-    dx9rend::rendererDrawPrimitive(2, D3DPT_TRIANGLELIST, 0);
-#endif
-}
-
-// The device draw of `triangles` triangles through `indexBuffer` from index 0 over `vertexCount`
-// vertices of `vertexBuffer`, both just bound; likewise the name tags' own in the Vulkan build.
-inline void ntDrawIndexed(dx9rend::Effect* effect, void* vertexBuffer, void* indexBuffer,
-                          unsigned int triangles, unsigned int vertexCount)
-{
-#if defined(BF2_REND_VK)
-    nametagvk::draw(effect, vertexBuffer, indexBuffer, triangles, vertexCount);
-#else
-    (void)effect;
-    (void)vertexBuffer;
-    (void)indexBuffer;
-    dx9rend::rendererDrawIndexedPrimitive(triangles, D3DPT_TRIANGLELIST, 0, 0u, vertexCount, 0u);
-#endif
 }
 
 // The s_icons / s_bars keys this closure looks up: values of the console enum "NametagItemIDs"
@@ -334,7 +365,7 @@ void NameTagRenderer::draw()
     if (!ntViewingPlayer())
         return;
 
-    dx9rend::stateManagerPush();
+    ntStatePush();
     uploadSlots();
     drawNames();
     if (!ntManager()->isDemoPlayback())                              // +0x68, `test al,al`
@@ -345,7 +376,7 @@ void NameTagRenderer::draw()
         drawAmmoBars();
         drawIcons();
     }
-    dx9rend::stateManagerPop();
+    ntStatePop();
 }
 
 
@@ -371,11 +402,11 @@ void NameTagRenderer::uploadSlots()
 {
     if (!m_dirty)
         return;
-    void* const vertices = dx9rend::vertexBufferLock(m_vertexBuffer, 0, 0, 0);
+    void* const vertices = ntVertexLock(m_vertexBuffer, 0, 0, 0);
     if (vertices)
         std::memcpy(vertices, m_slots,
                     static_cast<unsigned int>(m_slotCount * static_cast<int>(sizeof(NametagSlotRecord))));
-    dx9rend::vertexBufferUnlock(m_vertexBuffer);
+    ntVertexUnlock(m_vertexBuffer);
     m_dirty = 0;
 }
 
@@ -385,31 +416,29 @@ void NameTagRenderer::uploadSlots()
 // PE 0x101B0750
 void NameTagRenderer::drawNames()
 {
-    dx9rend::effectSetTechniqueByName(s_effect, std::string("nametag"));   // result dropped
-    dx9rend::effectBegin(s_effect);
-    dx9rend::effectBeginPass(s_effect, 0);
+    ntTechnique(s_effect, "nametag");   // result dropped
+    ntBegin(s_effect);
+    ntBeginPass(s_effect, 0);
 
     float fadeOut[2];
     fadeOut[0] = 0.001f;
     fadeOut[1] = -2.0f;
-    dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("FadeOut"))
-        ->setValue(fadeOut, 0);
-    dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("CrossFadeValue"))
-        ->setValue(&NametagManager::s_pulse, 0);
+    ntSetValue(s_effect, "FadeOut", fadeOut, 0);
+    ntSetValue(s_effect, "CrossFadeValue", &NametagManager::s_pulse, 0);
 
-    s_colorArray->setValue(ntManager()->getColors(m_type),
+    ntSetParam(s_colorArray, "ColorArray", ntManager()->getColors(m_type),
                            static_cast<unsigned int>(m_colorCount));             // +0x34
-    s_transformationArray->setValue(ntManager()->getTransformations(m_type),
+    ntSetParam(s_transformationArray, "TransformationArray", ntManager()->getTransformations(m_type),
                                     static_cast<unsigned int>(m_slotCount));     // +0x38
-    s_texLayer0->setValue(m_nameTexture, 0);
-    s_alphaArray->setValue(ntManager()->getAlphaArray(m_type),
+    ntSetParam(s_texLayer0, "TEXLAYER0", m_nameTexture, 0);
+    ntSetParam(s_alphaArray, "AlphaArray", ntManager()->getAlphaArray(m_type),
                            static_cast<unsigned int>(m_slotCount));              // +0x3C
 
-    dx9rend::vertexBufferBindStream(m_vertexBuffer, 0);
-    dx9rend::indexBufferBind(m_indexBuffer);
+    ntBindStream(m_vertexBuffer, 0);
+    ntBindIndices(m_indexBuffer);
     ntDrawIndexed(s_effect, m_vertexBuffer, m_indexBuffer, static_cast<unsigned int>(m_slotCount * 4),
                   static_cast<unsigned int>(m_slotCount * 8));
-    dx9rend::effectEnd(s_effect);
+    ntEnd(s_effect);
 }
 
 
@@ -418,13 +447,13 @@ void NameTagRenderer::drawNames()
 
 void NameTagRenderer::drawArrows()
 {
-    dx9rend::effectSetTechniqueByName(s_effect, std::string("nametag_arrow"));
+    ntTechnique(s_effect, "nametag_arrow");
     if (ntItems().size() == 0)                                       // `cmp [eax+8],0; jbe`
         return;
 
-    dx9rend::effectBegin(s_effect);
-    dx9rend::effectBeginPass(s_effect, 0);
-    s_texLayer0->setValue(s_arrowTexture, 0);
+    ntBegin(s_effect);
+    ntBeginPass(s_effect, 0);
+    ntSetParam(s_texLayer0, "TEXLAYER0", s_arrowTexture, 0);
 
     dx9rend::IRenderView* const heightView = ntRenderer()->getRenderViewDup();   // +0x50
     dx9rend::IRenderView* const widthView  = ntRenderer()->getRenderViewDup();   // +0x50 again
@@ -435,8 +464,7 @@ void NameTagRenderer::drawArrows()
     aspectMul[0] = static_cast<float>(dx9rend::textureDims(s_arrowTexture)[0]) / widthViewport[2];
     aspectMul[2] = 1.0f;
     aspectMul[3] = 1.0f;
-    dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("AspectMul"))
-        ->setValue(aspectMul, 0);
+    ntSetValue(s_effect, "AspectMul", aspectMul, 0);
 
     const NtItemMap& items = ntItems();                              // the second getItems call
     for (NtItemMap::const_iterator it = items.begin(); it != items.end(); ++it)
@@ -457,14 +485,12 @@ void NameTagRenderer::drawArrows()
         arrowRotation[3] = rotation.m[5];                            // _22
         const Vec4 arrowTransformation = ntTransformations(m_type)[item.m_slot];
 
-        dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("ArrowRotation"))
-            ->setValue(arrowRotation, 0);
-        dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("ArrowTransformation"))
-            ->setValue(&arrowTransformation, 0);
+        ntSetValue(s_effect, "ArrowRotation", arrowRotation, 0);
+        ntSetValue(s_effect, "ArrowTransformation", &arrowTransformation, 0);
         ntSetFadeOutA(s_effect, item.m_viewDistance, m_fadeStart, m_fadeEnd);
 
         NametagVertex* const vertices =
-            static_cast<NametagVertex*>(dx9rend::vertexBufferLock(m_arrowVertexBuffer, 0, 0, 0));
+            static_cast<NametagVertex*>(ntVertexLock(m_arrowVertexBuffer, 0, 0, 0));
         if (vertices)
         {
             // The item is re-read for every vertex, as the image does.
@@ -477,11 +503,11 @@ void NameTagRenderer::drawArrows()
                                                              : item.m_colorIndex);
             }
         }
-        dx9rend::vertexBufferUnlock(m_arrowVertexBuffer);
-        dx9rend::vertexBufferBindStream(m_arrowVertexBuffer, 0);
+        ntVertexUnlock(m_arrowVertexBuffer);
+        ntBindStream(m_arrowVertexBuffer, 0);
         ntDrawQuad(s_effect, m_arrowVertexBuffer);
     }
-    dx9rend::effectEnd(s_effect);
+    ntEnd(s_effect);
 }
 
 
@@ -513,19 +539,17 @@ void NameTagRenderer::drawHealthBars()
         return;
 
     const NtItemMap& items = ntItems();
-    dx9rend::effectSetTechniqueByName(s_effect, std::string("nametag_healthbar"));
+    ntTechnique(s_effect, "nametag_healthbar");
     if (s_bars.size() == 0)                                          // dword_102670B8, `jbe`
         return;
     const BarMap::iterator bar = s_bars.find(kICHealthBar);          // unchecked
 
-    dx9rend::effectBegin(s_effect);
-    dx9rend::effectBeginPass(s_effect, 0);
-    s_texLayer0->setValue(bar->second.full.texture, 0);
-    s_texLayer1->setValue(bar->second.empty.texture, 0);
-    dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("ColorIndex1"))
-        ->setInt(0);
-    dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("ColorIndex2"))
-        ->setInt(0);
+    ntBegin(s_effect);
+    ntBeginPass(s_effect, 0);
+    ntSetParam(s_texLayer0, "TEXLAYER0", bar->second.full.texture, 0);
+    ntSetParam(s_texLayer1, "TEXLAYER1", bar->second.empty.texture, 0);
+    ntSetInt(s_effect, "ColorIndex1", 0);
+    ntSetInt(s_effect, "ColorIndex2", 0);
 
     for (NtItemMap::const_iterator it = items.begin(); it != items.end(); ++it)
     {
@@ -561,16 +585,13 @@ void NameTagRenderer::drawHealthBars()
         const int fillRange = bar->second.fillEnd - fillStart;
         translation.y = translation.y - invHalfHeight * 16.0f;
         float healthValue = (fillRange * health + fillStart) / bar->second.width;
-        dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("HealthValue"))
-            ->setValue(&healthValue, 0);
-        dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("HealthBarTrans"))
-            ->setValue(&translation, 0);
-        dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("CrossFadeValue"))
-            ->setValue(&NametagManager::s_pulse, 0);
+        ntSetValue(s_effect, "HealthValue", &healthValue, 0);
+        ntSetValue(s_effect, "HealthBarTrans", &translation, 0);
+        ntSetValue(s_effect, "CrossFadeValue", &NametagManager::s_pulse, 0);
         ntSetFadeOutB(s_effect, item.m_viewDistance, m_fadeStart, m_fadeEnd);
 
         NametagVertex* const vertices = static_cast<NametagVertex*>(
-            dx9rend::vertexBufferLock(bar->second.full.vertexBuffer, 0, 0, 0));
+            ntVertexLock(bar->second.full.vertexBuffer, 0, 0, 0));
         if (vertices)
         {
             for (int i = 0; i < 6; ++i)
@@ -580,11 +601,11 @@ void NameTagRenderer::drawHealthBars()
                 vertices[i].colorIndex2 = static_cast<short>(item.m_colorIndex);
             }
         }
-        dx9rend::vertexBufferUnlock(bar->second.full.vertexBuffer);
-        dx9rend::vertexBufferBindStream(bar->second.full.vertexBuffer, 0);
+        ntVertexUnlock(bar->second.full.vertexBuffer);
+        ntBindStream(bar->second.full.vertexBuffer, 0);
         ntDrawQuad(s_effect, bar->second.full.vertexBuffer);
     }
-    dx9rend::effectEnd(s_effect);
+    ntEnd(s_effect);
 }
 
 
@@ -616,22 +637,19 @@ void NameTagRenderer::drawAmmoBars()
         return;
 
     const NtItemMap& items = ntItems();
-    dx9rend::effectSetTechniqueByName(s_effect, std::string("nametag_healthbar"));
+    ntTechnique(s_effect, "nametag_healthbar");
     if (s_bars.size() == 0)
         return;
     const BarMap::iterator bar = s_bars.find(kICAmmoBar);            // unchecked
 
-    dx9rend::effectBegin(s_effect);
-    dx9rend::effectBeginPass(s_effect, 0);
-    s_texLayer0->setValue(bar->second.full.texture, 0);
-    s_texLayer1->setValue(bar->second.empty.texture, 0);
+    ntBegin(s_effect);
+    ntBeginPass(s_effect, 0);
+    ntSetParam(s_texLayer0, "TEXLAYER0", bar->second.full.texture, 0);
+    ntSetParam(s_texLayer1, "TEXLAYER1", bar->second.empty.texture, 0);
     float noCrossFade = 0.0f;                                        // [ebp-3Ch]
-    dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("CrossFadeValue"))
-        ->setValue(&noCrossFade, 0);
-    dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("ColorIndex1"))
-        ->setInt(0);
-    dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("ColorIndex2"))
-        ->setInt(0);
+    ntSetValue(s_effect, "CrossFadeValue", &noCrossFade, 0);
+    ntSetInt(s_effect, "ColorIndex1", 0);
+    ntSetInt(s_effect, "ColorIndex2", 0);
 
     for (NtItemMap::const_iterator it = items.begin(); it != items.end(); ++it)
     {
@@ -670,18 +688,16 @@ void NameTagRenderer::drawAmmoBars()
         const float invHalfHeight =
             1.0f / (ntRenderer()->getRenderView()->getViewport()[3] * 0.5f);
         translation.y = translation.y - invHalfHeight * 10.0f;       // flt_101E2B00
-        dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("HealthBarTrans"))
-            ->setValue(&translation, 0);
+        ntSetValue(s_effect, "HealthBarTrans", &translation, 0);
 
         const int fillStart = bar->second.fillStart;
         float ammoValue = (ntClamp(ammo, 0.0f, 1.0f) * (bar->second.fillEnd - fillStart) + fillStart)
                           / bar->second.width;
-        dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("HealthValue"))
-            ->setValue(&ammoValue, 0);
+        ntSetValue(s_effect, "HealthValue", &ammoValue, 0);
         ntSetFadeOutB(s_effect, item.m_viewDistance, m_fadeStart, m_fadeEnd);
 
         NametagVertex* const vertices = static_cast<NametagVertex*>(
-            dx9rend::vertexBufferLock(bar->second.full.vertexBuffer, 0, 0, 0));
+            ntVertexLock(bar->second.full.vertexBuffer, 0, 0, 0));
         if (vertices)
         {
             for (int i = 0; i < 6; ++i)
@@ -693,11 +709,11 @@ void NameTagRenderer::drawAmmoBars()
                                                              : item.m_colorIndex);
             }
         }
-        dx9rend::vertexBufferUnlock(bar->second.full.vertexBuffer);
-        dx9rend::vertexBufferBindStream(bar->second.full.vertexBuffer, 0);
+        ntVertexUnlock(bar->second.full.vertexBuffer);
+        ntBindStream(bar->second.full.vertexBuffer, 0);
         ntDrawQuad(s_effect, bar->second.full.vertexBuffer);
     }
-    dx9rend::effectEnd(s_effect);
+    ntEnd(s_effect);
 }
 
 
@@ -711,9 +727,9 @@ void NameTagRenderer::drawIcons()
     if (items.size() == 0)
         return;
 
-    dx9rend::effectSetTechniqueByName(s_effect, std::string("nametag_vehicleIcons"));
-    dx9rend::effectBegin(s_effect);
-    dx9rend::effectBeginPass(s_effect, 0);
+    ntTechnique(s_effect, "nametag_vehicleIcons");
+    ntBegin(s_effect);
+    ntBeginPass(s_effect, 0);
 
     for (NtItemMap::const_iterator it = items.begin(); it != items.end(); ++it)
     {
@@ -747,11 +763,11 @@ void NameTagRenderer::drawIcons()
             if (elevation != s_icons.end())
             {
                 second = &elevation->second;
-                s_texLayer0->setValue(second->texture, 0);           // overwritten just below
+                ntSetParam(s_texLayer0, "TEXLAYER0", second->texture, 0);           // overwritten just below
             }
         }
-        s_texLayer0->setValue(icon->second.texture, 0);
-        s_texLayer1->setValue(flash ? flash->texture : 0, 0);
+        ntSetParam(s_texLayer0, "TEXLAYER0", icon->second.texture, 0);
+        ntSetParam(s_texLayer1, "TEXLAYER1", flash ? flash->texture : 0, 0);
 
         Vec4 translation = ntTransformations(m_type)[item.m_slot];   // copied inline here
         const float invHalfHeight =
@@ -760,8 +776,7 @@ void NameTagRenderer::drawIcons()
         const unsigned int iconHeight = dx9rend::textureDims(icon->second.texture)[1];
         if (!item.m_arrowMode || ntFlag(item, 3))
             translation.y = static_cast<float>(iconHeight) * invHalfHeight + translation.y;
-        dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("HealthBarTrans"))
-            ->setValue(&translation, 0);
+        ntSetValue(s_effect, "HealthBarTrans", &translation, 0);
 
         const float iconInvWidth  = 1.0f / static_cast<float>(iconWidth);
         const float iconInvHeight = 1.0f / static_cast<float>(iconHeight);
@@ -770,8 +785,7 @@ void NameTagRenderer::drawIcons()
         iconTexOffset[3] = 0.0f;
         iconTexOffset[0] = icon->second.left * iconInvWidth;
         iconTexOffset[1] = icon->second.top * iconInvHeight;
-        dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("IconTexOffset"))
-            ->setValue(iconTexOffset, 0);
+        ntSetValue(s_effect, "IconTexOffset", iconTexOffset, 0);
 
         ntSetFadeOutA(s_effect, item.m_viewDistance, m_fadeStart, m_fadeEnd);
 
@@ -783,14 +797,12 @@ void NameTagRenderer::drawIcons()
         iconRotation[1] = s_iconRotation.m[1];                       // _12
         iconRotation[2] = s_iconRotation.m[4];                       // _21
         iconRotation[3] = s_iconRotation.m[5];                       // _22
-        dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("IconRotation"))
-            ->setValue(iconRotation, 0);
+        ntSetValue(s_effect, "IconRotation", iconRotation, 0);
 
         float crossFade = (1.0f - ntClamp(static_cast<float>(item.m_distance) /
                                               NametagManager::s_maxCallDistance, 0.0f, 1.0f) * 0.5f)
                           * NametagManager::s_pulse;
-        dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("CrossFadeValue"))
-            ->setValue(&crossFade, 0);
+        ntSetValue(s_effect, "CrossFadeValue", &crossFade, 0);
 
         if (flash)
         {
@@ -803,33 +815,27 @@ void NameTagRenderer::drawIcons()
             flashScaleOffset[1] = flashInvHeight / iconInvHeight;
             flashScaleOffset[2] = flash->left * flashInvWidth;
             flashScaleOffset[3] = flash->top * flashInvHeight;
-            dx9rend::effectGetShaderParameterBorrowedTyped(s_effect,
-                                                           std::string("IconFlashTexScaleOffset"))
-                ->setValue(flashScaleOffset, 0);
+            ntSetValue(s_effect, "IconFlashTexScaleOffset", flashScaleOffset, 0);
         }
 
         const int colorIndex1 = ntFlag(item, 12) ? 0 : item.m_colorIndex;
-        dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("ColorIndex1"))
-            ->setInt(colorIndex1);
+        ntSetInt(s_effect, "ColorIndex1", colorIndex1);
         if (ntFlag(item, 11) || item.m_flashColorIndex == -1)
-            dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("ColorIndex2"))
-                ->setInt(colorIndex1);
+            ntSetInt(s_effect, "ColorIndex2", colorIndex1);
         else if (item.m_callIcon == -1)
-            dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("ColorIndex2"))
-                ->setInt(item.m_flashColorIndex);
+            ntSetInt(s_effect, "ColorIndex2", item.m_flashColorIndex);
         else
-            dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("ColorIndex2"))
-                ->setInt(0);
+            ntSetInt(s_effect, "ColorIndex2", 0);
 
-        dx9rend::vertexBufferBindStream(icon->second.vertexBuffer, 0);
+        ntBindStream(icon->second.vertexBuffer, 0);
         ntDrawQuad(s_effect, icon->second.vertexBuffer);
         if (second)
         {
-            dx9rend::vertexBufferBindStream(second->vertexBuffer, 0);
+            ntBindStream(second->vertexBuffer, 0);
             ntDrawQuad(s_effect, second->vertexBuffer);
         }
     }
-    dx9rend::effectEnd(s_effect);
+    ntEnd(s_effect);
 }
 
 // draw engineer armour bars, then 3D-map supply icons, over one item list.
@@ -845,23 +851,20 @@ void NameTagRenderer::drawArmorBarsAndVehicleIcons()
         return;
 
     const NtItemMap& items = ntItems();
-    dx9rend::effectSetTechniqueByName(s_effect, std::string("nametag_healthbar"));
+    ntTechnique(s_effect, "nametag_healthbar");
 
     // part 1: armour bars
     if (s_bars.size() != 0 && viewer->getKit() == kKitEngineer)                 // PE +0x16C
     {
         const BarMap::iterator bar = s_bars.find(kICArmorBar);       // unchecked
-        dx9rend::effectBegin(s_effect);
-        dx9rend::effectBeginPass(s_effect, 0);
-        s_texLayer0->setValue(bar->second.full.texture, 0);
-        s_texLayer1->setValue(bar->second.empty.texture, 0);
+        ntBegin(s_effect);
+        ntBeginPass(s_effect, 0);
+        ntSetParam(s_texLayer0, "TEXLAYER0", bar->second.full.texture, 0);
+        ntSetParam(s_texLayer1, "TEXLAYER1", bar->second.empty.texture, 0);
         float noCrossFade = 0.0f;                                    // [ebp-18h]
-        dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("CrossFadeValue"))
-            ->setValue(&noCrossFade, 0);
-        dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("ColorIndex1"))
-            ->setInt(0);
-        dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("ColorIndex2"))
-            ->setInt(0);
+        ntSetValue(s_effect, "CrossFadeValue", &noCrossFade, 0);
+        ntSetInt(s_effect, "ColorIndex1", 0);
+        ntSetInt(s_effect, "ColorIndex2", 0);
 
         for (NtItemMap::const_iterator it = items.begin(); it != items.end(); ++it)
         {
@@ -899,15 +902,13 @@ void NameTagRenderer::drawArmorBarsAndVehicleIcons()
             const int fillRange = bar->second.fillEnd - fillStart;
             translation.y = translation.y - invHalfHeight * 16.0f;
             float armourValue = (fillRange * armour + fillStart) / bar->second.width;
-            dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("HealthValue"))
-                ->setValue(&armourValue, 0);
-            dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("HealthBarTrans"))
-                ->setValue(&translation, 0);
+            ntSetValue(s_effect, "HealthValue", &armourValue, 0);
+            ntSetValue(s_effect, "HealthBarTrans", &translation, 0);
             ntSetFadeOutA(s_effect, item.m_viewDistance, m_fadeStart, m_fadeEnd);
-            dx9rend::vertexBufferBindStream(bar->second.full.vertexBuffer, 0);
+            ntBindStream(bar->second.full.vertexBuffer, 0);
             ntDrawQuad(s_effect, bar->second.full.vertexBuffer);
         }
-        dx9rend::effectEnd(s_effect);
+        ntEnd(s_effect);
     }
 
     // part 2: the medic / repair / ammo icons over supply vehicles
@@ -917,9 +918,9 @@ void NameTagRenderer::drawArmorBarsAndVehicleIcons()
     const IconMap::iterator medicIcon  = s_icons.find(kICVehicleMedic);    // [ebp-50h]
     const IconMap::iterator repairIcon = s_icons.find(kICVehicleRepair);   // [ebp-64h]
     const IconMap::iterator ammoIcon   = s_icons.find(kICVehicleAmmo);     // [ebp-60h]
-    dx9rend::effectSetTechniqueByName(s_effect, std::string("nametag_vehicleIcons"));
-    dx9rend::effectBegin(s_effect);
-    dx9rend::effectBeginPass(s_effect, 0);
+    ntTechnique(s_effect, "nametag_vehicleIcons");
+    ntBegin(s_effect);
+    ntBeginPass(s_effect, 0);
 
     for (NtItemMap::const_iterator it = items.begin(); it != items.end(); ++it)
     {
@@ -998,8 +999,8 @@ void NameTagRenderer::drawArmorBarsAndVehicleIcons()
             if (icon == s_icons.end())                               // dword_102670A8, the head
                 continue;
 
-            s_texLayer0->setValue(icon->second.texture, 0);
-            s_texLayer1->setValue(0, 0);
+            ntSetParam(s_texLayer0, "TEXLAYER0", icon->second.texture, 0);
+            ntSetParam(s_texLayer1, "TEXLAYER1", 0, 0);
 
             Vec4 translation = ntTransformations(m_type)[item.m_slot];
             const float invHalfHeight =
@@ -1012,23 +1013,18 @@ void NameTagRenderer::drawArmorBarsAndVehicleIcons()
                 translation.x = invHalfHeight * 0.0f + translation.x;   // adds zero
             else if (ammo)
                 translation.x = invHalfHeight * 16.0f + translation.x;
-            dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("HealthBarTrans"))
-                ->setValue(&translation, 0);
+            ntSetValue(s_effect, "HealthBarTrans", &translation, 0);
 
             float iconRotation[4];                                   // see the guard note above
             iconRotation[0] = 1.0f;
             iconRotation[1] = 0.0f;
             iconRotation[2] = 0.0f;
             iconRotation[3] = 1.0f;
-            dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("IconRotation"))
-                ->setValue(iconRotation, 0);
+            ntSetValue(s_effect, "IconRotation", iconRotation, 0);
             float noCrossFade = 0.0f;                                // [ebp-5Ch]
-            dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("CrossFadeValue"))
-                ->setValue(&noCrossFade, 0);
-            dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("ColorIndex1"))
-                ->setInt(0);
-            dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("ColorIndex2"))
-                ->setInt(0);
+            ntSetValue(s_effect, "CrossFadeValue", &noCrossFade, 0);
+            ntSetInt(s_effect, "ColorIndex1", 0);
+            ntSetInt(s_effect, "ColorIndex2", 0);
             ntSetFadeOutA(s_effect, item.m_viewDistance, m_fadeStart, m_fadeEnd);
 
             const unsigned int iconHeight = dx9rend::textureDims(icon->second.texture)[1];
@@ -1037,14 +1033,13 @@ void NameTagRenderer::drawArmorBarsAndVehicleIcons()
             iconTexOffset[3] = 0.0f;
             iconTexOffset[0] = 1.0f / static_cast<float>(iconWidth) * icon->second.left;
             iconTexOffset[1] = 1.0f / static_cast<float>(iconHeight) * icon->second.top;
-            dx9rend::effectGetShaderParameterBorrowedTyped(s_effect, std::string("IconTexOffset"))
-                ->setValue(iconTexOffset, 0);
+            ntSetValue(s_effect, "IconTexOffset", iconTexOffset, 0);
 
-            dx9rend::vertexBufferBindStream(icon->second.vertexBuffer, 0);
+            ntBindStream(icon->second.vertexBuffer, 0);
             ntDrawQuad(s_effect, icon->second.vertexBuffer);
         }
     }
-    dx9rend::effectEnd(s_effect);
+    ntEnd(s_effect);
 }
 
 // s_bars.find (0x101B4D40) and s_icons.find (0x101B4CD0) are the std::map finds above; no body here.

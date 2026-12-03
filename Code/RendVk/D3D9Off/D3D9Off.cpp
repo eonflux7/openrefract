@@ -392,6 +392,8 @@ void releaseGpu(Device* device, Surface* surface);
 void beforeLock(Device* device, Surface* surface);
 // The one device, for the bridge (Bridge.h); null while none exists.
 Device* g_device = nullptr;
+// Ends the device's open pass for the screen (screen::holdPass; defined after Device).
+void endHeldPass();
 
 #define RENDVK_RESOURCE_COMMON(rtype)                                                             \
     HRESULT STDMETHODCALLTYPE GetDevice(IDirect3DDevice9** out) override                          \
@@ -1530,6 +1532,8 @@ public:
 
     HRESULT STDMETHODCALLTYPE SetTransform(D3DTRANSFORMSTATETYPE state, const D3DMATRIX* m) override
     {
+        if (census::enabled())
+            census::record("SetTransform", nullptr);  // M6.15: who still sets D3D9 state
         if (!m)
             return D3DERR_INVALIDCALL;
         transforms_[static_cast<int>(state)] = *m;
@@ -1551,6 +1555,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetViewport(const D3DVIEWPORT9* viewport) override
     {
+        if (census::enabled())
+            census::record("SetViewport", nullptr);  // M6.15: who still sets D3D9 state
         if (!viewport)
             return D3DERR_INVALIDCALL;
         viewport_ = *viewport;
@@ -1565,6 +1571,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetMaterial(const D3DMATERIAL9* material) override
     {
+        if (census::enabled())
+            census::record("SetMaterial", nullptr);  // M6.15: who still sets D3D9 state
         if (!material)
             return D3DERR_INVALIDCALL;
         material_ = *material;
@@ -1579,6 +1587,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetLight(DWORD index, const D3DLIGHT9* light) override
     {
+        if (census::enabled())
+            census::record("SetLight", nullptr);  // M6.15: who still sets D3D9 state
         if (!light)
             return D3DERR_INVALIDCALL;
         lights_[index] = *light;
@@ -1594,6 +1604,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE LightEnable(DWORD index, BOOL enable) override
     {
+        if (census::enabled())
+            census::record("LightEnable", nullptr);  // M6.15: who still sets D3D9 state
         lightEnabled_[index] = enable;
         return D3D_OK;
     }
@@ -1607,6 +1619,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetClipPlane(DWORD index, const float* plane) override
     {
+        if (census::enabled())
+            census::record("SetClipPlane", nullptr);  // M6.15: who still sets D3D9 state
         if (index >= 6 || !plane)
             return D3DERR_INVALIDCALL;
         std::memcpy(clipPlanes_[index], plane, sizeof(clipPlanes_[index]));
@@ -1621,6 +1635,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetRenderState(D3DRENDERSTATETYPE state, DWORD value) override
     {
+        if (census::enabled())
+            census::record("SetRenderState", nullptr);  // M6.15: who still sets D3D9 state
         if (static_cast<unsigned>(state) >= 256)
             return D3DERR_INVALIDCALL;
         renderStates_[state] = value;
@@ -1642,6 +1658,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetTexture(DWORD stage, IDirect3DBaseTexture9* texture) override
     {
+        if (census::enabled())
+            census::record("SetTexture", nullptr);  // M6.15: who still sets D3D9 state
         const int slot = samplerSlot(stage);
         if (slot < 0)
             return D3DERR_INVALIDCALL;
@@ -1659,6 +1677,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetTextureStageState(DWORD stage, D3DTEXTURESTAGESTATETYPE type, DWORD value) override
     {
+        if (census::enabled())
+            census::record("SetTextureStageState", nullptr);  // M6.15: who still sets D3D9 state
         if (stage >= 8 || static_cast<unsigned>(type) >= 33)
             return D3DERR_INVALIDCALL;
         stageStates_[stage][type] = value;
@@ -1674,6 +1694,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetSamplerState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD value) override
     {
+        if (census::enabled())
+            census::record("SetSamplerState", nullptr);  // M6.15: who still sets D3D9 state
         const int slot = samplerSlot(sampler);
         if (slot < 0 || static_cast<unsigned>(type) >= 14)
             return D3DERR_INVALIDCALL;
@@ -1688,6 +1710,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetScissorRect(const RECT* rect) override
     {
+        if (census::enabled())
+            census::record("SetScissorRect", nullptr);  // M6.15: who still sets D3D9 state
         if (!rect)
             return D3DERR_INVALIDCALL;
         scissor_ = *rect;
@@ -1725,6 +1749,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetVertexDeclaration(IDirect3DVertexDeclaration9* decl) override
     {
+        if (census::enabled())
+            census::record("SetVertexDeclaration", nullptr);  // M6.15: who still sets D3D9 state
         rebind(vertexDeclaration_, decl);
         return D3D_OK;
     }
@@ -1736,6 +1762,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetFVF(DWORD fvf) override
     {
+        if (census::enabled())
+            census::record("SetFVF", nullptr);  // M6.15: who still sets D3D9 state
         fvf_ = fvf;
         return D3D_OK;
     }
@@ -1757,6 +1785,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetVertexShader(IDirect3DVertexShader9* shader) override
     {
+        if (census::enabled())
+            census::record("SetVertexShader", nullptr);  // M6.15: who still sets D3D9 state
         rebind(vertexShader_, shader);
         return D3D_OK;
     }
@@ -1777,6 +1807,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetPixelShader(IDirect3DPixelShader9* shader) override
     {
+        if (census::enabled())
+            census::record("SetPixelShader", nullptr);  // M6.15: who still sets D3D9 state
         rebind(pixelShader_, shader);
         return D3D_OK;
     }
@@ -1789,6 +1821,8 @@ public:
 
     HRESULT STDMETHODCALLTYPE SetVertexShaderConstantF(UINT r, const float* v, UINT n) override
     {
+        if (census::enabled())
+            census::record("SetVertexShaderConstantF", nullptr);  // M6.15: who still sets D3D9 state
         return setConstants(vsFloat_, 256 * 4, r * 4, v, n * 4);
     }
     HRESULT STDMETHODCALLTYPE GetVertexShaderConstantF(UINT r, float* v, UINT n) override
@@ -1813,6 +1847,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetPixelShaderConstantF(UINT r, const float* v, UINT n) override
     {
+        if (census::enabled())
+            census::record("SetPixelShaderConstantF", nullptr);  // M6.15: who still sets D3D9 state
         return setConstants(psFloat_, 224 * 4, r * 4, v, n * 4);
     }
     HRESULT STDMETHODCALLTYPE GetPixelShaderConstantF(UINT r, float* v, UINT n) override
@@ -1839,6 +1875,8 @@ public:
     HRESULT STDMETHODCALLTYPE SetStreamSource(UINT stream, IDirect3DVertexBuffer9* buffer, UINT offset,
                                               UINT stride) override
     {
+        if (census::enabled())
+            census::record("SetStreamSource", nullptr);  // M6.15: who still sets D3D9 state
         if (stream >= 16)
             return D3DERR_INVALIDCALL;
         rebind(streams_[stream].buffer, buffer);
@@ -1871,6 +1909,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetIndices(IDirect3DIndexBuffer9* buffer) override
     {
+        if (census::enabled())
+            census::record("SetIndices", nullptr);  // M6.15: who still sets D3D9 state
         rebind(indices_, buffer);
         return D3D_OK;
     }
@@ -2553,32 +2593,6 @@ public:
         return m->gpu;
     }
 
-    // bridge::pass (Bridge.h).
-    gfx::CommandList* bridgePass(bridge::DrawState* state)
-    {
-        gfx::CommandList* cmd = openPass(nullptr);
-        if (!cmd)
-            return nullptr;
-        if (state)
-            drawState(*state);
-        gfx::Viewport v;
-        v.x = static_cast<float>(viewport_.X);
-        v.y = static_cast<float>(viewport_.Y);
-        v.width = static_cast<float>(viewport_.Width);
-        v.height = static_cast<float>(viewport_.Height);
-        v.minDepth = viewport_.MinZ;
-        v.maxDepth = viewport_.MaxZ;
-        cmd->setViewport(v);
-        uint32_t w = 0, h = 0;
-        cmd->renderArea(w, h);
-        gfx::Rect scissor{0, 0, w, h};
-        if (renderStates_[D3DRS_SCISSORTESTENABLE])
-            scissor = gfx::Rect{scissor_.left, scissor_.top, static_cast<uint32_t>(std::max<LONG>(scissor_.right - scissor_.left, 0)),
-                                static_cast<uint32_t>(std::max<LONG>(scissor_.bottom - scissor_.top, 0))};
-        cmd->setScissor(scissor);
-        return cmd;
-    }
-
     // bridge::endFrame (Bridge.h).
     void bridgeEndFrame()
     {
@@ -2590,102 +2604,8 @@ public:
             verifyUploads();
     }
 
-    // bridge::endPass (Bridge.h).
-    void bridgeEndPass() { closePass(); }
-
-    // bridge::backBufferFormats.
-    void backBufferFormats(gfx::Format& colour, gfx::Format& depth)
-    {
-        colour = gfx_->swapchainFormat();
-        depth = params_.EnableAutoDepthStencil ? depthFormat(params_.AutoDepthStencilFormat) : gfx::Format::undefined;
-    }
-
-    // The D3D9 draw state for bridge::pass, for the pass openPass has open.
-    void drawState(bridge::DrawState& out)
-    {
-        const DWORD* rs = renderStates_;
-        out = bridge::DrawState();
-        gfx::BlendState& b = out.blend;
-        b.writeMask = static_cast<uint8_t>(rs[D3DRS_COLORWRITEENABLE] & 0xF);
-        if (rs[D3DRS_ALPHABLENDENABLE])
-        {
-            b.enable = true;
-            DWORD src = rs[D3DRS_SRCBLEND], dst = rs[D3DRS_DESTBLEND];
-            if (src == D3DBLEND_BOTHSRCALPHA)
-            {
-                src = D3DBLEND_SRCALPHA;
-                dst = D3DBLEND_INVSRCALPHA;
-            }
-            else if (src == D3DBLEND_BOTHINVSRCALPHA)
-            {
-                src = D3DBLEND_INVSRCALPHA;
-                dst = D3DBLEND_SRCALPHA;
-            }
-            b.srcColour = blendFactor(src);
-            b.dstColour = blendFactor(dst);
-            b.colourOp = blendOp(rs[D3DRS_BLENDOP]);
-            if (rs[D3DRS_SEPARATEALPHABLENDENABLE])
-            {
-                b.srcAlpha = blendFactor(rs[D3DRS_SRCBLENDALPHA]);
-                b.dstAlpha = blendFactor(rs[D3DRS_DESTBLENDALPHA]);
-                b.alphaOp = blendOp(rs[D3DRS_BLENDOPALPHA]);
-            }
-            else
-            {
-                b.srcAlpha = b.srcColour;
-                b.dstAlpha = b.dstColour;
-                b.alphaOp = b.colourOp;
-            }
-            out.blendConstant = colourOf(rs[D3DRS_BLENDFACTOR]);
-        }
-
-        out.colourFormat = passColourFormat_;
-        out.depthFormat = passDepthFormat_;
-        if (passDepthFormat_ != gfx::Format::undefined)
-        {
-            gfx::DepthStencilState& ds = out.depthStencil;
-            // A test that always passes and writes nothing is no test.
-            if (rs[D3DRS_ZENABLE] && (rs[D3DRS_ZWRITEENABLE] || rs[D3DRS_ZFUNC] != D3DCMP_ALWAYS))
-            {
-                ds.depthTest = true;
-                ds.depthWrite = rs[D3DRS_ZWRITEENABLE] != 0;
-                ds.depthCompare = compareOp(rs[D3DRS_ZFUNC]);
-            }
-            const bool hasStencil = passDepthFormat_ == gfx::Format::d24UnormS8 ||
-                                    passDepthFormat_ == gfx::Format::d32FloatS8;
-            if (hasStencil && rs[D3DRS_STENCILENABLE])
-            {
-                ds.stencilTest = true;
-                ds.front = gfx::StencilFace{stencilOp(rs[D3DRS_STENCILFAIL]), stencilOp(rs[D3DRS_STENCILZFAIL]),
-                                            stencilOp(rs[D3DRS_STENCILPASS]), compareOp(rs[D3DRS_STENCILFUNC])};
-                ds.back = rs[D3DRS_TWOSIDEDSTENCILMODE]
-                              ? gfx::StencilFace{stencilOp(rs[D3DRS_CCW_STENCILFAIL]),
-                                                 stencilOp(rs[D3DRS_CCW_STENCILZFAIL]),
-                                                 stencilOp(rs[D3DRS_CCW_STENCILPASS]),
-                                                 compareOp(rs[D3DRS_CCW_STENCILFUNC])}
-                              : ds.front;
-                out.stencilRef = static_cast<uint8_t>(rs[D3DRS_STENCILREF]);
-                out.stencilReadMask = static_cast<uint8_t>(rs[D3DRS_STENCILMASK]);
-                out.stencilWriteMask = static_cast<uint8_t>(rs[D3DRS_STENCILWRITEMASK]);
-            }
-        }
-
-        // D3D9 culls in screen space with clockwise front faces, as the graphics layer does.
-        switch (rs[D3DRS_CULLMODE])
-        {
-        case D3DCULL_CW: out.cull = gfx::CullMode::front; break;
-        case D3DCULL_CCW: out.cull = gfx::CullMode::back; break;
-        default: out.cull = gfx::CullMode::none; break;
-        }
-        if (rs[D3DRS_ALPHATESTENABLE] && rs[D3DRS_ALPHAFUNC] != D3DCMP_ALWAYS)
-        {
-            out.alphaTest = true;
-            out.alphaCompare = compareOp(rs[D3DRS_ALPHAFUNC]);
-            out.alphaRef = static_cast<uint8_t>(rs[D3DRS_ALPHAREF]);
-        }
-        out.viewportWidth = viewport_.Width;
-        out.viewportHeight = viewport_.Height;
-    }
+    // Ends the open pass for the screen (screen::endPass), when another user needs the command list.
+    void endPassForScreen() { closePass(); }
 
 private:
     // Ends the open pass, if any. Called whenever the targets it was begun on change, at
@@ -2700,6 +2620,7 @@ private:
         passTarget_ = nullptr;
         passDepth_ = nullptr;
         passColour_ = gfx::Texture();
+        screen::releasePass(&endHeldPass);
     }
 
     // A clear request for openPass: clears the pass's attachments with its load operations.
@@ -2794,6 +2715,7 @@ private:
             pass.depth.clearDepth = clear->depthValue;
             pass.depth.clearStencil = clear->stencilValue;
         }
+        screen::holdPass(&endHeldPass);  // ends the 2D helper's pass first
         cmd->beginPass(pass);  // a skipped pass (no swapchain image) still counts as open
         passOpen_ = true;
         passTarget_ = target;
@@ -3419,6 +3341,12 @@ HRESULT Device::GetSwapChain(UINT index, IDirect3DSwapChain9** out)
     return D3D_OK;
 }
 
+void endHeldPass()
+{
+    if (g_device)
+        g_device->endPassForScreen();
+}
+
 IDirect3D9* WINAPI create(UINT)
 {
     std::fprintf(stderr, "[rend-vk] D3D9 off: Direct3DCreate9 bound to the stand-in; DXVK is not loaded\n");
@@ -3431,35 +3359,10 @@ IDirect3D9* WINAPI create(UINT)
 
 namespace bridge {
 
-gfx::CommandList* pass(DrawState* state)
-{
-    if (!d3d9off::g_device)
-    {
-        static d3d9off::Counter counter("rendvk::bridge::pass without a D3D9 device", d3d9off::Kind::refuse);
-        counter.hit();
-        return nullptr;
-    }
-    return d3d9off::g_device->bridgePass(state);
-}
-
-void endPass()
-{
-    if (d3d9off::g_device)
-        d3d9off::g_device->bridgeEndPass();
-}
-
 void endFrame()
 {
     if (d3d9off::g_device)
         d3d9off::g_device->bridgeEndFrame();
-}
-
-bool backBufferFormats(gfx::Format& colour, gfx::Format& depth)
-{
-    if (!d3d9off::g_device)
-        return false;
-    d3d9off::g_device->backBufferFormats(colour, depth);
-    return true;
 }
 
 gfx::Texture texture(const void* d3dTexture)

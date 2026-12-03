@@ -544,7 +544,7 @@ gfx::CommandList* begin(const View& view, const Lighting& lighting)
         return nullptr;
     }
     material::flush();
-    bridge::endPass();
+    screen::endPass();
     gfx::CommandList* cmd = device->beginFrame();
     if (!cmd)
         return nullptr;

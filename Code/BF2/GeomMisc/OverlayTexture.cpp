@@ -15,6 +15,10 @@
 
 #include <cmath>
 #include <string.h>
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Draw2D/Draw2D.h"   // rend-rewrite: the quad's CPU buffer
+#include <cstdio>   // rend-rewrite: the M6.15 refusal log
+#endif
 
 namespace dice {
 namespace hfe {
@@ -39,6 +43,52 @@ void  effectEndCurrentTechniqueStates(void* effect);                // NEW - sub
 } // namespace dx9rend
 
 namespace geom {
+
+namespace {
+
+#if defined(BF2_REND_VK)
+// rend-rewrite M6.15: the overlay quad in CPU memory. The draw is refused in the Vulkan build, but
+// the rebuild still writes the quad (at construction and after a reset), as shipped.
+void* overlayBufferCreate()
+{
+    return new ::rendvk::draw2d::CpuBuffer(6, 28);
+}
+void* overlayBufferLock(void* vb)
+{
+    return static_cast<::rendvk::draw2d::CpuBuffer*>(vb)->at(0);
+}
+void overlayBufferUnlock(void*)
+{
+}
+void overlayBufferRelease(void* vb)
+{
+    delete static_cast<::rendvk::draw2d::CpuBuffer*>(vb);
+}
+#else
+// The quad's buffer: six 28-byte vertices in the default pool, locked with discard. Seams for the
+// rend-rewrite Vulkan build, which keeps it in CPU memory.
+void* overlayBufferCreate()
+{
+    const int savedPool = dx9rend::bufferManagerSwapPool(0);            // D3DPOOL_DEFAULT
+    void* vb = dx9rend::bufferManagerCreateVertexBuffer(6, 28, 0x208, "OverlayTexture");
+    dx9rend::bufferManagerSwapPool(savedPool);
+    return vb;
+}
+void* overlayBufferLock(void* vb)
+{
+    return dx9rend::vertexBufferLock(vb, 0, 0, D3DLOCK_DISCARD);
+}
+void overlayBufferUnlock(void* vb)
+{
+    dx9rend::vertexBufferUnlock(vb);
+}
+void overlayBufferRelease(void* vb)
+{
+    dx9rend::vertexBufferRelease(vb);
+}
+#endif
+
+} // anonymous namespace
 
 // createInstance(81008, 80002) in BF2Render_initializeFontAndConsoleOverlay. The classId is read as
 // data at 0x1007D866 - dword_1020AEB0 == 0x13C70 == 81008.
@@ -183,7 +233,7 @@ OverlayTexture::OverlayTexture()
 OverlayTexture::~OverlayTexture()
 {
     if (m_vertexBuffer)
-        dx9rend::vertexBufferRelease(m_vertexBuffer);
+        overlayBufferRelease(m_vertexBuffer);
     if (m_paramTexLayer0)
         m_paramTexLayer0->release();
     if (m_paramBlendAlpha)
@@ -230,12 +280,7 @@ void* OverlayTexture::queryInterface(unsigned int iid) const
 bool OverlayTexture::rebuild(bool force)
 {
     if (!m_vertexBuffer)
-    {
-        const int savedPool = dx9rend::bufferManagerSwapPool(0);            // D3DPOOL_DEFAULT
-        m_vertexBuffer =
-            dx9rend::bufferManagerCreateVertexBuffer(6, 28, 0x208, "OverlayTexture");
-        dx9rend::bufferManagerSwapPool(savedPool);
-    }
+        m_vertexBuffer = overlayBufferCreate();
 
     dx9rend::IRenderView* const view = dx9rend::rendererGetRenderView();
     const unsigned int width  = static_cast<unsigned int>(static_cast<int>(view->getViewport()[2]));
@@ -270,7 +315,7 @@ bool OverlayTexture::rebuild(bool force)
     const float y1 = -(((1.0f - bottom) * edgeTop + bottom * edgeBottom) * clipScaleY - 1.0f);
 
     OverlayVertex* const vertex = static_cast<OverlayVertex*>(
-        dx9rend::vertexBufferLock(m_vertexBuffer, 0, 0, D3DLOCK_DISCARD));
+        overlayBufferLock(m_vertexBuffer));
     if (!vertex)
         return false;
 
@@ -289,15 +334,35 @@ bool OverlayTexture::rebuild(bool force)
     vertex[4].u = 0.0f; vertex[4].v = 1.0f;
     vertex[5].u = 0.0f; vertex[5].v = 0.0f;
 
-    dx9rend::vertexBufferUnlock(m_vertexBuffer);
+    overlayBufferUnlock(m_vertexBuffer);
     return true;
 }
 
+
+#if defined(BF2_REND_VK)
+// rend-rewrite M6.15: OverlayTexture's draws are not ported to the 2D helper, and no tested path reaches them;
+// in the Vulkan build each logs its name once and draws nothing.
+static bool rendVkRefused(const char* name)
+{
+    static int logged = 0;
+    if (logged < 16)
+    {
+        ++logged;
+        std::fprintf(stderr, "[rend-vk] %s: not drawn, not ported (M6.15)\n", name);
+        std::fflush(stderr);
+    }
+    return true;
+}
+#endif
 
 // PE 0x10088720. Draws the overlay with its alpha setting. Requires initialized texture and shader
 // resources. A buffer rebuild may occur inside the pass; its result is ignored.
 void OverlayTexture::draw()
 {
+#if defined(BF2_REND_VK)
+    if (rendVkRefused("dice::hfe::geom::OverlayTexture::draw"))
+        return;
+#endif
     dx9rend::stateManagerPush();
     dx9rend::effectSetTechniqueByName(m_effect, std::string("Overlay"));
     m_paramTexLayer0->setValue(m_texture, 0);
