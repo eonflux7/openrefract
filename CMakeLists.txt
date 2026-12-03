@@ -32,6 +32,12 @@ option(BF2_REND_VK "Build the renderer with the rend-rewrite Vulkan draw layer (
 if(BF2_REND_VK AND NOT BF2_LINUX_CLIENT)
     message(FATAL_ERROR "BF2_REND_VK requires BF2_LINUX_CLIENT")
 endif()
+if(BF2_REND_VK)
+    # M6.18: the Vulkan build has no D3D9 device, D3DX or effect compiler, so it needs neither DXVK
+    # nor the native effect dependencies, and their checks are the D3D9 flavour's.
+    set(BF2_LINUX_VULKAN_CHECKS OFF)
+    set(BF2_LINUX_EFFECT_CHECKS OFF)
+endif()
 # [CHOSEN, not recovered] Release packaging (owner decision 2026-11-14): CI's release configure steps
 # turn this ON so the plugin kit's frontier trap (Code/RendDX9Abi/Frontier.cpp) logs and continues
 # when its env var is unset. OFF - dev builds and every gate - keeps the armed (abort) default. An
@@ -700,10 +706,12 @@ if(BF2_BUILD_MACOS OR BF2_LINUX_CLIENT)
         "${BF2_ROOT}/IO/Input/GameControllerDevice.cpp")
 endif()
 if(BF2_LINUX_CLIENT)
-    # These shared trace implementations arrive with the renderer effect archive.
-    list(REMOVE_ITEM bf2_client_sources
-        "${BF2_ROOT}/Platform/macOS/HitchTrace.cpp"
-        "${BF2_ROOT}/Platform/macOS/Warmup.cpp")
+    # These shared trace implementations arrive with the renderer effect archive. The Vulkan build
+    # (rend-rewrite M6.18) links no effect archive and compiles the hitch trace with the client.
+    list(REMOVE_ITEM bf2_client_sources "${BF2_ROOT}/Platform/macOS/Warmup.cpp")
+    if(NOT BF2_REND_VK)
+        list(REMOVE_ITEM bf2_client_sources "${BF2_ROOT}/Platform/macOS/HitchTrace.cpp")
+    endif()
 endif()
 add_library(bf2_client_objects OBJECT EXCLUDE_FROM_ALL
     ${bf2_client_sources}
@@ -2017,9 +2025,11 @@ if(BF2_BUILD_MACOS OR BF2_LINUX_CLIENT)
             find_package(Python3 REQUIRED COMPONENTS Interpreter)
             set(extra_archives)
             set(extra_targets)
-            if(library STREQUAL "bf2_renddx9_static")
+            if(library STREQUAL "bf2_renddx9_static" AND NOT BF2_REND_VK)
                 list(APPEND extra_archives "$<TARGET_FILE:bf2_dxvk_d3dx>" "$<TARGET_FILE:bf2_dxvk_effect>")
                 list(APPEND extra_targets bf2_dxvk_d3dx bf2_dxvk_effect)
+            endif()
+            if(library STREQUAL "bf2_renddx9_static")
                 # rend-rewrite M3.8: meshoptimizer's simplifier (Code/RendVk/RendVk.cmake).
                 if(TARGET bf2_rendvk_meshopt)
                     list(APPEND extra_archives "$<TARGET_FILE:bf2_rendvk_meshopt>")
@@ -2081,7 +2091,11 @@ if(BF2_BUILD_MACOS OR BF2_LINUX_CLIENT)
         "${BF2_ROOT}/RendDX9/TextureAtlas/TextureAtlasBuilder/TextureAtlasD3D9.cpp"
         "${BF2_ROOT}/RendDX9/TextureAtlas/TextureAtlasBuilder/TextureFormat.cpp"
     )
-    target_sources(bf2_renddx9_static PRIVATE ${BF2_TEXTURE_ATLAS_NATIVE_SOURCES})
+    # rend-rewrite M6.18: the builder works through D3D9 and D3DX; the Vulkan build does not build it
+    # (textureAtlasBuild refuses there).
+    if(NOT BF2_REND_VK)
+        target_sources(bf2_renddx9_static PRIVATE ${BF2_TEXTURE_ATLAS_NATIVE_SOURCES})
+    endif()
     # The host manifests also list these paths; keep their builder image guard inactive.
     set_source_files_properties(${BF2_TEXTURE_ATLAS_NATIVE_SOURCES}
         PROPERTIES COMPILE_DEFINITIONS
@@ -2258,13 +2272,16 @@ if(BF2_BUILD_MACOS OR BF2_LINUX_CLIENT)
         # [CHOSEN, not recovered] System JPEG decoding in the prelinked renderer image.
         target_link_libraries(bf2_client PRIVATE "-framework ImageIO" "-framework CoreGraphics")
     else()
-        # rend-rewrite: the Vulkan build binds the forwarding layer to the D3D9-off stand-in.
+        # rend-rewrite M6.18: the Vulkan build links no D3D9, D3DX or effect library.
         if(BF2_REND_VK)
-            set(bf2_client_d3d9_forward bf2_rendvk_forward)
+            # The renderer image's PNG and JPEG use (its decoders and captures), which the
+            # prelinked object does not carry.
+            find_package(PNG REQUIRED)
+            find_package(JPEG REQUIRED)
+            target_link_libraries(bf2_client PRIVATE bf2_rendvk_gfx PNG::PNG JPEG::JPEG)
         else()
-            set(bf2_client_d3d9_forward bf2_dxvk_forward)
+            target_link_libraries(bf2_client PRIVATE bf2_dxvk_forward bf2_dxvk_d3dx bf2_dxvk_effect bf2_fx_native_compiler)
         endif()
-        target_link_libraries(bf2_client PRIVATE ${bf2_client_d3d9_forward} bf2_dxvk_d3dx bf2_dxvk_effect bf2_fx_native_compiler)
     endif()
     target_compile_definitions(bf2_client PRIVATE BF2_STATIC_SWIFFPLAYER=1 BF2_STATIC_BF2AUDIO=1)
     bf2_prelink_static_plugin(bf2_client bf2_swiffplayer_static "${BF2_STATIC_PLUGIN_PRIVATE_SYMBOLS}")
@@ -2446,8 +2463,7 @@ if(BF2_LINUX_VULKAN_CHECKS)
     add_subdirectory(Code/Tests/linux_vulkan)
 endif()
 if(BF2_REND_VK)
-    # rend-rewrite: the forwarding layer bound to the D3D9-off stand-in (needs linux_vulkan's
-    # DXVK header path).
+    # rend-rewrite: the graphics layer and the shader pack.
     set(BF2_REND_VK_STAGE client)
     include("${CMAKE_CURRENT_SOURCE_DIR}/Code/RendVk/RendVk.cmake")
 endif()
@@ -2455,9 +2471,11 @@ if(BF2_LINUX_EFFECT_CHECKS)
     add_subdirectory(Code/Tests/linux_fx)
 endif()
 if(BF2_LINUX_CLIENT)
-    get_filename_component(BF2_CLIENT_DXVK_LIBDIR "${BF2_DXVK_LIBRARY}" DIRECTORY)
-    set_property(TARGET bf2_client APPEND PROPERTY BUILD_RPATH "${BF2_CLIENT_DXVK_LIBDIR}")
-    add_subdirectory(Code/Tests/linux_d3dx)
+    if(NOT BF2_REND_VK)
+        get_filename_component(BF2_CLIENT_DXVK_LIBDIR "${BF2_DXVK_LIBRARY}" DIRECTORY)
+        set_property(TARGET bf2_client APPEND PROPERTY BUILD_RPATH "${BF2_CLIENT_DXVK_LIBDIR}")
+        add_subdirectory(Code/Tests/linux_d3dx)
+    endif()
     add_subdirectory(Code/Tests/linux_host)
     add_subdirectory(Code/Tests/native_host)
     add_subdirectory(Code/Tests/linux_audio)
@@ -2480,12 +2498,16 @@ if(BF2_LINUX_CLIENT)
     target_compile_definitions(bf2_aidll PRIVATE BF2_NATIVE_X87=1)
     target_link_libraries(bf2_client_objects PRIVATE OpenSSL::Crypto)
     target_link_libraries(bf2_client PRIVATE OpenSSL::Crypto)
+    set(BF2_LINUX_D3D9_CHECKS)
+    if(NOT BF2_REND_VK)
+        set(BF2_LINUX_D3D9_CHECKS bf2_linux_forward_contract bf2_linux_fx_runtime bf2_linux_fx_compiler
+            bf2_linux_fx_equivalence bf2_linux_fx_packed_colors bf2_linux_d3dx_cpu bf2_linux_d3dx_assembly)
+    endif()
     add_custom_target(bf2_linux_client_checks
         COMMAND "${CMAKE_CTEST_COMMAND}" --output-on-failure -R "^(linux_|native_host_)"
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
         DEPENDS bf2_native_vtable_check bf2_meme_dispatch_check
-            bf2_linux_forward_contract bf2_linux_fx_runtime bf2_linux_fx_compiler bf2_linux_fx_equivalence bf2_linux_fx_packed_colors
-            bf2_linux_d3dx_cpu bf2_linux_d3dx_assembly bf2_linux_host_check bf2_linux_cursor_check bf2_linux_fullscreen_check bf2_native_host_keymap bf2_linux_audio_check
+            ${BF2_LINUX_D3D9_CHECKS} bf2_linux_host_check bf2_linux_cursor_check bf2_linux_fullscreen_check bf2_native_host_keymap bf2_linux_audio_check
             bf2_linux_openal_check bf2_linux_plugin_contract bf2_linux_profile_check bf2_linux_path_check
             bf2_linux_swiff_image_check
             ${BF2_LINUX_NUMERIC_CHECKS}

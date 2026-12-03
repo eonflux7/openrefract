@@ -7,7 +7,7 @@
 // and the water cover the scene). When the world is done, the anti-aliasing setting's work runs
 // (Scene/AntiAliasing.h: the temporal resolve before the tonemap, SMAA after it), a tonemap pass
 // writes the scene into the UNORM swapchain in gamma space, and the menu and HUD draw over it
-// through the D3D9 stand-in as before. While temporal anti-aliasing is on, the scene's projection is
+// through the 2D helper (Draw2D/). While temporal anti-aliasing is on, the scene's projection is
 // jittered by a sub-pixel offset each frame (the frame constants' viewProjection; applyJitter for a
 // pass that builds its own). Since M3.4 every value in the scene target is
 // pre-exposed luminance (Light/Blocks.h); the exposure is EV100 14.5 (M6.10) unless BF2_REND_VK_EV100 or renderer.ev100 sets it. Shaders/frame.slang reads the frame's constants;
@@ -185,7 +185,7 @@ struct FrameRef
     uint32_t offset = 0;  // its byte offset in the transient block; the shaders do not read it
 };
 
-// Starts the frame's scene: ends a pass the D3D9 stand-in left open, makes or resizes the targets,
+// Starts the frame's scene: ends a pass the 2D helper left open, makes or resizes the targets,
 // writes the frame constants (the camera of `view`, the light of `lighting`), runs the GPU scene's
 // culling pass over the instances touched so far (gpuscene::cull) and opens the scene pass,
 // clearing colour and depth. Returns the frame's command list with the pass open, its
@@ -287,13 +287,12 @@ void end();
 // Makes the scene's pipelines (the debug grid with BF2_REND_VK_SCENE_GRID, the
 // material system's: material::prepare after registering the scene pass, the GPU scene's:
 // gpuscene::prepare, the heightfield's, the ground's, texture composition's and the sky's). Called when
-// the D3D9 stand-in has made its device, with the menu's pipelines; later calls do nothing.
+// the screen has made its device, with the menu's pipelines; later calls do nothing.
 void prepare();
 
 // Destroys the scene's targets, the material buffer (material::release) and the GPU scene's buffers
-// (gpuscene::release). Called when the D3D9
-// stand-in's device is destroyed, before the graphics device goes; a later begin() makes the
-// targets again.
+// (gpuscene::release). Called when the screen closes, before the graphics device goes; a later
+// begin() makes the targets again.
 void release();
 
 // Adds `ms` of CPU time to the frame's "cpu:<name>" timing item (Device::addCpuTime); `name` is a

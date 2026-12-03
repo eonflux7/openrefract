@@ -256,6 +256,7 @@ IDirect3DSurface9* textureGetLevelSurface(EngineTexture* tex, unsigned int mip, 
 namespace {
 
 
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.18: no D3D9 textures to stage (textureLock)
 // sub_100149E0 - the staging surface for a default-pool lock. Read from the body and its prologue:
 // it ignores the level surface its caller passes, reads the device from dword_1023B970+0x0C, and
 // creates a fresh 1-level systemmem texture of the mip's exact w/h/format, returning its level-0
@@ -301,6 +302,7 @@ void updateSurfaceFromStaging(IDirect3DSurface9* dst, IDirect3DSurface9* src)
         diagnostic << "Failed to update texture. " << description;
     }
 }
+#endif
 
 } // anonymous namespace
 
@@ -331,7 +333,8 @@ TextureLockRecord* textureLock(EngineTexture* tex, unsigned int mip, unsigned in
 #if defined(BF2_REND_VK)
     if (tex->gpuTexture || !tex->cpuImage.empty())         // rend-rewrite: its own image
         return textureLockImage(tex, rec);
-#endif
+    textureWithoutImage("lock", tex);                       // M6.18: there is no D3D9 texture either
+#else
 
     if (tex->pool == 0)
     {
@@ -379,6 +382,7 @@ TextureLockRecord* textureLock(EngineTexture* tex, unsigned int mip, unsigned in
     rec->staging = 0;
     ++tex->lockCount;
     return rec;
+#endif
 }
 
 
@@ -391,7 +395,8 @@ bool textureUnlock(EngineTexture* tex, TextureLockRecord* rec)
 #if defined(BF2_REND_VK)
     if (tex->gpuTexture || !tex->cpuImage.empty())         // rend-rewrite: its own image
         return textureUnlockImage(tex, rec);
-#endif
+    textureWithoutImage("unlock", tex);                     // M6.18: there is no D3D9 texture either
+#else
     if (tex->pool != 0)
     {
         void* itf = 0;
@@ -428,6 +433,7 @@ bool textureUnlock(EngineTexture* tex, TextureLockRecord* rec)
     ::renddx9abi::engineFree(rec);
     --tex->lockCount;
     return true;
+#endif
 }
 
 } // namespace dx9rend

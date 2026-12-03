@@ -953,6 +953,7 @@ void raShaderConstantsSetTriple(RaShaderConstants* c, int index, const RaConstan
 //   where lookupScale is the float at +0x4C8. raShaderConstantsSpecularLookupTexture picks them.
 // No HRESULT is tested: a failed create leaves its slot null and the lock goes through it.
 // [INFERRED] name.
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.18: no D3D9 device (and no caller)
 void raShaderConstantsCreateLookupTextures(RaShaderConstants* c, IDirect3DDevice9* device)
 {
     const DWORD kAutoGenMipMap = 0x400;                      // D3DUSAGE_AUTOGENMIPMAP
@@ -1029,6 +1030,7 @@ void raShaderConstantsCreateLookupTextures(RaShaderConstants* c, IDirect3DDevice
         (*slot)->UnlockRect(0);
     }
 }
+#endif
 
 // The RaShaderConstants tail setters. Each is called only by its one-value wrapper, and the wrappers
 // have no callers in 1.50. [INFERRED] names; the roles of the stored triples are [UNRESOLVED].

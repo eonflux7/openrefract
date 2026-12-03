@@ -745,6 +745,12 @@ void renderQueuesResetEffects();
 // rend-rewrite M6.17: the debug and editor drawers of the Vulkan build make no D3D9 geometry. Each
 // reports here, once per drawer, and draws nothing (Adapter/Effects.cpp).
 void debugDrawingRefused(const char* drawer);
+// rend-rewrite M6.18: a retail path that draws or captures through D3D9, which the Vulkan build does
+// not have, reports here, once per path, and does nothing (Adapter/Renderer.cpp).
+void d3d9PathRefused(const char* path);
+// rend-rewrite M6.18: a vertex declaration of our own for the Ra declaration cache, from an element
+// list ending with its end marker (Adapter/Buffers.cpp).
+IDirect3DVertexDeclaration9* cpuVertexDeclaration(const D3DVERTEXELEMENT9* elements);
 #endif
 void renderQueuesFlushWorldPass();
 bool  readBoolSetting(const char* name, bool defaultValue);

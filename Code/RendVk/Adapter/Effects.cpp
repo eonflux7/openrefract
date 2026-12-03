@@ -257,7 +257,7 @@ void shaderManagerSetConsoleSwitch(int which, bool on)
     manager()->switches[which < 0 || which > 7 ? 7 : which] = on;
 }
 
-// The device the renderer holds (the stand-in's until M6.18), as retail's renderDevice answers.
+// The device the renderer holds, as retail's renderDevice answers: null, since M6.18 there is none.
 void* renderDevice()
 {
     if (!g_Renderer)

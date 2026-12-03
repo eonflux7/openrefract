@@ -10,7 +10,6 @@
 
 #include "../../BF2/RendDX9/RendDX9DrawShared.inc"
 
-#include "../D3D9Off/Bridge.h"
 #include "../Screen/Screen.h"
 
 #include <png.h>
@@ -96,9 +95,9 @@ void rendererCaptureScreen(RendDX9Base* b)
 
 } // anonymous namespace
 
-// Presents the frame. Mode 3 only marks it presented, as in the D3D9 build; every other mode ends
-// the stand-in's part of the frame (bridge::endFrame), takes a pending input-script capture and
-// presents the screen, labelled with the input script's phase for frame timing.
+// Presents the frame. Mode 3 only marks it presented, as in the D3D9 build; every other mode takes a
+// pending input-script capture and presents the screen, labelled with the input script's phase for
+// frame timing.
 bool rendererPresent(unsigned int mode)
 {
     RendDX9Base* b = base();
@@ -110,7 +109,6 @@ bool rendererPresent(unsigned int mode)
         return true;
     }
 
-    ::rendvk::bridge::endFrame();
 #if defined(BF2_LINUX_CLIENT)
     bf2LinuxCaptureFrame(&readScreen);
 #endif

@@ -166,6 +166,10 @@ void ResourceManager::reserveVideoMemory()
     ::renddx9abi::Debug(DebugTypeError, kResourceFile, 265, "")
         << "tl: don't reserve first memory, will mess up \"fastmem\" allocation in driver. should not be used.";
     m_dword08 = 0x1000000u;
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.18: no D3D9 device to reserve memory on (the error report above stops first).
+    d3d9PathRefused("ResourceManager::reserveVideoMemory");
+#else
     const HRESULT result = static_cast<RendDX9Base*>(g_rendererBase)->device->CreateRenderTarget(
         2048, 2048, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &m_reservedSurface, 0);
     if (result != 0)
@@ -176,6 +180,7 @@ void ResourceManager::reserveVideoMemory()
         diagnostic << "dep: Failed to reserve video memory of size " << reservedBytes
                    << ": " << description;
     }
+#endif
 }
 
 // Drops the surface reserveVideoMemory created (no null test) and clears both members.

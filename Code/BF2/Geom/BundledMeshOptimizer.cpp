@@ -170,6 +170,12 @@ void BundledMeshOptimizer::readGeometry(renddx9abi::HostStream* stream)
 // D3DX results are not checked.
 bool BundledMeshOptimizer::buildMeshes()
 {
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.18: the optimiser builds and strips D3DX meshes, which the Vulkan build does
+    // not have (an editor tool's step).
+    dx9rend::d3d9PathRefused("BundledMeshOptimizer (D3DX meshes)");
+    return false;
+#else
     D3DVERTEXELEMENT9 elements[256];
     UINT elementCount;
     dx9rend::vertexDeclarationD3D(m_vertexDeclaration)->GetDeclaration(elements, &elementCount);
@@ -226,6 +232,7 @@ bool BundledMeshOptimizer::buildMeshes()
         }
     }
     return true;
+#endif
 }
 
 // PE 0x10133350. Per LOD: rebase each material's indices onto the LOD's first vertex start (only
@@ -234,6 +241,11 @@ bool BundledMeshOptimizer::buildMeshes()
 // shared repack. A LOD with alpha mode 1 and one material returns before the repack.
 void BundledMeshOptimizer::optimizeMeshes()
 {
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.18: the optimiser builds and strips D3DX meshes, which the Vulkan build does
+    // not have (an editor tool's step).
+    dx9rend::d3d9PathRefused("BundledMeshOptimizer (D3DX meshes)");
+#else
     m_optimizeFlags = kMeshOptVertexCache;
     const unsigned int geometryCount = static_cast<unsigned int>(m_lodCounts.size());
     for (unsigned int geometry = 0; geometry < geometryCount; ++geometry)
@@ -293,6 +305,7 @@ void BundledMeshOptimizer::optimizeMeshes()
         }
     }
     repackBuffers(m_stripIndexCount, m_geometryLods);
+#endif
 }
 
 // PE 0x10133170. The base tables, the index tail, then per LOD the bounds through the defective

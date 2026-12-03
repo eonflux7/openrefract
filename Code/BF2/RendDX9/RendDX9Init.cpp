@@ -703,6 +703,101 @@ void rendererProbeMultisample(void* renderer)
     }
 }
 
+// PE 0x1000B940's Direct3DCreate9 call, at the instruction after g_rendererBase is published.
+void createDirect3D(void* renderer)
+{
+    RendDX9Base* b = baseOf(renderer);
+    b->d3d9 = ::Direct3DCreate9(D3D_SDK_VERSION);   // the original passes 0x20 == D3D_SDK_VERSION
+    ::renddx9abi::logf("RendDX9_base_ctor: Direct3DCreate9(0x20) -> 0x%08X",
+                       ::renddx9abi::addr(b->d3d9));
+}
+
+// PE 0x1000BC20's release of the Direct3D object.
+void releaseDirect3D(void* renderer)
+{
+    baseOf(renderer)->d3d9->Release();              // unguarded
+}
+
+#if defined(__APPLE__) || defined(BF2_LINUX_CLIENT)
+// [CHOSEN, not recovered] buildPresentParameters' native depth candidate (issue #36): D24S8 when the
+// backend reports it.
+void addNativeDepthCandidate(void* renderer)
+{
+    RendDX9Base* b = baseOf(renderer);
+    if (b->d3d9 &&
+        SUCCEEDED(b->d3d9->CheckDeviceFormat(b->adapter, static_cast<D3DDEVTYPE>(b->deviceType),
+            D3DFMT_X8R8G8B8, D3DUSAGE_DEPTHSTENCIL, D3DRTYPE_SURFACE, D3DFMT_D24S8)))
+        b->depthFormats.push_back(D3DFMT_D24S8);
+}
+#endif
+
+#if !defined(_WIN32)
+// [CHOSEN, not recovered] Whether the native backend's Direct3DCreate9 answered an object.
+bool rendererBackendAvailable(void* renderer)
+{
+    return baseOf(renderer)->d3d9 != 0;
+}
+
+// [PLATFORM] [CHOSEN, not recovered] The native hosts' stand-in for the DxDiag display memory
+// (initializeD3DSubsystems): the device's texture memory in MB.
+void noteDeviceTextureMemory(void* renderer)
+{
+    RendDX9Base* b = baseOf(renderer);
+    if (b->device)
+        b->opaque08C = static_cast<unsigned int>(b->device->GetAvailableTextureMem() >> 20);
+}
+#endif
+
+// CheckDeviceFormat(0, HAL, X8R8G8B8, rendertarget, texture, format).
+// PE 0x100013D0.
+bool deviceCapsSupportsTextureFormat(unsigned int format)
+{
+    IDirect3D9* const d3d = deviceCaps()->d3d9;                                       // +0x580
+    return d3d->CheckDeviceFormat(
+        0, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, D3DUSAGE_RENDERTARGET,
+        D3DRTYPE_TEXTURE, static_cast<D3DFORMAT>(format)) == D3D_OK;
+}
+
+// Checks a cube-texture format against the X8R8G8B8 adapter format with no usage flags. Unreachable
+// in 1.50: no code or data references. Requires the published DeviceCaps object.
+// PE 0x10001400.
+bool deviceCapsSupportsCubeTextureFormat(unsigned int format)
+{
+    IDirect3D9* const d3d = deviceCaps()->d3d9;                                       // +0x580
+    return d3d->CheckDeviceFormat(
+        0, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, 0,
+        D3DRTYPE_CUBETEXTURE, static_cast<D3DFORMAT>(format)) == D3D_OK;
+}
+
+// PE 0x10009C20. A live device and DeviceCaps are required; accumulate every HRESULT.
+// PE 0x10001120 / 0x10001140 / 0x10001150: inlined MaxStreams, texture-stage and render-target getters.
+bool rendererNullSetResources(void* renderer)
+{
+    RendDX9Base* const b = baseOf(renderer);
+    HRESULT result = b->device->SetVertexShader(0);
+    result |= b->device->SetPixelShader(0);
+    result |= b->device->SetIndices(0);
+    for (unsigned int stream = 0; stream < deviceCaps()->caps.MaxStreams; ++stream)
+        result |= b->device->SetStreamSource(stream, 0, 0, 0);
+    for (unsigned int stage = 0; stage < deviceCaps()->caps.MaxSimultaneousTextures; ++stage)
+        result |= b->device->SetTexture(stage, 0);
+    for (unsigned int target = 1; target < deviceCaps()->caps.NumSimultaneousRTs; ++target)
+        result |= b->device->SetRenderTarget(target, 0);
+    return result >= 0;
+}
+
+// PE 0x10001090 and the inline destruction at 0x1000B0A3..0x1000B0BD.
+// [CHOSEN, not recovered] Owner-TU seam around the destructor and heap free.
+void destroyDeviceCaps()
+{
+    if (DeviceCaps* const caps = static_cast<DeviceCaps*>(g_deviceCaps))
+    {
+        caps->d3d9->Release();
+        g_deviceCaps = 0;
+        ::renddx9abi::engineFree(caps);
+    }
+}
+
 } // namespace dx9rend
 } // namespace hfe
 } // namespace dice

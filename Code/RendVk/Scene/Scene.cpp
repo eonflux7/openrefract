@@ -1,7 +1,7 @@
 // rend-rewrite M2.3, M2.8, M2.9, M3.4: the 3D scene's frame; see Scene.h.
 #include "Scene.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Light/Light.h"
 #include "AntiAliasing.h"
 #include "DepthViews.h"

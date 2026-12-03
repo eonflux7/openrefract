@@ -43,6 +43,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Adapter/Maths.h"   // rend-rewrite M6.18: the D3DX maths, our own
+#endif
 #include <vector>
 #include "../Platform/MsvcRand.h"   // [CHOSEN, not recovered] MSVCR71 rand/srand (RAND_MAX 0x7FFF)
 #if !defined(_MSC_VER)
@@ -1421,9 +1424,13 @@ void RD9_THUNK sr_beginDisplay(void* self RD9_THUNK_EDX, int bgUnused, int vpX, 
 #endif
 
     float combined[16];
+#if defined(BF2_REND_VK)
+    ::rendvk::maths::matrixMultiply(combined, s->mtxOrthoTwips, s->mtxRemap);
+#else
     D3DXMatrixMultiply(reinterpret_cast<D3DXMATRIX*>(combined),
                        reinterpret_cast<const D3DXMATRIX*>(s->mtxOrthoTwips),
                        reinterpret_cast<const D3DXMATRIX*>(s->mtxRemap));
+#endif
     displayTransform(s, combined);
 
     displayStates();                            // the eleven state pairs, in the shipped order
@@ -1538,12 +1545,17 @@ void RD9_THUNK sr_setTransform(void* self RD9_THUNK_EDX, const float* m2x3)
     local[15] = 1.0f;
 
     float step[16], combined[16];
+#if defined(BF2_REND_VK)
+    ::rendvk::maths::matrixMultiply(step, local, s->mtxOrthoTwips);
+    ::rendvk::maths::matrixMultiply(combined, step, s->mtxRemap);
+#else
     D3DXMatrixMultiply(reinterpret_cast<D3DXMATRIX*>(step),
                        reinterpret_cast<const D3DXMATRIX*>(local),
                        reinterpret_cast<const D3DXMATRIX*>(s->mtxOrthoTwips));
     D3DXMatrixMultiply(reinterpret_cast<D3DXMATRIX*>(combined),
                        reinterpret_cast<const D3DXMATRIX*>(step),
                        reinterpret_cast<const D3DXMATRIX*>(s->mtxRemap));
+#endif
     ::memcpy(s->mtxCurrent, combined, sizeof(combined));
     displayTransform(s, combined);
 }

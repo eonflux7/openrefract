@@ -255,7 +255,12 @@ IDirect3DVertexDeclaration9* raVertexDeclarationCached(const std::vector<D3DVERT
 
     IDirect3DVertexDeclaration9* declaration = 0;
     const D3DVERTEXELEMENT9* const first = elements.data();
+#if defined(BF2_REND_VK)
+    (void)device;
+    declaration = cpuVertexDeclaration(first);   // rend-rewrite M6.18: no device (Adapter/Buffers.cpp)
+#else
     device->CreateVertexDeclaration(first, &declaration);
+#endif
     s_cache.insert(std::make_pair(elements, declaration));
     return declaration;
 }

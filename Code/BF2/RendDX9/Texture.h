@@ -74,6 +74,10 @@ void textureReleaseImage(EngineTexture* tex);
 struct TextureLockRecord;
 TextureLockRecord* textureLockImage(EngineTexture* tex, TextureLockRecord* rec);
 bool textureUnlockImage(EngineTexture* tex, TextureLockRecord* rec);
+// rend-rewrite M6.18: a lock or unlock of a texture without an image of its own, which in this build
+// has no D3D9 texture either: reports the texture and stops, since the caller would write through
+// the record's bits.
+[[noreturn]] void textureWithoutImage(const char* what, const EngineTexture* tex);
 // rend-rewrite M6.3: an effect's texture parameter (D3DX effect, parameter handle) was given `tex`,
 // which a file load leaves without a D3D9 texture the effect could hold; draw halves that read the
 // effect back find it through texture::effectTexture. FXParameterImpl::setValue calls the first,

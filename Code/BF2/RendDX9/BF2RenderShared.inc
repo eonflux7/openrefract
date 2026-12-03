@@ -111,7 +111,6 @@
 #include "../../RendVk/Glare/Glare.h"         // rend-rewrite: the glare sprites' clock and draw (M6.9)
 #include "../../RendVk/Particle/Particle.h"  // rend-rewrite: the particles' clock and frame counts (M5.9)
 #include "../../RendVk/Water/Water.h"        // rend-rewrite: the water's clock, pass and frame counts (M5.11)
-#include "../../RendVk/D3D9Off/Bridge.h"      // rend-rewrite: the open pass ends before a screen clear (M6.14)
 #include "../../RendVk/Screen/Screen.h"      // rend-rewrite: the screen clears (M6.14)
 #endif
 
@@ -1089,8 +1088,12 @@ void RD9_THUNK renderer_renderPathActivated(void* listener RD9_THUNK_EDX, int pa
     self->m_currentRenderPath = path;                                      // +0x544
 
     RendDX9Base* const renderer = reinterpret_cast<RendDX9Base*>(self);
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.18: no D3D9 back buffer or depth surface; both stay null
     renderer->device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &self->m_backBuffer);
     renderer->device->GetDepthStencilSurface(&self->m_depthStencil);
+#else
+    (void)renderer;
+#endif
     dx9rend::stateManagerSetRenderTarget(0, self->m_backBuffer);
     dx9rend::stateManagerSetDepthStencilSurface(self->m_depthStencil);
 
@@ -1210,8 +1213,12 @@ void RD9_THUNK renderer_onDeviceReset(void* listener RD9_THUNK_EDX)
     Renderer* const self = rendererFromDeviceLostListener(listener);
     RendDX9Base* const renderer = reinterpret_cast<RendDX9Base*>(self);
 
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.18: no D3D9 back buffer or depth surface; both stay null
     renderer->device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &self->m_backBuffer);
     renderer->device->GetDepthStencilSurface(&self->m_depthStencil);
+#else
+    (void)renderer;
+#endif
     dx9rend::stateManagerSetRenderTarget(0, self->m_backBuffer);
     dx9rend::stateManagerSetDepthStencilSurface(self->m_depthStencil);
     createRendererPathResources(self);
@@ -2483,6 +2490,7 @@ bool Renderer::renderFrame(double time, float deltaTime)
             // after the console draw (0x10030AE7..0x10030AFA). The shipped body never releases the
             // reference GetDepthStencilSurface adds; it is dropped after the restore below.
             IDirect3DSurface9* savedDepthStencil = 0;
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.18: no D3D9 multisampling (rendererProbeMultisample)
             if (isMultisampleActive())                                             // sub_1000A6B0
             {
                 stateManagerSetRenderStatePersistent(161, 0);    // D3DRS_MULTISAMPLEANTIALIAS
@@ -2490,6 +2498,7 @@ bool Renderer::renderFrame(double time, float deltaTime)
                 dev->GetDepthStencilSurface(&savedDepthStencil);                   // +0xA0
                 dev->SetDepthStencilSurface(0);                                    // +0x9C
             }
+#endif
 
             // PE 0x10030712..0x100307A0: the profiler is initialized on first use.
             if (sw(1717) && g_PostProductionFrameWorkOwner
@@ -2649,9 +2658,11 @@ bool Renderer::renderFrame(double time, float deltaTime)
                     slot_0x58();
             }
 
+#if !defined(BF2_REND_VK)
             if (isMultisampleActive())                                             // 0x10030AE7
                 static_cast<RendDX9Base*>(g_rendererBase)->device->SetDepthStencilSurface(
                     savedDepthStencil);
+#endif
             // [CHOSEN, not recovered] Retail fix "Depth-stencil surface saved for the multisampled
             // overlay passes is released" (docs/retail-fixes.md). Not in the shipped body: one
             // leaked reference per frame drawn with multisampling kept the depth-stencil surface,
@@ -2797,6 +2808,7 @@ void Renderer::drawProfilerRow(int y, QueueProfiler* profile, bool heading)
                 static_cast<int>(profile->resources[i / 2].untouched0C[i % 2])));
 
         DWORD vertexVersion = 0, pixelVersion = 0;
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.18: no D3D9 shaders (and no D3DX) to read versions from
         if (draws && profile->name != "Total")
         {
             DWORD code[8192];
@@ -2807,6 +2819,7 @@ void Renderer::drawProfilerRow(int y, QueueProfiler* profile, bool heading)
             if (profile->pixelShader && SUCCEEDED(profile->pixelShader->GetFunction(code, &bytes)))
                 pixelVersion = D3DXGetShaderVersion(code);
         }
+#endif
         profilerText(490, y, formatString("%d.%d", (vertexVersion >> 8) & 255, vertexVersion & 255));
         profilerText(515, y, formatString("%d.%d", (pixelVersion >> 8) & 255, pixelVersion & 255));
         profilerText(540, y, formatString(profile->flag1C4 ? "%-2d" : "[%-2d]",
@@ -3881,6 +3894,7 @@ void setRotationXDegrees(Mat4& matrix, float degrees)
 } // anonymous namespace
 
 
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.18: draws through D3D9; its only callers are the editors'
 // PE 0x10029DA0.
 // Renders a square orthographic view into target using its height as the side length.
 // Consumes a caller reference to target and restores views and depth state afterward.
@@ -3974,6 +3988,7 @@ void rendererRenderOrthoTopDown(IDirect3DSurface9* target, IDirect3DSurface9* de
     }
     renderer->setHemiScratchTexture(savedScratch);
 }
+#endif
 
 
 // Saves a top-down world capture to name + ".dds", relative to the working directory.
@@ -3983,6 +3998,11 @@ void rendererRenderOrthoTopDown(IDirect3DSurface9* target, IDirect3DSurface9* de
 void rendererMakeTopWorldScreen(unsigned int resolution, renddx9abi::HostString name,
                                 Vec3 position, float orthoExtent)
 {
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.18: the capture draws through D3D9 and saves with D3DX.
+    (void)resolution; (void)name; (void)position; (void)orthoExtent;
+    d3d9PathRefused("renderer.makeTopWorldScreen");
+#else
     const D3DCAPS9* const caps = static_cast<const D3DCAPS9*>(g_deviceCaps);
     if (resolution > caps->MaxTextureHeight)
         resolution = caps->MaxTextureHeight;
@@ -4042,6 +4062,7 @@ void rendererMakeTopWorldScreen(unsigned int resolution, renddx9abi::HostString 
     target->GetDesc(&unusedDesc);                                                        // +0x30
     target->Release();
     depthStencil->Release();
+#endif
 }
 
 
@@ -4145,6 +4166,11 @@ void rendererRenderTopDownToTexture(Renderer* renderer, unsigned int size, void*
                                     float x, float y, float z, float orthoExtent,
                                     bool drawObjects)
 {
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.18: the capture draws through D3D9.
+    (void)renderer; (void)size; (void)target; (void)x; (void)y; (void)z; (void)orthoExtent; (void)drawObjects;
+    d3d9PathRefused("Renderer slot +0x60 (top-down capture to a texture)");
+#else
     Renderer* const raw = renderer;
     const D3DCAPS9* const caps = static_cast<const D3DCAPS9*>(g_deviceCaps);
     if (size > caps->MaxTextureHeight)                               // sub_10001170, +0x5C
@@ -4235,6 +4261,7 @@ void rendererRenderTopDownToTexture(Renderer* renderer, unsigned int size, void*
     raw->sw(1705) = saved1705;
     raw->sw(1717) = saved1717;
     raw->m_frameHookEnabled = 0;                                                         // +0x7F0
+#endif
 }
 
 } // anonymous namespace
@@ -4901,6 +4928,7 @@ void rendererPostReselectTarget()
                        pathTarget(publishedRenderer(), 0x7D4), 0, 0x7FFFFFFFu);
 }
 
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.18: its caller, PostProductionFrameWork.cpp, is not built
 // sub_1004F260 - resolve the multisampled back buffer (+0x76C) into the scene target (+0x788,
 // level 0) with StretchRect, D3DTEXF_NONE. Neither surface is null-tested.
 void rendererPostResolveScene()
@@ -4912,6 +4940,7 @@ void rendererPostResolveScene()
         renderer->m_backBuffer, 0, destination, 0, D3DTEXF_NONE);
     destination->Release();
 }
+#endif
 
 // sub_10028330 - renderScene's road pass. Runs only when the Ra table has a "Road" shader and
 // both the road renderer and the Terrain exist: GlobalTime, the duplicate view's matrix and the

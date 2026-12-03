@@ -300,6 +300,13 @@ float HemiMapManager::getHemiLerpBias() const
 bool HemiMapManager::makeHemiMap(unsigned long resolution, HemiMapName outputName,
                                  Vec3 position, float orthoExtent)
 {
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.18: the hemi map is rendered and saved through D3D9 and D3DX (an editor tool,
+    // hemiMapManager.makeHemiMap), which the Vulkan build does not have.
+    (void)resolution; (void)outputName; (void)position; (void)orthoExtent;
+    dx9rend::d3d9PathRefused("HemiMapManager::makeHemiMap");
+    return false;
+#else
     D3DCAPS9* const caps = static_cast<D3DCAPS9*>(dx9rend::g_deviceCaps);
     if (resolution > caps->MaxTextureHeight)
         resolution = caps->MaxTextureHeight;
@@ -442,6 +449,7 @@ bool HemiMapManager::makeHemiMap(unsigned long resolution, HemiMapName outputNam
     releaseTexture(lightingTexture);
     releaseTexture(conversionTexture);
     return true;
+#endif
 }
 
 IBase* __fastcall createHemiMapManager(unsigned int iid, IBase* outer)

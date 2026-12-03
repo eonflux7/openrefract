@@ -5,7 +5,7 @@
 
 #include "ObjectNormals.h"
 
-#include "../D3D9Off/Bridge.h"
+#include "../Screen/Screen.h"
 #include "../Gfx/Device.h"
 #include "../Texture/Formats.h"
 #include "../Texture/Texture.h"

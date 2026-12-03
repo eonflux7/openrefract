@@ -336,6 +336,12 @@ bool EnvMapManager::save()
 bool EnvMapManager::generateEnvMaps()
 {
     if(m_objects.empty())return false;
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.18: the faces are rendered and filtered through D3D9 and D3DX (the editor's
+    // generateEnvMaps), which the Vulkan build does not have.
+    dx9rend::d3d9PathRefused("EnvMapManager::generateEnvMaps");
+    return false;
+#else
     for(auto item=m_objects.begin();item!=m_objects.end();++item)
     {
         EnvMapObject* const object=*item;
@@ -390,6 +396,7 @@ bool EnvMapManager::generateEnvMaps()
         m_maps[key]=object->m_entry;
     }
     return true;
+#endif
 }
 // PE 0x101C0870
 void EnvMapManager::update(float)

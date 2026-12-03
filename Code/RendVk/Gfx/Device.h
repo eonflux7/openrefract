@@ -2,7 +2,7 @@
 //
 // The layer is plain Vulkan inside and exposes no Vulkan, SDL or D3D types: callers see only this
 // header. It is built as its own library (bf2_rendvk_gfx) so that its translation units never
-// include D3D headers, and the D3D9-off stand-in, which does, never includes Vulkan headers.
+// include D3D or engine headers.
 //
 // Not thread-safe: one thread creates the device, its resources, uploads, presents and destroys
 // it. Design and progress: docs/rend-rewrite/ (M0.4 to M0.7, M1.2).

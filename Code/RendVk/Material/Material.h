@@ -169,8 +169,8 @@ void flush();
 void prepare();
 
 // Destroys the material buffer and forgets the pipelines (the device keeps those). Instances stay
-// alive with their blocks; prepare() uploads them again. Called when the D3D9 stand-in's device is
-// destroyed (scene::release).
+// alive with their blocks; prepare() uploads them again. Called when the screen closes
+// (scene::release).
 void release();
 
 // A colour texture's table index through its sRGB view, for a model's block. 0 (absent) for the

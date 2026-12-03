@@ -251,11 +251,18 @@ public:
     // PE 0x10017D50.
     bool copyRenderTargetToSurface(IDirect3DSurface9* source, IDirect3DSurface9* destination)
     {
+#if defined(BF2_REND_VK)
+        // rend-rewrite M6.18: no D3D9 render targets or surfaces exist in this build.
+        (void)source; (void)destination;
+        d3d9PathRefused("TextureManager::copyRenderTargetToSurface");
+        return false;
+#else
         if (m_device->GetRenderTargetData(source, destination) >= 0)
             return true;
         ::renddx9abi::Debug(DebugTypeError, kTextureManagerFile, 594, "")
             << "Failed to copy pRenderTarget to pDestSurface.";
         return false;
+#endif
     }
 
     // sub_100191C0 - evict BY value: find the cache node holding `tex`, release the cache's ref
@@ -463,7 +470,9 @@ void TextureManager::deleteThroughPrimary()
 // PE 0x10017BF0. Cached textures are released by the earlier destroy broadcast.
 bool TextureManager::shutdown()
 {
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.18: no D3D9 device is held
     m_device->Release();
+#endif
     return true;
 }
 
@@ -509,8 +518,10 @@ TextureManager::TextureManager(IDirect3DDevice9* device)
     }
 
     // The device is AddRef'd before being stored, and the store is the shipped order.
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.18: there is no D3D9 device (null)
     if (device)
         device->AddRef();
+#endif
     m_device = device;
 
     m_detailedInfo    = readBoolSetting("GSLoadedTextureDetailedInfo", false) ? 1 : 0;
@@ -1309,12 +1320,19 @@ bool textureManagerCopyRenderTarget(EngineTexture* source, EngineTexture* destin
 
 bool textureManagerSaveTexture(EngineTexture* texture, const std::string& name)
 {
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.18: the textures are the renderer's own, and there is no D3DX to save them.
+    (void)texture; (void)name;
+    d3d9PathRefused("textureManagerSaveTexture");
+    return false;
+#else
     std::string path(name);
     path += ".dds";
     ::renddx9abi::engineFilePrepareWrite(path);                              // FileManager +0x18 (3, 2, 0), release
     std::string writePath;
     ::renddx9abi::engineFileGetWritePath(path, writePath);                   // FileManager +0xA4
     return D3DXSaveTextureToFileA(writePath.c_str(), D3DXIFF_DDS, texture->baseTexture, 0) == 0;
+#endif
 }
 
 // The four reads the Texture constructor makes (Texture.cpp).

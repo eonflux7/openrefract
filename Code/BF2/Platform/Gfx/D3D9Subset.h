@@ -226,6 +226,10 @@ struct IDirect3DStateBlock9;
 // All slots preceding the last used operation are present. No virtual destructors:
 // COM lifetime is Release(), including on the native Itanium C++ ABI.
 #define BF2_D3D_METHOD(ret,name,args) virtual ret STDMETHODCALLTYPE name args = 0
+// rend-rewrite (docs/rend-rewrite, M6.18): the Vulkan build has no D3D9 device. It names these
+// two interfaces but declares none of their methods, so no call to one compiles there; without them
+// no other D3D9 object can be created.
+#if !defined(BF2_REND_VK)
 struct IDirect3D9 : IUnknown {
     BF2_D3D_METHOD(HRESULT,RegisterSoftwareDevice,(void*));
     BF2_D3D_METHOD(UINT,GetAdapterCount,());
@@ -242,6 +246,7 @@ struct IDirect3D9 : IUnknown {
     BF2_D3D_METHOD(HMONITOR,GetAdapterMonitor,(UINT));
     BF2_D3D_METHOD(HRESULT,CreateDevice,(UINT,D3DDEVTYPE,HWND,DWORD,D3DPRESENT_PARAMETERS*,IDirect3DDevice9**));
 };
+#endif
 struct IDirect3DResource9 : IUnknown {
     BF2_D3D_METHOD(HRESULT,GetDevice,(IDirect3DDevice9**));
     BF2_D3D_METHOD(HRESULT,SetPrivateData,(REFGUID,const void*,DWORD,DWORD));
@@ -318,6 +323,7 @@ struct IDirect3DQuery9 : IUnknown {
     BF2_D3D_METHOD(HRESULT,Issue,(DWORD));
     BF2_D3D_METHOD(HRESULT,GetData,(void*,DWORD,DWORD));
 };
+#if !defined(BF2_REND_VK)
 struct IDirect3DDevice9 : IUnknown {
     BF2_D3D_METHOD(HRESULT,TestCooperativeLevel,());
     BF2_D3D_METHOD(UINT,GetAvailableTextureMem,());
@@ -436,9 +442,12 @@ struct IDirect3DDevice9 : IUnknown {
     BF2_D3D_METHOD(HRESULT,DeletePatch,(UINT));
     BF2_D3D_METHOD(HRESULT,CreateQuery,(D3DQUERYTYPE,IDirect3DQuery9**));
 };
+#endif
 #undef BF2_D3D_METHOD
 
+#if !defined(BF2_REND_VK)
 extern "C" IDirect3D9* WINAPI Direct3DCreate9(UINT SDKVersion);
+#endif
 
 static_assert(sizeof(HRESULT)==4 && sizeof(DWORD)==4 && sizeof(BOOL)==4, "D3D scalar widths");
 static_assert(sizeof(GUID)==16 && sizeof(RECT)==16, "D3D Win32 value layouts");

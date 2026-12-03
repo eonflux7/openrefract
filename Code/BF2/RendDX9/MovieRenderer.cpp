@@ -383,6 +383,14 @@ int MovieRenderer::firstFreeMovieIndex() const
 // library code that is not in this tree; the result code is logged instead.
 IDirect3DSurface9* MovieRenderer::createCaptureSurface()
 {
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.18: the recording reads the D3D9 back buffer and writes through D3DX, which the
+    // Vulkan build does not have. It is refused, as when the surface cannot be made.
+    d3d9PathRefused("MovieRenderer (movie recording)");
+    isRecording = false;
+    surfaceRows = static_cast<int>(renderer->pp.BackBufferHeight);
+    return 0;
+#else
     IDirect3DSurface9* created = 0;
     const HRESULT hr = renderer->device->CreateOffscreenPlainSurface(
         renderer->pp.BackBufferWidth, renderer->pp.BackBufferHeight, D3DFMT_R8G8B8,
@@ -395,6 +403,7 @@ IDirect3DSurface9* MovieRenderer::createCaptureSurface()
     }
     surfaceRows = static_cast<int>(renderer->pp.BackBufferHeight);
     return created;
+#endif
 }
 
 // PE 0x10003510. Any failure logs and stops the recording for good. The frame counter advances
@@ -403,6 +412,7 @@ void MovieRenderer::captureFrame()
 {
     if (!isRecording)
         return;
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.18: never recording (createCaptureSurface)
 
     IDirect3DSurface9* backBuffer = 0;
     D3DLOCKED_RECT locked;
@@ -456,6 +466,7 @@ void MovieRenderer::captureFrame()
         backBuffer->Release();
     if (locked.pBits)
         surface->UnlockRect();                                                // +0x38
+#endif
 }
 
 } // namespace dx9rend

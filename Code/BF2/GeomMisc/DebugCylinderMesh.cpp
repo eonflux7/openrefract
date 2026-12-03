@@ -258,7 +258,7 @@ void DebugCylinderMeshTemplate::createResources()
 #if defined(BF2_REND_VK)
     dx9rend::debugDrawingRefused("DebugCylinderMesh");   // rend-rewrite M6.17: no mesh; draw returns on its null test
     return;
-#endif
+#else
     D3DXCreateCylinder(static_cast<dx9rend::RendDX9Base*>(dx9rend::g_rendererBase)->device,
                        radius1, radius2, length, slices, stacks, &mesh, 0);
     D3DVERTEXELEMENT9 elements[65];
@@ -267,6 +267,7 @@ void DebugCylinderMeshTemplate::createResources()
     mesh->GetIndexBuffer(&indices);
     vertexCount = mesh->GetNumVertices();
     faceCount = mesh->GetNumFaces();
+#endif
 }
 // PE 0x100900E0. A repeated load overwrites the old resource references.
 void DebugCylinderMeshTemplate::load()

@@ -237,10 +237,6 @@ if(BF2_FX_NATIVE_AVAILABLE)
         target_compile_options(bf2_dxvk_effect PRIVATE "SHELL:-include ${BF2_ROOT}/Core/BuildConfig.h"
             -Wall -Wextra -Werror $<$<CXX_COMPILER_ID:GNU>:-Wno-misleading-indentation>)
         target_link_libraries(bf2_dxvk_effect PUBLIC bf2_fx_native_compiler)
-        if(BF2_REND_VK)
-            # rend-rewrite: effect passes are reported to the stand-in's draw census.
-            target_compile_definitions(bf2_dxvk_effect PRIVATE BF2_REND_VK=1)
-        endif()
     endif()
     # [CHOSEN, not recovered] Headless check of a wait for a build with a caller service (Native.h,
     # Service; the macOS client is its user): no game, window, GPU or effect cache is started.

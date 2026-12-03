@@ -226,6 +226,9 @@ struct ID3DXRenderToSurface : IUnknown {
 #undef BF2_D3DX_METHOD
 
 using LPD3DXFILL2D = void (WINAPI *)(D3DXVECTOR4*,const D3DXVECTOR2*,const D3DXVECTOR2*,void*);
+// rend-rewrite (docs/rend-rewrite, M6.18): the Vulkan build links no D3DX, so it declares none of
+// its functions.
+#if !defined(BF2_REND_VK)
 extern "C" {
 HRESULT WINAPI D3DXCreateLine(IDirect3DDevice9* pDevice, ID3DXLine** ppLine);
 HRESULT WINAPI D3DXCreateBuffer(DWORD NumBytes, ID3DXBuffer** ppBuffer);
@@ -289,5 +292,6 @@ D3DXMATRIX* WINAPI D3DXMatrixOrthoLH(D3DXMATRIX* pOut, FLOAT w, FLOAT h, FLOAT z
 D3DXMATRIX* WINAPI D3DXMatrixLookAtLH(D3DXMATRIX* pOut, const D3DXVECTOR3* pEye,
     const D3DXVECTOR3* pAt, const D3DXVECTOR3* pUp);
 }
+#endif
 static_assert(sizeof(D3DXIMAGE_INFO)==28 && sizeof(D3DXVECTOR3)==12 && sizeof(D3DXMATRIX)==64, "D3DX value layouts");
 #endif

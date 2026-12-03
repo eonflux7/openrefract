@@ -43,6 +43,9 @@
 #include "../Game/Main/IVideoOptions.h"
 #include "../RendDX9/RendDX9Base.h"
 #include "../RendDX9/ShaderParameter.h"
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Adapter/Maths.h"   // rend-rewrite M6.18: the D3DX maths, our own
+#endif
 #include "../RendDX9/Texture.h"
 #include "../../RendDX9Abi/D3dx9Sdk.h"
 
@@ -673,6 +676,7 @@ dx9rend::EngineTexture* createNormalCubeTexture(int side, Vec3& light, bool save
     return texture;
 }
 
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.16: not called (the native lighting needs none)
 void createSmallLightTextures(void* self)
 {
     dx9rend::EngineTexture* const white =
@@ -721,6 +725,7 @@ void createSmallLightTextures(void* self)
     }
     source->Release();
 }
+#endif
 
 
 // +0x964's values are Effect*. Retail walks them in key order and calls release (+0x08) before
@@ -808,7 +813,7 @@ bool createShadowResourcesBody(void* self)
         return false;
 #if defined(BF2_REND_VK)
     return true;   // rend-rewrite M6.16: the native shadows (Shadow/) need none of these targets
-#endif
+#else
 
     releaseShadowResources(self, true);
     const int oldManaged = dx9rend::textureManagerSwapManaged(0);
@@ -933,6 +938,7 @@ bool createShadowResourcesBody(void* self)
     rectangle.right = rectangle.bottom = lm(self).shadowMapSize;
     ::InflateRect(&rectangle, -3, -3);
     return true;
+#endif
 }
 
 // Calls into BF2.exe use the recovered source interfaces themselves.  HostString is VC7.1's
@@ -1570,10 +1576,14 @@ void shadowFrustumViewMatrix(const Frustum& frustum, Mat4& output)
 {
     const Mat4& t = frustum.m_transformation;
     const Vec3 at = { t.m[8] + t.m[12], t.m[9] + t.m[13], t.m[10] + t.m[14] };
+#if defined(BF2_REND_VK)
+    ::rendvk::maths::matrixLookAtLH(output.m, &t.m[12], &at.x, &t.m[4]);
+#else
     ::D3DXMatrixLookAtLH(reinterpret_cast<D3DXMATRIX*>(&output),
                          reinterpret_cast<const D3DXVECTOR3*>(&t.m[12]),
                          reinterpret_cast<const D3DXVECTOR3*>(&at),
                          reinterpret_cast<const D3DXVECTOR3*>(&t.m[4]));
+#endif
 }
 
 // RendDX9 this image's Frustum ortho projection (the ELF body is empty [PLATFORM]):
@@ -1581,8 +1591,13 @@ void shadowFrustumViewMatrix(const Frustum& frustum, Mat4& output)
 // PE 0x10079760.
 void shadowFrustumOrthoProjection(const Frustum& frustum, Mat4& output)
 {
+#if defined(BF2_REND_VK)
+    ::rendvk::maths::matrixOrthoLH(output.m, frustum.m_dword1D4, frustum.m_dword1D8, frustum.m_nearDist,
+                                   frustum.m_farDist);
+#else
     ::D3DXMatrixOrthoLH(reinterpret_cast<D3DXMATRIX*>(&output), frustum.m_dword1D4,
                         frustum.m_dword1D8, frustum.m_nearDist, frustum.m_farDist);
+#endif
 }
 
 // The directional pass's pull toward the light (0x10166419..0x101664B9 for the followers,
@@ -3927,11 +3942,15 @@ void assignPointShadowAtlas(void* manager, LightShadowRecord& record)
     viewport.Height = static_cast<DWORD>(tileSize - 6);
     viewport.MinZ = 0.0f;
     viewport.MaxZ = 1.0f;
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.18: no D3D9 device; the shadow maps are native
     IDirect3DDevice9* const device =
         lm(manager).device;
     device->SetViewport(&viewport);
     RECT scissor = { x + 3, y + 3, x + tileSize - 3, y + tileSize - 3 };
     device->SetScissorRect(&scissor);
+#else
+    (void)viewport;
+#endif
 
     const float inverseAtlas = 1.0f / static_cast<float>(atlasSize);
 #if (defined(__APPLE__) || defined(BF2_NATIVE_X87))
@@ -4124,8 +4143,12 @@ void renderSpotShadowMaps(void* manager)
 Mat4 multiplyShadowMatrices(const Mat4& lhs, const Mat4& rhs)
 {
     Mat4 result;
+#if defined(BF2_REND_VK)
+    ::rendvk::maths::matrixMultiply(result.m, lhs.m, rhs.m);
+#else
     ::D3DXMatrixMultiply(reinterpret_cast<D3DXMATRIX*>(&result),
         reinterpret_cast<const D3DXMATRIX*>(&lhs), reinterpret_cast<const D3DXMATRIX*>(&rhs));
+#endif
     return result;
 }
 
@@ -5075,7 +5098,9 @@ void setShadowInsetScissor(void* manager)
     const int size = lm(manager).shadowMapSize;
     RECT rectangle = { 0, 0, size, size };
     ::InflateRect(&rectangle, -3, -3);
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.18: no D3D9 device; the shadow maps are native
     lm(manager).device->SetScissorRect(&rectangle);
+#endif
 }
 
 // the full-size viewport (0, 0, size, size, 0, 1) and the full-size scissor,
@@ -5091,10 +5116,14 @@ void setShadowViewportAndScissor(void* manager)
     viewport.Height = static_cast<DWORD>(size);
     viewport.MinZ = 0.0f;
     viewport.MaxZ = 1.0f;
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.18: no D3D9 device; the shadow maps are native
     IDirect3DDevice9* const device = lm(manager).device;
     device->SetViewport(&viewport);
     RECT rectangle = { 0, 0, size, size };
     device->SetScissorRect(&rectangle);
+#else
+    (void)viewport;
+#endif
 }
 
 // the TSM target. G3: the PE sets NO viewport here, only the inset
@@ -5724,7 +5753,9 @@ void destroyLightManager(void* self)
         object = 0;
     }
 
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.18: no D3D9 device is held
     d.device->Release();
+#endif
     dx9rend::unregisterDeviceLostResetListener(
         reinterpret_cast<dx9rend::DeviceLostResetListener*>(&d.deviceLostVtable));
     dx9rend::unregisterRenderPathListener(
@@ -5775,7 +5806,7 @@ void buildLightDebugGeometry(void* self)
 #if defined(BF2_REND_VK)
     (void)self;
     return;   // rend-rewrite M6.17: the light volumes are debug drawing; their meshes stay null
-#endif
+#else
     IDirect3DDevice9* const device = lm(self).device;
 
     ID3DXMesh* sphereSource = 0;
@@ -5826,6 +5857,7 @@ void buildLightDebugGeometry(void* self)
     cylinder->Release();
     sphereSource->Release();
     sphere->Release();
+#endif
 }
 
 // The vector<bool> at +0x17C (bit count) / +0x180 (words). New words are zeroed; shrinking keeps the
@@ -9065,7 +9097,9 @@ void constructLightManager(void* self)
     IDirect3DDevice9* const device =
         static_cast<dx9rend::RendDX9Base*>(dx9rend::g_rendererBase)->device;   // +0x0C
     d.device = device;
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.18: there is no D3D9 device (null)
     device->AddRef();
+#endif
 
     const Mat4 identity = Mat4::getIdentity();
     rendmath::frustumSetOrtho(d.shadowFrustum, 1.0f, 1.0f, 0.0f, 1.0f, identity);

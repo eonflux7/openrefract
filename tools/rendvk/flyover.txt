@@ -8,8 +8,7 @@
 # point) with renderer.drawHud 0, so captures show the world only. Every fly step moves once per
 # pump, so a run draws the same views in the same frames on both renderer flavours, whatever the
 # frame rate. Each view is held for 30 pumps before its capture. Phases name the frames in the
-# frame timing file (BF2_REND_VK_TIMING; tools/rendvk/frametimes.py) and in the census
-# (tools/rendvk/census.py --log).
+# frame timing file (BF2_REND_VK_TIMING; tools/rendvk/frametimes.py).
 #
 # Positions are metres: the primary terrain is 2048 m square around the origin (x east, z north,
 # y up; the plant stands at about y 153, mountains reach 416 m in the west, the sea is east), and

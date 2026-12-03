@@ -92,6 +92,17 @@ void destroyResourceManager();   // ResourceManager.cpp - dword_1023B988 +0x04(1
 void destroyQueryManager();      // QueryManager.cpp - sub_100044D0 + free
 void rendererDeactivateRenderPath(void* renderer);   // sub_1000D100, below
 bool rendererReleaseD3DDevice(void* renderer);       // sub_1000A5E0, the device side
+// The device side's other halves (RendDX9Init.cpp; the Vulkan renderer's Adapter/RendererInit.cpp):
+// the Direct3D object's creation and release, the depth candidate the native hosts add, whether a
+// backend exists, the texture memory noted for the presets, the unbinding at shutdown and the caps
+// record's release.
+void createDirect3D(void* renderer);
+void releaseDirect3D(void* renderer);
+void addNativeDepthCandidate(void* renderer);
+bool rendererBackendAvailable(void* renderer);
+void noteDeviceTextureMemory(void* renderer);
+bool rendererNullSetResources(void* renderer);
+void destroyDeviceCaps();
 extern void* g_rendererBase;   // dword_1023B970, defined with the other base globals below
 // BF2Render.cpp, dword_1023D098 - the Renderer singleton. The render probe reads the Renderer's
 // back-buffer reference (+0x76C) through it, as the shipped instruction does (0x1000A1D6).
@@ -234,15 +245,7 @@ unsigned int* deviceCapsCopyDriverVersion(unsigned int* out)
     return out;
 }
 
-// CheckDeviceFormat(0, HAL, X8R8G8B8, rendertarget, texture, format).
-// PE 0x100013D0.
-bool deviceCapsSupportsTextureFormat(unsigned int format)
-{
-    IDirect3D9* const d3d = deviceCaps()->d3d9;                                       // +0x580
-    return d3d->CheckDeviceFormat(
-        0, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, D3DUSAGE_RENDERTARGET,
-        D3DRTYPE_TEXTURE, static_cast<D3DFORMAT>(format)) == D3D_OK;
-}
+// deviceCapsSupportsTextureFormat (PE 0x100013D0) is the device side's.
 
 // permit viewport-sized targets for unrestricted npot hardware and for the
 // conditional-npot class; otherwise Renderer uses its fixed 512/128 fallback sizes.
@@ -281,16 +284,7 @@ unsigned int deviceCapsMaxTextureWidth()
     return deviceCaps()->caps.MaxTextureWidth;                                       // +0x58
 }
 
-// Checks a cube-texture format against the X8R8G8B8 adapter format with no usage flags. Unreachable
-// in 1.50: no code or data references. Requires the published DeviceCaps object.
-// PE 0x10001400.
-bool deviceCapsSupportsCubeTextureFormat(unsigned int format)
-{
-    IDirect3D9* const d3d = deviceCaps()->d3d9;                                       // +0x580
-    return d3d->CheckDeviceFormat(
-        0, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, 0,
-        D3DRTYPE_CUBETEXTURE, static_cast<D3DFORMAT>(format)) == D3D_OK;
-}
+// deviceCapsSupportsCubeTextureFormat (PE 0x10001400) is the device side's.
 
 // The platform SDK's bounded string copy (strsafe StringCchCopyA, inlined by the compiler into its
 // only caller below): E_INVALIDARG (0x80070057) for an empty buffer, STRSAFE_E_INSUFFICIENT_BUFFER
@@ -879,10 +873,8 @@ void buildPresentParameters(void* renderer)
     // [CHOSEN, not recovered] Native policy (Linux: issue #36): the initial host carrier has no
     // depth candidates yet. Select only the backend's explicitly supported D24S8.
     // Other images require the caller to supply its depth candidates.
-    if (b->depthFormats.empty() && b->d3d9 &&
-        SUCCEEDED(b->d3d9->CheckDeviceFormat(b->adapter, static_cast<D3DDEVTYPE>(b->deviceType),
-            D3DFMT_X8R8G8B8, D3DUSAGE_DEPTHSTENCIL, D3DRTYPE_SURFACE, D3DFMT_D24S8)))
-        b->depthFormats.push_back(D3DFMT_D24S8);
+    if (b->depthFormats.empty())
+        addNativeDepthCandidate(renderer);
 #endif
 
     b->pp.AutoDepthStencilFormat = firstDepthCandidate(b);
@@ -1413,7 +1405,7 @@ bool initializeD3DSubsystems(void* renderer)
 #endif
 #if !defined(_WIN32)
     // [CHOSEN, not recovered] Refuse a missing native backend before calling its interface.
-    if (!b->d3d9)
+    if (!rendererBackendAvailable(renderer))
     {
         ::renddx9abi::logf("initializeD3DSubsystems: Direct3DCreate9 returned null - native backend unavailable.");
         return false;
@@ -1431,8 +1423,7 @@ bool initializeD3DSubsystems(void* renderer)
     // DeviceCaps +0x584, where the presets' texture rule (PE 0x1000F310) drops a level under
     // 240 MB. Native backends have no DxDiag; the device's texture memory stands in (Metal:
     // MTLDevice.recommendedMaxWorkingSetSize). Nothing else reads the field.
-    if (b->device)
-        b->opaque08C = static_cast<unsigned int>(b->device->GetAvailableTextureMem() >> 20);
+    noteDeviceTextureMemory(renderer);
 #endif
 
     // Construct subsystems in retail order; each failure retains its shipped diagnostic line.
@@ -1541,34 +1532,8 @@ bool initializeD3DSubsystems(void* renderer)
     return true;
 }
 
-// PE 0x10009C20. A live device and DeviceCaps are required; accumulate every HRESULT.
-// PE 0x10001120 / 0x10001140 / 0x10001150: inlined MaxStreams, texture-stage and render-target getters.
-bool rendererNullSetResources(void* renderer)
-{
-    RendDX9Base* const b = baseOf(renderer);
-    HRESULT result = b->device->SetVertexShader(0);
-    result |= b->device->SetPixelShader(0);
-    result |= b->device->SetIndices(0);
-    for (unsigned int stream = 0; stream < deviceCaps()->caps.MaxStreams; ++stream)
-        result |= b->device->SetStreamSource(stream, 0, 0, 0);
-    for (unsigned int stage = 0; stage < deviceCaps()->caps.MaxSimultaneousTextures; ++stage)
-        result |= b->device->SetTexture(stage, 0);
-    for (unsigned int target = 1; target < deviceCaps()->caps.NumSimultaneousRTs; ++target)
-        result |= b->device->SetRenderTarget(target, 0);
-    return result >= 0;
-}
-
-// PE 0x10001090 and the inline destruction at 0x1000B0A3..0x1000B0BD.
-// [CHOSEN, not recovered] Owner-TU seam around the destructor and heap free.
-void destroyDeviceCaps()
-{
-    if (DeviceCaps* const caps = static_cast<DeviceCaps*>(g_deviceCaps))
-    {
-        caps->d3d9->Release();
-        g_deviceCaps = 0;
-        ::renddx9abi::engineFree(caps);
-    }
-}
+// rendererNullSetResources (PE 0x10009C20) and destroyDeviceCaps (PE 0x10001090) are the device
+// side's.
 
 // PE 0x1000ADB0. Severity-6 failures are fatal through the renderer's Debug stream; their
 // `return false` arms are kept as shipped.
@@ -1764,9 +1729,7 @@ void constructD3DHalf(void* renderer)
     // reach the D3D device through it as `dword_1023B970->[+0x0C]`.
     g_rendererBase = renderer;
 
-    b->d3d9 = ::Direct3DCreate9(D3D_SDK_VERSION);   // the original passes 0x20 == D3D_SDK_VERSION
-    ::renddx9abi::logf("RendDX9_base_ctor: Direct3DCreate9(0x20) -> 0x%08X",
-                       ::renddx9abi::addr(b->d3d9));
+    createDirect3D(renderer);                       // Direct3DCreate9(0x20), the device side
 
     // Defaults read from the shipped body: GSDeviceType 1 (D3DDEVTYPE_HAL), GSDeviceBehavior 80.
     // 80 == 0x50 == D3DCREATE_HARDWARE_VERTEXPROCESSING (0x40) | D3DCREATE_PUREDEVICE (0x10),
@@ -1840,7 +1803,7 @@ void destructD3DHalf(void* renderer)
 
     RendDX9Base* b = baseOf(renderer);
     destroyMovieRenderer(b);                            // sub_100051D0, a direct call
-    b->d3d9->Release();                                 // unguarded
+    releaseDirect3D(renderer);                          // the device side
     eventManager->unregisterEvent(static_cast<EventCategory>(11), 1);
     eventManager->unregisterEvent(static_cast<EventCategory>(11), 2);
     eventManager->unregisterEvent(static_cast<EventCategory>(11), 3);

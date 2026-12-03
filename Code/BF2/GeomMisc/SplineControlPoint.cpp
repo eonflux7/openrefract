@@ -149,9 +149,8 @@ void SplineControlPoint::draw()
     if (m_type == 3)
         return;
 #if defined(BF2_REND_VK)
-    if (!s_sphere)
-        return;   // rend-rewrite M6.17: refused at construction (debugDrawingRefused)
-#endif
+    return;   // rend-rewrite M6.17: no sphere, refused at construction (debugDrawingRefused)
+#else
 
     Vec4 colour;
     if (m_type == 2)
@@ -216,6 +215,7 @@ void SplineControlPoint::draw()
     const unsigned int faceCount = s_sphere->GetNumFaces();
     dx9rend::rendererDrawIndexedPrimitive(faceCount, 4u, 0, 0u, vertexCount, 0u);
     dx9rend::effectEnd(s_effect);                                            // sub_1001D7E0
+#endif
 }
 
 } // namespace geom

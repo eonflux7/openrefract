@@ -289,7 +289,7 @@ void DebugBoxMeshTemplate::createResources()
 #if defined(BF2_REND_VK)
     dx9rend::debugDrawingRefused("DebugBoxMesh");   // rend-rewrite M6.17: no mesh; draw returns on its null test
     return;
-#endif
+#else
     D3DXCreateBox(static_cast<dx9rend::RendDX9Base*>(dx9rend::g_rendererBase)->device,
                   boxSize.x, boxSize.y, boxSize.z, &mesh, 0);
     D3DVERTEXELEMENT9 elements[65];
@@ -299,6 +299,7 @@ void DebugBoxMeshTemplate::createResources()
     mesh->GetIndexBuffer(&indices);
     vertexCount = mesh->GetNumVertices();
     faceCount = mesh->GetNumFaces();
+#endif
 }
 
 // PE 0x100830B0. A repeated load overwrites its resource references, as shipped.

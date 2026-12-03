@@ -476,8 +476,12 @@ void NameTagRenderer::drawArrows()
         const Vec4* const forY = ntTransformations(m_type);
         const Vec4* const forX = ntTransformations(m_type);
         Mat4 rotation;
+#if defined(BF2_REND_VK)
+        ::rendvk::maths::matrixRotationZ(rotation.m, std::atan2(forX[item.m_slot].x, forY[item.m_slot].y) + kHalfPi);
+#else
         D3DXMatrixRotationZ(reinterpret_cast<D3DXMATRIX*>(&rotation),
                             std::atan2(forX[item.m_slot].x, forY[item.m_slot].y) + kHalfPi);
+#endif
         float arrowRotation[4];
         arrowRotation[0] = rotation.m[0];                            // _11
         arrowRotation[1] = rotation.m[1];                            // _12
@@ -790,8 +794,12 @@ void NameTagRenderer::drawIcons()
         ntSetFadeOutA(s_effect, item.m_viewDistance, m_fadeStart, m_fadeEnd);
 
         static Mat4 s_iconRotation;                                  // ds:102670C0 (guard ds:10267100)
+#if defined(BF2_REND_VK)
+        ::rendvk::maths::matrixRotationZ(s_iconRotation.m, ntFlag(item, 9) ? item.m_iconRotation : 0.0f);
+#else
         D3DXMatrixRotationZ(reinterpret_cast<D3DXMATRIX*>(&s_iconRotation),
                             ntFlag(item, 9) ? item.m_iconRotation : 0.0f);
+#endif
         float iconRotation[4];
         iconRotation[0] = s_iconRotation.m[0];                       // _11
         iconRotation[1] = s_iconRotation.m[1];                       // _12

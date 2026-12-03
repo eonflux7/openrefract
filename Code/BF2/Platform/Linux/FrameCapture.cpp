@@ -93,6 +93,8 @@ void capturePending(Save save)
 
 } // namespace
 
+// rend-rewrite M6.18: the Vulkan renderer captures with bf2LinuxCaptureFrame (no D3D9 swap chain).
+#if !defined(BF2_REND_VK)
 void bf2LinuxCaptureBeforePresent(IDirect3DSwapChain9* chain)
 {
     capturePending([chain](const std::string& path) -> int {
@@ -139,6 +141,7 @@ void bf2LinuxCaptureBeforePresent(IDirect3DSwapChain9* chain)
         return SUCCEEDED(result) ? 0 : static_cast<int>(result);
     });
 }
+#endif
 
 void bf2LinuxCaptureFrame(bool (*readRgb)(std::vector<unsigned char>& rgb, unsigned& width, unsigned& height))
 {

@@ -311,7 +311,7 @@ bool DebugXMeshTemplate::upload(unsigned int numVertices, unsigned int numIndice
     // rend-rewrite M6.17: no mesh; the answer is the shipped one for a mesh D3DX could not make.
     dx9rend::debugDrawingRefused("DebugXMesh");
     return false;
-#endif
+#else
     IDirect3DDevice9* device = static_cast<dx9rend::RendDX9Base*>(dx9rend::g_rendererBase)->device;
     if (D3DXCreateMesh(numIndices / 3, vertexCount, 0x110, elements, device, &staging) != 0)
         return false;
@@ -349,6 +349,7 @@ bool DebugXMeshTemplate::upload(unsigned int numVertices, unsigned int numIndice
         indexBuffer->Release();
     }
     return true;
+#endif
 }
 // PE 0x10093590. Allocation failure and signed counts remain unchecked.
 void DebugXMeshTemplate::setRanges(const XColourRange* data, int count)

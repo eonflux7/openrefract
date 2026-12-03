@@ -1,5 +1,6 @@
-// rend-rewrite: the GPU format of a D3D9 texture format, shared by the D3D9 stand-in's texture
-// bridge (D3D9Off.cpp) and the renderer's own texture loads (Texture/TextureManagerLoad.inc).
+// rend-rewrite: the GPU format of a D3D9 texture format, for the renderer's own texture loads and
+// code-made textures (Texture/TextureManagerLoad.inc, TextureManagerCreate.inc) and its format
+// queries (Adapter/RendererInit.cpp).
 //
 // D3D9 formats are given as their numeric D3DFORMAT values, so this header needs no D3D headers.
 // Design: docs/rend-rewrite/ (M1.3, M2.5).

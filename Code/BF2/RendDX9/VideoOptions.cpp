@@ -51,6 +51,9 @@
 #include <cstring>      // _strnicmp - setDynamicOption's prefix match
 #include <string>       // the host-shaped dynamic-option carriers, below
 #include <vector>
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Screen/Screen.h"   // rend-rewrite M6.18: the desktop mode
+#endif
 
 namespace dice {
 namespace hfe {
@@ -725,6 +728,7 @@ inline D3DFORMAT voFormatFromBpp(unsigned int bpp)
 
 // sub_10006DB0 - (re)enumerate one mode's multisample support into its +24 descriptor list. i runs
 // 0..16; a supported type stores {type, max(quality-1, 0)}.
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.12, M6.18: no D3D9 multisampling (buildAAList)
 void fillMultiSample(RendDX9Base* b, Mode40* rec)
 {
     rec->multiSample.clear();
@@ -746,6 +750,7 @@ void fillMultiSample(RendDX9Base* b, Mode40* rec)
         }
     }
 }
+#endif
 
 // sub_1000F7F0 - rebuild the anti-aliasing string list for the selected mode. type 0 -> "Off", type 1
 // (nonmaskable) skipped, n>1 -> "%dSamples". aaDescriptors keeps the 8-byte descriptors parallel to
@@ -773,7 +778,7 @@ void buildAAList(VideoOptions* vo, Mode40* rec)
         }
         return;
     }
-#endif
+#else
     RendDX9Base* b = baseOfVo(vo);
     fillMultiSample(b, rec);
 
@@ -797,6 +802,7 @@ void buildAAList(VideoOptions* vo, Mode40* rec)
             strs.push_back(::std::string(buf));
         }
     }
+#endif
 }
 
 // sub_10010710 - build the resolution string list. Ask the Renderer for its Mode40 list (vslot +0x3C),
@@ -812,8 +818,13 @@ void buildResolutionList(VideoOptions* vo)
     // through dword_1023B970 without a test (PE 0x10010763..0x10010773), and that slot enumerates
     // through the IDirect3D9 object; a missing base or Direct3D object faults there. Both stay
     // tested and leave the two lists empty.
+#if defined(BF2_REND_VK)
+    if (!b)   // rend-rewrite M6.18: the mode list is the screen's; there is no Direct3D object
+        return;
+#else
     if (!b || !b->d3d9)
         return;
+#endif
 
     // Build the base's Mode40 list (Renderer slot +0x3C). Called through the non-virtual seam rather
     // than the base vtable because this runs during construction, before the vptr is guaranteed set.
@@ -1003,6 +1014,22 @@ videoOptions_getDynamicOptionList(void* self RD9_THUNK_EDX, int index)
 // size (only the refresh rate is off), otherwise the closest size; on equal distance the lower refresh
 // rate wins. A value without a size falls back to the desktop mode; a size without a rate uses the
 // desktop's rate. Same scoring as the client-side DLL fix the issue names.
+// The desktop mode as the adapter reports it. [CHOSEN, not recovered] with the two options below.
+static bool voDesktopMode(RendDX9Base* b, D3DDISPLAYMODE& desktop)
+{
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.18: the screen's (no Direct3D object).
+    (void)b;
+    const ::rendvk::screen::Mode mode = ::rendvk::screen::desktopMode();
+    desktop.Width = mode.width;
+    desktop.Height = mode.height;
+    desktop.RefreshRate = mode.refresh;
+    return mode.width && mode.height;
+#else
+    return b->d3d9 && SUCCEEDED(b->d3d9->GetAdapterDisplayMode(b->adapter, &desktop));
+#endif
+}
+
 static int closestDynamicOption(VideoOptions* vo, int index, const char* value)
 {
     const std::vector< ::std::string >& list = (index == 0) ? vo->aaList : vo->resList;
@@ -1016,7 +1043,7 @@ static int closestDynamicOption(VideoOptions* vo, int index, const char* value)
 
     D3DDISPLAYMODE desktop = {};
     RendDX9Base* const b = baseOfVo(vo);
-    const bool haveDesktop = b->d3d9 && SUCCEEDED(b->d3d9->GetAdapterDisplayMode(b->adapter, &desktop));
+    const bool haveDesktop = voDesktopMode(b, desktop);
     int width = 0, height = 0, refresh = 0;
     const int fields = std::sscanf(value, "%dx%d@%dHz", &width, &height, &refresh);
     if (fields < 2)
@@ -1080,7 +1107,7 @@ static int preferredDynamicOption(VideoOptions* vo)
     }
     RendDX9Base* const b = baseOfVo(vo);
     D3DDISPLAYMODE desktop = {};
-    if (modes.empty() || !b->d3d9 || FAILED(b->d3d9->GetAdapterDisplayMode(b->adapter, &desktop)))
+    if (modes.empty() || !voDesktopMode(b, desktop))
         return -1;
     const displaymode::Mode desk = { desktop.Width, desktop.Height, desktop.RefreshRate };
     const int best = displaymode::preferredMode(&modes[0], modes.size(), desk, 0);

@@ -47,11 +47,11 @@ touched; the engine's bone matrices are uploaded, and the meshes skinned in the 
 
 **Replaced.** The draw layer in `RendDX9/`: `DiceEffect`, `Effect`, `FXParameter`,
 `ShaderManager`, `Ra/` (shaders and permutations), `StateManager`, `RenderQueues`,
-`PostProductionFrameWork`, `BufferManager`, `TextureManager`, and the D3DX dependency. Until M6
-these are still built and partly run in the Vulkan flavour (the loaders; unported renderers fill
-the Ra queues); M6.14 to M6.18 remove them and the D3D9 stand-in from the build (PLAN.md). Since
-M6.16 every texture is the renderer's own (Code-made textures); since M6.17 a map load creates no
-D3D9 resource and compiles no effect (Where the code lives).
+`PostProductionFrameWork`, `BufferManager`, `TextureManager`, and the D3DX dependency. M6.14 to
+M6.18 took them and the D3D9 stand-in out of the Vulkan flavour (PLAN.md): since M6.16 every texture
+is the renderer's own (Code-made textures), since M6.17 a map load creates no D3D9 resource and
+compiles no effect, and since M6.18 there is no D3D9 device at all, and the client links no D3D9,
+D3DX or effect library and needs no DXVK (Where the code lives).
 
 **Not touched.** The editor uses D3D9 directly and stays on `RendDX9`.
 
@@ -141,7 +141,9 @@ D3D9 resource and compiles no effect (Where the code lives).
 - Every milestone ends with a client that starts and shows its result. No half-switched renderer
   on the branch.
 - Unported paths log and are skipped: one line per method, never silently. In the Vulkan build no
-  D3D9 device exists; a stand-in answers D3D9 calls with CPU-side resources and draws nothing.
+  D3D9 device exists, and none can be called: `D3D9Subset.h` declares no method of `IDirect3D9` or
+  `IDirect3DDevice9` there, nor any D3DX function. A retail path that would still work through D3D9
+  logs once and refuses.
 - The new look is worked on once a map draws (M2), not before.
 
 ## Building and running
@@ -152,14 +154,13 @@ off, the build is exactly the D3D9 renderer. Use a separate build directory for 
 
 ```sh
 cmake --preset linux-client -B out/build/rend-vk -DBF2_REND_VK=ON \
-    -DBF2_DXVK_ROOT=$HOME/games/openbf2/deps/dxvk/usr \
-    -DBF2_FX_NATIVE_DEPS=$HOME/games/openbf2/deps/nativefx-linux \
     -DBF2_SLANG_ROOT=$HOME/games/openbf2/deps/slang-2026.22.1
 cmake --build out/build/rend-vk --target bf2_client -j 12
 ```
 
-The build needs the Vulkan headers and loader (1.3 or newer) and Slang's `slangc` at exactly the
-pinned version, 2026.22.1. Use the official release tarball
+The build needs the Vulkan headers and loader (1.3 or newer), libpng, libjpeg and Slang's `slangc`
+at exactly the pinned version, 2026.22.1; not DXVK, the native effect dependencies (vkd3d-shader,
+MojoShader) or their checks, which belong to the D3D9 flavour. Use the official release tarball
 `slang-2026.22.1-linux-x86_64.tar.gz` from github.com/shader-slang/slang (SHA-256
 `37156099ebaabf62cd92522eba55eb93b8663e65ea3be618ce015d9a8edda6bc`), extracted to a directory
 that `BF2_SLANG_ROOT` names. Configure stops if `slangc` is missing or reports another version.
@@ -204,7 +205,7 @@ captured, so turn it off before using the in-game menu. Unloading the level turn
 
 `tools/rendvk/run.py` runs the input scripts below and gives one verdict per run. It builds
 `bf2_client` first, runs each named script in turn through `tools/linux/client.py` with a warm
-cache, and watches the log itself. It stops a run at once when the script cannot be read, has a
+cache (below), and watches the log itself. It stops a run at once when the script cannot be read, has a
 parse error or times out. It also stops a run whose log goes silent for 90 s, or whose client is
 still running 30 s after the script's last step. Each script's `#@` header names its map, its
 extra environment, its suites and the log lines it expects. Every run must also have no
@@ -223,7 +224,7 @@ and `--height` change it for runs without clicks.
 | `maps` | `fushe`, `karkand`, `dragon` | The other three maps' held views, when a change can differ per map. |
 | `features` | one script per feature (grass, trees, reload, decals, ...) | Run the one script of the feature being changed while working on it, not the whole suite. |
 | `timing` | the four fly-overs and `firefight` | Frame-time runs, with `--timing`. Not a regression check. |
-| `census` | `session` | The M6.1 census of what a player reaches on foot (with `BF2_REND_VK_CENSUS`), its fight in real time under `--soak`. |
+| `census` | `session` | The M6.1 session of what a player reaches on foot, its fight in real time under `--soak`. |
 
 The regression scripts hold views: each capture is a camera jump held 60 frames, so a capture
 compares with its baseline from the same pose every time and the run is short. `dalian`, `fushe`,
@@ -269,28 +270,11 @@ tools/rendvk/run.py --soak decals              # the full three-minute fight
 ```
 
 Runs, the warm cache, the profile state (copied once) and the baselines live under
-`$BF2_AGENT_DIR` (default `~/games/openbf2/agent`). `--cold` uses a fresh cache, for runs that
-measure effect and pipeline compiles. Only one run goes at a time, and none starts while another
+`$BF2_AGENT_DIR` (default `~/games/openbf2/agent`). Since M6.18 the Vulkan build compiles no
+effects, so the warm cache is the GPU driver's pipeline cache (`XDG_CACHE_HOME`); without it a start
+takes about 13 s longer. `--cold` uses a fresh cache, for runs that measure the driver's pipeline
+compiles. Only one run goes at a time, and none starts while another
 `bf2_client` runs. The exit status is 0 only when every run passed.
-
-### Draw census
-
-`BF2_REND_VK_CENSUS=<file>` makes the stand-in record every draw, clear, copy and render-target
-change, every texture and buffer creation and every lock, with its call stack, the effect
-technique in use, the target or resource it concerns and the bytes created or locked
-(`D3D9Off/Census.h`). The file is written at exit and every 1000 frames, and the present count
-goes to the log every 25 frames. `tools/rendvk/census.py <file> --log <client.log> --group`
-prints one row per caller; `--methods` filters by method, `--skip` passes over more files to name
-a load's owner, and `--effects <cache>/effects` names effects by their source file.
-`tools/rendvk/menu-walk.txt` walks the menu up to a loaded map, and `tools/rendvk/session.txt` goes
-through what a player reaches on foot (Content census below):
-
-```sh
-BF2_REND_VK_CENSUS=$PWD/census.txt BF2_INPUT_SCRIPT=$PWD/tools/rendvk/menu-walk.txt \
-    python3 tools/linux/client.py out/build/rend-vk/bin_linux/bf2_client --skip-intros \
-    --content ~/games/openbf2/bf2 --state <copy of the profile state> --output-root <runs> \
-    --purpose census --seconds 200
-```
 
 ### Content census
 
@@ -306,8 +290,7 @@ count the fragments a cut-out surface shades. `tools/rendvk/firefight.txt` is th
 effect counts: Dalian Plant with bots, the player spawned, five minutes of a camera over the plant.
 `tools/rendvk/session.txt` (M6.1) goes through what a player reaches on foot with the HUD on (the
 spawn screen, the map, the scoreboard, the squad screen, the commo rose, a zoom, fire, under the sea,
-a fight); run with `--env 'BF2_REND_VK_CENSUS={session}/census.txt'` it lists what still reaches the
-D3D9 stand-in.
+a fight).
 
 ```sh
 tools/rendvk/world_census.py ~/games/openbf2/bf2/mods/bf2 --overdraw Dalian_plant --json world.json
@@ -2258,8 +2241,9 @@ its look, and the exposure's console row.
 
 ### Code-made textures
 
-Since M6.16 every texture of the Vulkan build is a `gfx::Texture` (decision 11); the D3D9 stand-in
-makes none, and refuses, counts and logs a creation that still reaches it.
+Since M6.16 every texture of the Vulkan build is a `gfx::Texture` (decision 11); since M6.18 there
+is no D3D9 texture at all, and a lock of a texture without an image of its own stops
+(`textureWithoutImage`).
 
 - `TextureManager::create2DOrVolumeTexture` and `createCubeTexture` (the Vulkan bodies in
   `Texture/TextureManagerCreate.inc`) give the `EngineTexture` a zeroed image of its own
@@ -2291,8 +2275,7 @@ makes none, and refuses, counts and logs a creation that still reaches it.
   four hooks): nothing native reads them, and its shadow pass is not drawn. Its shadow-resource
   creation succeeds with no resources, so dynamic shadows stay on for the menu's setting.
 
-`Draw2D::Draw` names its textures as `gfx::Texture`s only; the texture bridge (`bridge::texture`) and
-the stand-in's GPU copies of its textures are gone.
+`Draw2D::Draw` names its textures as `gfx::Texture`s only.
 
 ### Where the code lives
 
@@ -2353,9 +2336,9 @@ the stand-in's GPU copies of its textures are gone.
   is filled during the frame must still empty it, or it grows every frame and keeps the level's
   pointers past an unload. After the tonemap it clears the
   back buffer's depth and stencil, and everything drawn after the world half (nametags, HUD,
-  console, menus) draws over the scene through the stand-in, as in M1. The first frame logs
+  console, menus) draws over the scene through the 2D helper (`Draw2D/`). The first frame logs
   whether the reverse-Z projection matches the render view's own. The targets are destroyed when
-  the stand-in's device is (`scene::release`, through `rendvk_release_device_objects`).
+  the screen closes (`scene::release`, through `rendvk_release_device_objects`).
   `BF2_REND_VK_SCENE_GRID=<y>` draws a debug grid on the plane at height y (metres), to check the
   camera and depth without any ported geometry.
 - `Code/RendVk/Texture/` is the renderer's own texture loading (M2.5, Textures above):
@@ -2363,7 +2346,7 @@ the stand-in's GPU copies of its textures are gone.
   `Texture.{h,cpp}` (the DDS reader, `texture::of`, the GPU and CPU arms of `textureLock`,
   `EngineTexture`'s GPU texture or CPU image, since M6.16 the code-made textures' helpers),
   `TextureManagerCreate.inc` (M6.16, the Vulkan `create2DOrVolumeTexture` and `createCubeTexture`),
-  `ImageFile.{h,cpp}` (M6.16, Swiff's image files decoded), `Formats.h`, the D3D9-to-GPU format table the stand-in shares, since M4.3
+  `ImageFile.{h,cpp}` (M6.16, Swiff's image files decoded), `Formats.h`, the D3D9-to-GPU format table, since M4.3
   texture composition (`Compose.{h,cpp}`, `Shaders/compose.slang`) and since M5.4
   coverage-preserving mips (`Coverage.{h,cpp}`, `Shaders/coverage.slang`).
 - `Code/RendVk/Mesh/` is mesh geometry in the pool (M2.6, Mesh geometry above):
@@ -2493,19 +2476,27 @@ the stand-in's GPU copies of its textures are gone.
 - `Code/RendVk/Shaders/` holds the Slang sources. `bindless.slang` declares the bindless table
   and must match `Gfx/Bindless.cpp`. The pack format is described in
   `Gfx/ShaderPack.h`, which reads it; `tools/rendvk/pack_shaders.py` writes it.
-- `Code/RendVk/D3D9Off/` is the D3D9 stand-in that replaces DXVK in the Vulkan build. It is
-  compiled against DXVK's D3D9 headers into `bf2_rendvk_forward`, never into the renderer image.
-  Its default method bodies are generated by `tools/rendvk/gen_d3d9off.py`. Since M6.14 it no
-  longer drives the frame: the renderer opens the screen (`Code/RendVk/Screen/Screen.h`, which owns
-  the graphics device, its swapchain and depth target; `rendvk::device()`), begins, clears and
-  presents the frame on it (`Adapter/Renderer*.cpp`), and the stand-in refuses `BeginScene`,
-  `EndScene` and `Present`. `Clear` still clears in a pass on the bound targets. Since M6.16 it makes
-  no textures (Code-made textures above).
-  `D3D9Off/Bridge.h` is its D3D-free face for the renderer image: the end of its part of the frame
-  (`endFrame`). Its `CreateDevice` builds the D3D9
-  device on the open screen and sets the x87 control word as
-  Direct3D 9 does without `D3DCREATE_FPU_PRESERVE` (single precision), which the client's
-  arithmetic depends on (`Platform/X87Compat.h`).
+- No D3D9 device (M6.18, decision of 2026-12-03, The link): `Platform/Gfx/D3D9Subset.h` names
+  `IDirect3D9` and `IDirect3DDevice9` in the Vulkan build but declares none of their methods, and
+  `D3DX9Subset.h` declares no D3DX function, so no call to either compiles; without them no other
+  D3D9 object can be made (our CPU vertex declaration, `Adapter/Buffers.cpp`, is the only
+  implementation of a D3D9 interface). The base's `d3d9` and `device` stay null. The retail layer
+  answers what used to reach the device: `Adapter/RendererInit.cpp` keeps the caps record (the
+  values the stand-in reported, a Shader Model 3 GPU), the format queries (from `Texture/Formats.h`)
+  and the x87 control word Direct3D 9 sets for a device created without `D3DCREATE_FPU_PRESERVE`
+  (single precision, which the client's arithmetic depends on, `Platform/X87Compat.h`);
+  `Adapter/StateManager.cpp` keeps the push bracket and the device-lost listener, has no state to
+  set, and refuses a D3D9 draw or clear once per method; `Adapter/Queries.cpp` keeps the query
+  bookkeeping (`RendDX9/QueryManagerShared.inc`) with no query type supported, as retail on hardware
+  without queries. The D3DX maths the retail layer still uses (the matrix product, the rotation about
+  z, the look-at and orthographic projections, a point set's bounds) are `Adapter/Maths.h`, computed
+  as the D3DX implementation the build linked before. Retail paths that render, capture or save
+  through D3D9 or D3DX (the top-down and hemi-map captures, environment-map generation, the road
+  projection, the mesh optimisers, the movie recording, atlas building, texture saving) log once
+  through `d3d9PathRefused` (`Adapter/Renderer.cpp`) and do nothing; the atlas builder
+  (`TextureAtlas/TextureAtlasBuilder/`) and the editable Ra stream are not built. The client links no
+  D3D9 forwarding layer, D3DX, effect library, vkd3d-shader or MojoShader, and its own hitch trace
+  (`Platform/macOS/HitchTrace.cpp`), which came with the effect library before.
 - `Code/RendVk/Screen/` is the screen (M6.14): it owns the graphics device (`rendvk::device()`),
   its swapchain, the depth target the 2D halves draw with (the D3D9 automatic depth surface) and
   the display's modes. The retail layer's device side opens, resets and closes it
@@ -3126,3 +3117,9 @@ Newest last. A decision that replaces an earlier one says so.
   one would begin a pass; buffers are CPU memory; no Ra shader is built. The mesh templates' `.mfx`
   permutation lists and quality masks go: no `.mfx` is read, and every quality level keeps every
   feature bit. The start-up effects leave in M6.17 too, so M6.18 is only the link (owner decisions).
+- 2026-12-03: The link (M6.18). The compiler proves that nothing calls a D3D9 device: in the Vulkan
+  build `D3D9Subset.h` declares `IDirect3D9` and `IDirect3DDevice9` without methods (and
+  `D3DX9Subset.h` no D3DX function), so every remaining call is converted or refused where it stands.
+  Without the device and D3DX no other D3D9 object can exist, so the other interfaces keep their
+  methods and the null-guarded releases on them stay as shipped; making every interface method-less
+  was weighed and not taken (owner decision).

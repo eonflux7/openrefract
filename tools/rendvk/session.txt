@@ -4,9 +4,8 @@
 # the big map (M), the scoreboard (Tab), the squad and commander screen (Caps Lock), the commo rose
 # (Q), the rifle's zoom (right button), a burst of fire, the camera under the sea, and two minutes of
 # the scripted camera over the plant with the HUD still on while the bots fight. Run with
-# --skip-intros and --singleplayer-map Dalian_plant; BF2_REND_VK_CENSUS records what reaches the
-# stand-in. Bots move at random, so the counts differ from run to run. Format:
-# docs/macos-c-input-script.md.
+# --skip-intros and --singleplayer-map Dalian_plant. Bots move at random, so the counts differ from
+# run to run. Format: docs/macos-c-input-script.md.
 #
 # tools/rendvk/run.py reads these:
 #@ map Dalian_plant

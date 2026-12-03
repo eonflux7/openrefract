@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <map>
@@ -102,6 +103,14 @@ TextureLockRecord* textureLockImage(EngineTexture* tex, TextureLockRecord* rec)
         std::fflush(stderr);
     }
     return rec;
+}
+
+void textureWithoutImage(const char* what, const EngineTexture* tex)
+{
+    std::fprintf(stderr, "[rend-vk] texture %s of '%s': it has no image, and the Vulkan build has no D3D9 "
+                         "texture; stopping\n", what, tex->name.c_str());
+    std::fflush(stderr);
+    std::abort();
 }
 
 bool textureUnlockImage(EngineTexture* tex, TextureLockRecord* rec)

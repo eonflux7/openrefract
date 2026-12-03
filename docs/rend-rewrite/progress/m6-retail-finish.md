@@ -28,7 +28,7 @@ task can move as long as those come first.
 | M6.15 | [2D without D3D9 state](m6/15-2d-state.md)                 | done   | M6.14                   |
 | M6.16 | [Code-made textures](m6/16-textures.md)                    | done   | M6.14                   |
 | M6.17 | [Load paths off the draw layer](m6/17-load-paths.md)       | done   | M6.14                   |
-| M6.18 | [The link without D3D9](m6/18-link.md)                     | todo   | M6.15 to M6.17          |
+| M6.18 | [The link without D3D9](m6/18-link.md)                     | done   | M6.15 to M6.17          |
 | M6.19 | [Close](m6/19-close.md)                                    | todo   | all                     |
 
 ## Decisions
@@ -92,6 +92,10 @@ Owner decisions of 2026-12-01, after M6.1's census. The full entries, dated, are
    retail layer answering the shader, effect and buffer managers and `Ra::getShader` (name-only
    effects, CPU buffers, no Ra shaders); no `.mfx` permutation lists or quality masks, every bit kept;
    the start-up effects leave in M6.17, so M6.18 is only the link.
+13. **The link** (settled in M6.18, 2026-12-03): the compiler proves no D3D9 device call is left:
+   the Vulkan build's `D3D9Subset.h` declares `IDirect3D9` and `IDirect3DDevice9` without methods
+   and `D3DX9Subset.h` no D3DX function; the other interfaces keep theirs, since no object of theirs
+   can exist without the device.
 
 ## Notes
 

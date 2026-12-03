@@ -39,6 +39,9 @@
 #include <sstream>
 #include <vector>
 #if defined(BF2_REND_VK)
+#include "../../../RendVk/Adapter/Maths.h"   // rend-rewrite M6.18: the D3DX maths, our own
+#endif
+#if defined(BF2_REND_VK)
 #include "../../../RendVk/Draw2D/Draw2D.h"   // rend-rewrite: used by the Vulkan draw half (flush)
 #include "../../../RendVk/Texture/Texture.h"  // rend-rewrite: the page's GPU texture (flush)
 #include <cstdio>
@@ -1367,7 +1370,11 @@ void DifFont::drawSelection(NativeFontView* font, const float* matrix, float wid
     D3DXMATRIX translated, projected, scaling, finalMatrix;
     memcpy(&translated, matrix, sizeof(translated));
     translated._41 += offset;
+#if defined(BF2_REND_VK)
+    ::rendvk::maths::matrixMultiply(&projected._11, &translated._11, m_projection);
+#else
     D3DXMatrixMultiply(&projected, &translated, reinterpret_cast<const D3DXMATRIX*>(m_projection));
+#endif
 #if defined(_WIN32)
     D3DXMatrixScaling(&scaling, width, m_size, 1.0f);
 #else
@@ -1377,7 +1384,11 @@ void DifFont::drawSelection(NativeFontView* font, const float* matrix, float wid
     scaling._22 = m_size;
     scaling._33 = scaling._44 = 1.0f;
 #endif
+#if defined(BF2_REND_VK)
+    ::rendvk::maths::matrixMultiply(&finalMatrix._11, &scaling._11, &projected._11);
+#else
     D3DXMatrixMultiply(&finalMatrix, &scaling, &projected);
+#endif
     static_cast<FontRenderer*>(m_fontRenderer)->drawSelection(&finalMatrix._11);
 }
 
@@ -2147,7 +2158,11 @@ void SwiffFontObject::draw(const float* matrix, unsigned int color)
     translation._11 = translation._22 = translation._33 = translation._44 = 1.0f;
     translation._41 = start;
 #endif
+#if defined(BF2_REND_VK)
+    ::rendvk::maths::matrixMultiply(&translated._11, matrix, &translation._11);
+#else
     D3DXMatrixMultiply(&translated, reinterpret_cast<const D3DXMATRIX*>(matrix), &translation);
+#endif
     drawRun(matrix);
     m_font->drawSelection(reinterpret_cast<NativeFontView*>(this), &translated._11, end - start);
     m_drawingSelection = 0;
@@ -2251,12 +2266,14 @@ void SwiffFontObject::drawRun(const float* m)
             narrow[n++] = (m_textBuf[i] < 128) ? (char) m_textBuf[i] : '?';
         narrow[n] = 0;
         int dvp[4] = {0, 0, 0, 0};
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.18: no D3D9 viewport; the trace shows zeros
         if (void* dev = ::dice::hfe::dx9rend::renderDevice())
         {
             D3DVIEWPORT9 v; ::memset(&v, 0, sizeof(v));
             static_cast<IDirect3DDevice9*>(dev)->GetViewport(&v);
             dvp[0] = (int) v.X; dvp[1] = (int) v.Y; dvp[2] = (int) v.Width; dvp[3] = (int) v.Height;
         }
+#endif
         const float* pv = m_font->projVp();
         ::renddx9abi::logf("[font] draw %p '%s' lineY=%.1f lineX=%.1f off=%.1f yoff=%.1f gh=%.1f size=%.1f"
                            "  projVp=(%d,%d,%d,%d) drawVp=(%d,%d,%d,%d) win=%u+%u/%u box=%.1f scroll=%.1f col=%08X",

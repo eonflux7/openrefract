@@ -11,13 +11,17 @@
 //   native policy as the D3D9 build's native arm: every listed size at 32 bits with D24S8 depth and
 //   no multisampling, the requested size added when the display does not list it.
 // - One window: no extra swap chains (slots +0x34 and +0x40 refuse every chain but the first).
-// Design: docs/rend-rewrite/progress/m6/14-device.md.
+// - No D3D9 back buffer or depth surface (M6.18): the Renderer's references stay null, which the
+//   state manager and every reader in this build take as the screen's.
+// Design: docs/rend-rewrite/progress/m6/14-device.md, m6/18-link.md.
 
 #include "../../BF2/RendDX9/BF2RenderShared.inc"
 
 #include "../Screen/Screen.h"
 
 #include <cstdio>
+#include <set>
+#include <string>
 
 namespace dice {
 namespace hfe {
@@ -137,21 +141,31 @@ bool Renderer::slot_0x34(void*, const RenderFlags*)
 }
 
 // Slot +0x40: render target 0 becomes the back buffer of chain `index`. Only chain 0, the screen,
-// exists: its back buffer is the D3D9 layer's (the stand-in's), as the 2D halves bind it.
+// exists, and the 2D halves draw to it whenever no other target is set: render target 0 is reset to
+// it (null).
 bool Renderer::slot_0x40(unsigned int index)
 {
     RendDX9Base* const base = reinterpret_cast<RendDX9Base*>(this);
-    IDirect3DSurface9* surface = 0;
-    if (index != 0 || FAILED(base->device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &surface)))
+    if (index != 0)
     {
         ::renddx9abi::logf("RendDX9Draw.cpp:219 Failed to get swap chain back buffer. Chain no: %d",
                            static_cast<int>(index));
         return false;
     }
-    stateManagerSetRenderTarget(0, surface);
-    surface->Release();
+    stateManagerSetRenderTarget(0, 0);
     base->currentSwapChain = index;
     return true;
+}
+
+// A retail path that draws or captures through D3D9: reported once per path, and nothing is done.
+void d3d9PathRefused(const char* path)
+{
+    static std::set<std::string> logged;
+    if (!logged.insert(path).second)
+        return;
+    std::fprintf(stderr, "[rend-vk] %s works through D3D9, which the Vulkan build does not have; refused "
+                         "(logged once)\n", path);
+    std::fflush(stderr);
 }
 
 // The screen's desktop mode.

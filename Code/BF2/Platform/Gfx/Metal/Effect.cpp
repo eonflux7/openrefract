@@ -40,11 +40,6 @@
 #include <vector>
 #include <tuple>
 
-#if defined(BF2_REND_VK)
-// rend-rewrite: the D3D9-off stand-in's draw census (Code/RendVk/D3D9Off/Census.h), when linked.
-extern "C" __attribute__((weak)) void rendvk_census_pass(const char* effect, const char* technique, unsigned pass);
-#endif
-
 namespace {
 constexpr DWORD D3DXFX_DONOTSAVESTATE = 1;
 constexpr DWORD D3DXFX_DONOTSAVESHADERSTATE = 2;
@@ -1471,9 +1466,6 @@ public:
             bf2metal::setDrawTraceLabel((traceKey + " " + runtime.description().techniques[std::size_t(current)].name + "#" +
                                          std::to_string(pass)).c_str());
 #endif
-#if defined(BF2_REND_VK)
-        if (rendvk_census_pass) rendvk_census_pass(traceKey.c_str(), runtime.description().techniques[std::size_t(current)].name.c_str(), pass);
-#endif
         return apply(false);
     }
     HRESULT STDMETHODCALLTYPE CommitChanges() override {
@@ -1486,16 +1478,10 @@ public:
 #if defined(__APPLE__)
         if (bf2metal::drawTraceEnabled()) bf2metal::setDrawTraceLabel(nullptr);
 #endif
-#if defined(BF2_REND_VK)
-        if (rendvk_census_pass) rendvk_census_pass(nullptr, nullptr, 0);
-#endif
         return D3D_OK;
     }
     HRESULT STDMETHODCALLTYPE End() override {
         begun = false; active = -1;
-#if defined(BF2_REND_VK)
-        if (rendvk_census_pass) rendvk_census_pass(nullptr, nullptr, 0);
-#endif
         if (saved) restore();
         return D3D_OK;
     }

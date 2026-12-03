@@ -494,6 +494,14 @@ bool textureAtlasBuild(TextureAtlas* /*thisAtlas - never read*/, std::string out
 {
     if (textures.size() == 0)
         return false;
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.18: the atlas builder (TextureAtlasBuilder/) loads, packs and saves through D3D9
+    // and D3DX, which the Vulkan build does not have, and is not built. The atlas is not made; as for
+    // a build that fails in retail, the answer is still true and the caller finds no atlas to load.
+    (void)outputDirectory; (void)atlasName; (void)inputDirectory; (void)dxt5;
+    d3d9PathRefused("textureAtlasBuild (making a missing texture atlas)");
+    return true;
+#else
 
     std::map<std::string, int, NameLessNoCase> uniqueNames;
     for (std::list<std::string>::const_iterator it = textures.begin(); it != textures.end(); ++it)
@@ -563,6 +571,7 @@ bool textureAtlasBuild(TextureAtlas* /*thisAtlas - never read*/, std::string out
     delete builder;
     delete configuration;
     return true;
+#endif
 }
 
 

@@ -22,6 +22,7 @@
 #if defined(BF2_REND_VK)
 #include "../../RendVk/Draw2D/Draw2D.h"   // rend-rewrite: the CPU buffers (NameTagBuffers.inc)
 #include "../../RendVk/Texture/Texture.h"   // rend-rewrite: the texture copies (NameTagBuffers.inc)
+#include "../../RendVk/Adapter/Maths.h"   // rend-rewrite M6.18: the D3DX maths, our own
 #endif
 
 namespace dice {

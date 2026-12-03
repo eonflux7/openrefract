@@ -43,6 +43,9 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Adapter/Maths.h"   // rend-rewrite M6.18: the D3DX maths, our own
+#endif
 
 namespace dice {
 namespace hfe {
@@ -638,15 +641,25 @@ void RoadEditable::buildGeometry(float /*width - not read*/, float /*maxError - 
     Vec3 maximum;
     minimum.x = minimum.y = minimum.z = 0.0f;
     maximum.x = maximum.y = maximum.z = 0.0f;
+#if defined(BF2_REND_VK)
+    ::rendvk::maths::boundingBox(&vertices[0].position.x, static_cast<unsigned>(vertices.size()),
+                                 static_cast<unsigned>(sizeof(vertices[0])), &minimum.x, &maximum.x);
+#else
     D3DXComputeBoundingBox(reinterpret_cast<const D3DXVECTOR3*>(&vertices[0].position),
                            static_cast<DWORD>(vertices.size()), static_cast<DWORD>(sizeof(vertices[0])),   // 64
                            reinterpret_cast<D3DXVECTOR3*>(&minimum), reinterpret_cast<D3DXVECTOR3*>(&maximum));
+#endif
     m_bounds.min = minimum;
     m_bounds.max = maximum;
     m_bounds.dirty = 1;
+#if defined(BF2_REND_VK)
+    ::rendvk::maths::boundingSphere(&vertices[0].position.x, static_cast<unsigned>(vertices.size()),
+                                    static_cast<unsigned>(sizeof(vertices[0])), &m_centre.x, &m_radius);
+#else
     D3DXComputeBoundingSphere(reinterpret_cast<const D3DXVECTOR3*>(&vertices[0].position),
                               static_cast<DWORD>(vertices.size()), static_cast<DWORD>(sizeof(vertices[0])),   // 64
                               reinterpret_cast<D3DXVECTOR3*>(&m_centre), &m_radius);
+#endif
     dx9rend::bufferManagerSwapPool(savedPool);
 }
 
@@ -781,6 +794,11 @@ bool RoadEditable::compileTemplates(const ::renddx9abi::HostString&, RoadTemplat
 // PE 0x1013FED0
 void RoadEditable::projectToTerrain()
 {
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.18: the road is rendered into a D3D9 target and read back through D3DX to set
+    // the heights, which the Vulkan build does not have (the editor's road projection).
+    dx9rend::d3d9PathRefused("RoadEditable::projectToTerrain");
+#else
     if (m_spline->getControlPointCount() < 4 || !m_spline || !m_template)
         return;
     world::IHeightmapCluster* const cluster = heightmapCluster();
@@ -1042,6 +1060,7 @@ void RoadEditable::projectToTerrain()
         }
         dx9rend::stateManagerPop();
     }
+#endif
 #endif
 }
 

@@ -192,9 +192,8 @@ static bool rendVkRefused(const char* name)
 void LoadingScreen::draw()
 {
 #if defined(BF2_REND_VK)
-    if (rendVkRefused("dice::hfe::geom::LoadingScreen::draw"))
-        return;
-#endif
+    rendVkRefused("dice::hfe::geom::LoadingScreen::draw");
+#else
     using namespace dx9rend;
     stateManagerPush();
     const unsigned int rgb[3] = {255, 0, 0};
@@ -217,6 +216,7 @@ void LoadingScreen::draw()
     static_cast<IRenderer*>(g_rendererBase)->endScene();
     static_cast<IRenderer*>(g_rendererBase)->present(2);
     stateManagerPop();
+#endif
 }
 
 // PE 0x100A1FA0

@@ -204,6 +204,12 @@ void StaticMeshOptimizer::readGeometry(renddx9abi::HostStream* stream)
 // leaves its last material out of the mesh (a single such material refuses the file).
 bool StaticMeshOptimizer::buildMeshes()
 {
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.18: the optimiser builds and strips D3DX meshes, which the Vulkan build does
+    // not have (an editor tool's step).
+    dx9rend::d3d9PathRefused("StaticMeshOptimizer (D3DX meshes)");
+    return false;
+#else
     D3DVERTEXELEMENT9 elements[256];
     UINT elementCount;
     dx9rend::vertexDeclarationD3D(m_vertexDeclaration)->GetDeclaration(elements, &elementCount);
@@ -266,6 +272,7 @@ bool StaticMeshOptimizer::buildMeshes()
         }
     }
     return true;
+#endif
 }
 
 // PE 0x10135700. BundledMeshOptimizer's pass plus per-material bounds: after the rebase every
@@ -274,6 +281,11 @@ bool StaticMeshOptimizer::buildMeshes()
 // The position array is freed before the shared repack.
 void StaticMeshOptimizer::optimizeMeshes()
 {
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.18: the optimiser builds and strips D3DX meshes, which the Vulkan build does
+    // not have (an editor tool's step).
+    dx9rend::d3d9PathRefused("StaticMeshOptimizer (D3DX meshes)");
+#else
     m_optimizeFlags = kMeshOptVertexCache;
     const unsigned int geometryCount = static_cast<unsigned int>(m_lodCounts.size());
     for (unsigned int geometry = 0; geometry < geometryCount; ++geometry)
@@ -345,6 +357,7 @@ void StaticMeshOptimizer::optimizeMeshes()
     delete[] m_positions;
     m_positions = 0;
     repackBuffers(m_stripIndexCount, m_geometryLods);
+#endif
 }
 
 // PE 0x10134F50. Versions before 5 are reported, then the base header is written.

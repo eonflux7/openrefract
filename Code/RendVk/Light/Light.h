@@ -76,7 +76,7 @@ void describe(gpu::LightFrame& frame);
 void prepare();
 
 // Destroys the targets and the table and forgets the capture; prepare() makes them again. Called
-// when the D3D9 stand-in's device is destroyed (scene::release).
+// when the screen closes (scene::release).
 void release();
 
 } // namespace light

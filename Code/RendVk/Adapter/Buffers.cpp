@@ -377,6 +377,16 @@ void* vertexDeclarationCreate(const void* elements)
     return d;
 }
 
+// rend-rewrite M6.18: the Ra declaration cache's create (Ra/RaVertexStreams.cpp), which the D3D9
+// build makes on the device: an element list up to and with its end marker, with one reference.
+IDirect3DVertexDeclaration9* cpuVertexDeclaration(const D3DVERTEXELEMENT9* elements)
+{
+    unsigned int count = 0;
+    while (elements[count].Stream != 0xFFu)
+        ++count;
+    return new CpuDeclaration(std::vector<D3DVERTEXELEMENT9>(elements, elements + count + 1));
+}
+
 void vertexDeclarationBind(void*)
 {
     logOnce("a retail draw bound a vertex declaration; nothing is bound");

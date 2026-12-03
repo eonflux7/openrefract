@@ -7,7 +7,7 @@
     tools/rendvk/run.py --list
 
 Builds the client first (a no-op when it is up to date), then runs each script in turn through
-tools/linux/client.py with a warm cache, watches the log itself (fails fast on an unreadable
+tools/linux/client.py with a warm cache (the GPU driver's pipeline cache), watches the log itself (fails fast on an unreadable
 script, a script TIMEOUT or a crash; stops a run whose log goes silent), checks the run against the
 script's header and the default checks, makes a contact sheet of the captures and compares them
 with the script's baseline. It prints a few lines per run at the end and exits 0 only when every
@@ -38,9 +38,10 @@ line, abort trace or segmentation fault; exit code 0 within the time limit; ever
 is 0 errors.
 
 Directories (BF2_AGENT_DIR, default ~/games/openbf2/agent): state/ (a copy of the profile state,
-made once from ~/games/openbf2/state), cache/<build>/ (the warm cache; --cold uses a fresh one),
-runs/<session>/ (reports, sheets and the client's run directories; the newest 30 are kept) and
-baselines/<script>/ (captures saved with --baseline, compared by later runs).
+made once from ~/games/openbf2/state), cache/<build>/ (the warm cache: the GPU driver's pipeline
+cache, since the Vulkan build compiles no effects; --cold uses a fresh one), runs/<session>/
+(reports, sheets and the client's run directories; the newest 30 are kept) and baselines/<script>/
+(captures saved with --baseline, compared by later runs).
 """
 
 import argparse
@@ -455,7 +456,7 @@ def main():
     parser.add_argument("--show", action="append", default=[], metavar="REGEX", help="report matching log lines")
     parser.add_argument("--seconds", type=float, help="override the time limit of each run")
     parser.add_argument("--stall", type=float, default=90, help="stop a run whose log is silent this long (s)")
-    parser.add_argument("--cold", action="store_true", help="use a fresh cache (measures shader/effect compiles)")
+    parser.add_argument("--cold", action="store_true", help="use a fresh cache (measures the driver's pipeline compiles)")
     parser.add_argument("--timing", action="store_true",
                         help="BF2_REND_VK_TIMING per run, summarised by frametimes.py; no captures, soak-ms kept")
     parser.add_argument("--baseline", action="store_true", help="save each run's captures as its script's baseline")
@@ -502,7 +503,7 @@ def main():
     session.mkdir()
     if args.cold:
         cache = session / "cache"
-        args.stall = max(args.stall, 240)  # a cold load compiles every effect
+        args.stall = max(args.stall, 240)  # a cold start compiles every pipeline in the driver
     else:
         cache = AGENT / "cache" / build_dir.name
     cache.mkdir(parents=True, exist_ok=True)
