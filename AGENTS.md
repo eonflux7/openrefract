@@ -78,12 +78,14 @@ and model only the condition their test needs.
 ## Working in the tree
 
 - **Branches.** `main` is the trunk. Larger work runs on its own branch (such as `rend-vk`) and is
-  merged or rebased when the owner decides. The remotes `kr4uzi` (kr4uzi/OpenBF2) and `b2bf`
-  (B2BF/OpenBF2, the original project) are sources of fixes, taken with `git cherry-pick -x`; both
-  have pushing disabled.
+  merged or rebased when the owner decides. `origin` is the published repository,
+  github.com/eonflux7/openrefract. The remotes `kr4uzi` (kr4uzi/OpenBF2) and `b2bf` (B2BF/OpenBF2,
+  the original project) are sources of fixes, taken with `git cherry-pick -x`; both have pushing
+  disabled. Their release tags are not pushed to `origin`.
 - **Commits.** When a task is finished (its done condition met, its checks passed, its docs
   updated), commit it on the current branch without asking, in the branch's own message style.
-  Never push, never open a pull request, and never commit unfinished or failing work.
+  Push or open a pull request only when the owner asks, and never commit unfinished or failing
+  work. A push to `main` starts CI (Linux only for now), so push finished states, not every commit.
 - **The worktree may be dirty.** Run `git status --short` before editing and preserve every change
   you did not make. Never use `git reset --hard`, broad checkout, clean or mass deletion.
 - **Small, scoped patches.** No broad formatting, line-ending churn or drive-by cleanup.
