@@ -202,7 +202,7 @@ public:
 
     // Copies `size` bytes into a gpu buffer at `offset` through staging memory. The copy is
     // recorded now and runs before the next frame, or at flushUploads; `data` can be reused at
-    // once. Returns false, after logging why, for a stale handle, a range outside the buffer, or a
+    // once. Uploads to the same bytes land in call order. Returns false, after logging why, for a stale handle, a range outside the buffer, or a
     // buffer that is not in gpu memory.
     bool upload(Buffer buffer, uint64_t offset, const void* data, uint64_t size);
 

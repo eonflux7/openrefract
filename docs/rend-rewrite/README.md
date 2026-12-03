@@ -85,6 +85,11 @@ D3DX or effect library and needs no DXVK (Where the code lives).
   of a sampled texture, ordered like `copy`, for texels a compute pass wrote (texture composition
   below writes BC1 blocks this way). A 2D texture made with `TextureDesc::array` is sampled as a
   `Texture2DArray` even with one layer, for shaders that index a variable number of slices.
+- Buffer uploads in call order (M6.19): copies in one upload batch are unordered, so a batch keeps
+  the byte ranges it wrote to each buffer since its last copy-to-copy barrier, and an `upload` that
+  overlaps one of them is preceded by a transfer barrier. Uploads to disjoint bytes, the common case,
+  get none. Synchronization validation found the overlap in the glare records (M6.9), which upload
+  their changes in `update` and again in `draw`.
 - Dual-source blending (M5.11): `BlendFactor::src1Colour` and its kin name the fragment entry's second
   output of colour target 0 (`[[vk::location(0)]] [[vk::index(1)]]`), for a pipeline with one colour
   target; the device needs `dualSrcBlend`. The water multiplies the scene by it.

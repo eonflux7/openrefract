@@ -384,6 +384,10 @@ struct Device::Impl
     VkCommandPool uploadPool = VK_NULL_HANDLE;
     std::vector<UploadBatch> batches;
     int openBatch = -1;                        // index into batches while uploads are being recorded
+    // The bytes the open batch's buffer copies wrote since its last copy-to-copy barrier, per
+    // buffer: start to end, disjoint. A copy overlapping one of them is ordered after it by a
+    // barrier (orderBufferWrite), so uploads to the same bytes land in call order.
+    std::unordered_map<VkBuffer, std::map<uint64_t, uint64_t>> batchWrites;
     std::vector<StagingChunk> openStaging;     // filled by the open batch
     std::deque<StagingChunk> retiredStaging;   // submitted, oldest first
     std::vector<StagingChunk> freeStaging;     // default-size chunks ready for reuse
@@ -448,6 +452,7 @@ struct Device::Impl
     }
     VkCommandBuffer uploadCmd();    // the open upload batch's command buffer, opened if needed
     bool submitUploads();
+    void orderBufferWrite(VkCommandBuffer cmd, VkBuffer buffer, uint64_t offset, uint64_t size);
     // Reserves `size` bytes of staging memory at a 16-byte boundary for the open batch.
     bool stage(uint64_t size, VkBuffer& buffer, uint64_t& offset, uint8_t*& ptr);
     void nameObject(VkObjectType type, uint64_t handle, const char* name);

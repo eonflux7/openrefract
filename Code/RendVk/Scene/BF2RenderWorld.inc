@@ -161,7 +161,9 @@
                     static_cast<geom::SkyDome*>(geom::g_SkyDome)->drawFlare(0);
             }
 
-            ::rendvk::scene::skip("queue RSMTFogPass", "M6");
+            // Retail flushes RSMTFogPass here and RSMTFogTransparentPass after the blended draws. No
+            // drawer of the Vulkan build fills either queue (M6.1's census), and the fog they drew is
+            // the surfaces' height fog (M6.8), so neither is flushed.
             // The decals (M5.8) were applied by the surfaces they lie on, from the frame's list: here,
             // in retail's place, the decal objects take whether their owner was drawn (retail's
             // renderer cleared the flag after its draw) and the decals' clock advances; the pass's
@@ -180,7 +182,6 @@
             // transparent bucket's sort.
             if (sceneCommands && ::rendvk::scene::readDepth())
                 ::rendvk::gpuscene::draw(*sceneCommands, ::rendvk::gpuscene::Bucket::transparent);
-            ::rendvk::scene::skip("queue RSMTFogTransparentPass", "M6");
             if ((m_weatherManager || m_rainManager) && sw(1695))
                 ::rendvk::scene::skip("WeatherManager and RainManager::render", "not planned");
             // The glare sprites (M6.9, Glare/Glare.h): sky pass 1 hands the sun flare over as one

@@ -87,7 +87,7 @@ is out of scope: its pass stays logged and skipped.
 
 Tasks: [progress/m5-world.md](progress/m5-world.md)
 
-## M6: Retail finish (active)
+## M6: Retail finish (done)
 
 Goal: everything retail shows draws through native systems, a full session works, and no Direct3D 9
 is left in the Vulkan build.

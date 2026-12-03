@@ -29,7 +29,7 @@ task can move as long as those come first.
 | M6.16 | [Code-made textures](m6/16-textures.md)                    | done   | M6.14                   |
 | M6.17 | [Load paths off the draw layer](m6/17-load-paths.md)       | done   | M6.14                   |
 | M6.18 | [The link without D3D9](m6/18-link.md)                     | done   | M6.15 to M6.17          |
-| M6.19 | [Close](m6/19-close.md)                                    | todo   | all                     |
+| M6.19 | [Close](m6/19-close.md)                                    | done   | all                     |
 
 ## Decisions
 
@@ -96,6 +96,43 @@ Owner decisions of 2026-12-01, after M6.1's census. The full entries, dated, are
    the Vulkan build's `D3D9Subset.h` declares `IDirect3D9` and `IDirect3DDevice9` without methods
    and `D3DX9Subset.h` no D3DX function; the other interfaces keep theirs, since no object of theirs
    can exist without the device.
+
+## Summary
+
+M6 is done. Everything retail draws in a session draws through native systems, and the Vulkan build
+has no Direct3D 9 left: no device, no stand-in, no D3DX, no effect compiler, no DXVK. Sun shadows
+are cascades out to 150 to 200 m with the lightmaps' baked sun beyond; every point light lights
+every surface at runtime from the froxel grid and may cast a cube shadow within a per-frame budget,
+the lamps' baked share used only past their fade; fog is a per-level exponential height fog fitted
+to retail's depths, the range ending on a sphere; the flare and the glows are one glare-sprite
+system with GPU visibility; post-production is a bloom chain, AgX with one exposure, and the
+concussion and the camera feed as screen effects of a new look. Anti-aliasing is SMAA, SMAA T2x or
+temporal, with sharpening. The HUD, the name tags, the menu, the fonts and the movies draw through
+`Draw2D` with their own state, every texture is the renderer's own, a map load creates no D3D9
+resource and compiles no effect, and the video options drive the native qualities. The four maps fly
+over, walk and fight validation-clean with synchronization validation, inside 10 ms at p95 at
+1920x1080 on an RTX 2060, and a reload leaves no level resource behind (M6.19).
+
+What was learned and what it changes:
+
+- **The budget came from registers and order, not from cutting features.** Frame constants from
+  uniform buffers halved the lit shaders' registers, and the ground drawn after the opaque meshes
+  stopped shading what they cover; together they took the fly-overs from 12 to 14 ms at p95 to 6.5 to
+  8.5 ms (M6.11) with every feature on.
+- **The compiler is the census.** Run counters list only what a run reaches; declaring the device
+  interfaces without methods made every remaining D3D9 call a compile error, and the removal's last
+  step was driven by that list (M6.18, decision 13).
+- **Sync validation still finds what plain validation does not.** The close's only error was two
+  uploads of one glare record in a batch with no order between them; buffer uploads now land in call
+  order (M6.19).
+- **Taste over parity.** The look was tuned for a good result on every level rather than retail's
+  numbers (AgX, the sky's fog band, the dry ground's sheen, the foliage's flutter), as the prototype
+  allows; M7's new look starts from there.
+- **Still missing**, all planned or dropped: weather (not planned); the session and the rejoin
+  scripted (M6.13, dropped: the owner's networked play covers them); the debug drawers, which log
+  and refuse; the editor's and the tools' D3D9 capture paths (top-down screens, hemi maps, env maps,
+  movie recording), which log and refuse in the Vulkan build. Two geometry-pool ranges are left at
+  device destruction in every run (M6.19), not yet traced.
 
 ## Notes
 

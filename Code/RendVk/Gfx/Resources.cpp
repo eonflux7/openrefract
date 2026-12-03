@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 
 namespace rendvk {
 namespace gfx {
@@ -388,6 +389,7 @@ VkCommandBuffer Device::Impl::uploadCmd()
     }
 
     VkCommandBuffer cmd = batches[openBatch].cmd;
+    batchWrites.clear();
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     if (!check(vkBeginCommandBuffer(cmd, &begin), "vkBeginCommandBuffer (uploads)"))
@@ -402,6 +404,42 @@ VkCommandBuffer Device::Impl::uploadCmd()
     before.dstStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
     cmdBarrier(cmd, &before, nullptr);
     return cmd;
+}
+
+// Copies in one batch are unordered: a copy writing bytes an earlier copy of the batch wrote waits for
+// the earlier copies first, so the last upload wins. Copies to disjoint bytes need no barrier.
+void Device::Impl::orderBufferWrite(VkCommandBuffer cmd, VkBuffer buffer, uint64_t offset, uint64_t size)
+{
+    const uint64_t end = offset + size;
+    std::map<uint64_t, uint64_t>& written = batchWrites[buffer];
+    auto next = written.lower_bound(end);  // the first range starting at or after the end
+    const bool overlaps = next != written.begin() && std::prev(next)->second > offset;
+    if (overlaps)
+    {
+        VkMemoryBarrier2 b{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+        b.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        b.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        b.dstStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        b.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        cmdBarrier(cmd, &b, nullptr);
+        batchWrites.clear();  // the barrier orders every earlier copy of the batch
+        batchWrites[buffer].emplace(offset, end);
+        return;
+    }
+    // Merge with a range ending exactly here or starting exactly at the end, to keep the map short.
+    uint64_t start = offset;
+    uint64_t stop = end;
+    if (next != written.end() && next->first == end)
+    {
+        stop = next->second;
+        next = written.erase(next);
+    }
+    if (next != written.begin() && std::prev(next)->second == offset)
+    {
+        start = std::prev(next)->first;
+        written.erase(std::prev(next));
+    }
+    written.emplace(start, stop);
 }
 
 bool Device::Impl::submitUploads()
@@ -832,7 +870,9 @@ bool Device::upload(Buffer buffer, uint64_t offset, const void* data, uint64_t s
         return false;
     std::memcpy(ptr, data, size);
     VkBufferCopy region{stagingOffset, offset, size};
-    vkCmdCopyBuffer(d.uploadCmd(), staging, target, 1, &region);
+    VkCommandBuffer cmd = d.uploadCmd();  // stage() may have submitted the batch and opened a new one
+    d.orderBufferWrite(cmd, target, offset, size);
+    vkCmdCopyBuffer(cmd, staging, target, 1, &region);
     d.uploadedBytes += size;
     return true;
 }
