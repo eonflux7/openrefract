@@ -131,8 +131,7 @@ What was learned and what it changes:
 - **Still missing**, all planned or dropped: weather (not planned); the session and the rejoin
   scripted (M6.13, dropped: the owner's networked play covers them); the debug drawers, which log
   and refuse; the editor's and the tools' D3D9 capture paths (top-down screens, hemi maps, env maps,
-  movie recording), which log and refuse in the Vulkan build. Two geometry-pool ranges are left at
-  device destruction in every run (M6.19), not yet traced.
+  movie recording), which log and refuse in the Vulkan build.
 
 ## Notes
 

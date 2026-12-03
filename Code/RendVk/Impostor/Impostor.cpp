@@ -573,6 +573,7 @@ void release()
             bake(Id{uint32_t(&imp - s.impostors.data()), imp.generation}, imp.mesh, imp.variant);
     }
     s.totals.atlasBytes = 0;
+    mesh::release(s.quad);  // quad() makes it again with the next device
     if (device)
         device->destroy(s.depth);
     s.depth = gfx::Texture();

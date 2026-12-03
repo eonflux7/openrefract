@@ -64,8 +64,11 @@ on Dalian Plant, 2,515 on Dragon Valley, to 0), with the scatter's layers and st
 instances and the particles (0 emitters, instances and ring slots left), as at M5.14; the meshes stay
 with their templates (370 at both unloads on Dalian Plant). The menu draws over the scene before and
 after the reload. At device destruction the geometry pool still holds 2 ranges (under 0.1 MB) in
-every run since M6.14 at least, at the same count after one load or two, so they do not grow with the loads; not traced
-here.
+every run since M6.14 at least, at the same count after one load or two, so they do not grow with the loads. They were the
+impostors' shared quad (its vertices and indices, M5.12): `impostor::release`, which the screen
+calls before it destroys the device, dropped the atlases and the depth target but not the quad, though
+its header said so. It frees it now (`quad()` makes it again on the next device); a `reload` after
+the fix ends with no range left (run `pool-leak`, validation 0/0).
 
 **The fog queues.** The world half still logged `RSMTFogPass` and `RSMTFogTransparentPass` as "not
 drawn yet (M6)". No drawer of the Vulkan build fills them (M6.1's census) and the fog they drew is the
