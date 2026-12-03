@@ -1,7 +1,6 @@
 // rend-rewrite M1.4: the 2D draw helper; see Draw2D.h.
 #include "Draw2D.h"
 
-#include "../D3D9Off/Bridge.h"
 #include "../Scene/Scene.h"
 #include "../Screen/Screen.h"
 #include "../Gfx/Device.h"
@@ -279,14 +278,13 @@ bool draw(const Draw& d)
     push.sampler = 0;
     if (d.flags & kTexture)
     {
-        // Index 0, the opaque black placeholder, for a texture without a GPU copy.
-        push.texture = device->descriptor(d.gpuTexture ? d.gpuTexture : bridge::texture(d.texture));
+        // Index 0, the opaque black placeholder, for a null texture.
+        push.texture = device->descriptor(d.gpuTexture);
         push.sampler = device->sampler(d.sampler);
     }
     if (d.layer2 != Layer2::none)
     {
-        push.layer2.texture =
-            device->descriptor(d.gpuTexture2 ? d.gpuTexture2 : bridge::texture(d.texture2));
+        push.layer2.texture = device->descriptor(d.gpuTexture2);
         push.layer2.combine = static_cast<uint32_t>(d.layer2);
         push.layer2.mix = d.layer2Mix;
         push.layer2.unused = 0;

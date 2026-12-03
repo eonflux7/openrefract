@@ -849,6 +849,12 @@ bool Device::describe(Texture texture, TextureDesc& out) const
 
 bool Device::upload(Texture texture, uint32_t mip, uint32_t layer, const void* data, uint32_t rowPitch)
 {
+    return uploadRegion(texture, mip, layer, 0, 0, ~0u, ~0u, data, rowPitch);
+}
+
+bool Device::uploadRegion(Texture texture, uint32_t mip, uint32_t layer, uint32_t x, uint32_t y,
+                          uint32_t width, uint32_t height, const void* data, uint32_t rowPitch)
+{
     Impl& d = *impl_;
     const TextureRecord* r = d.textures.get(texture);
     if (!r)
@@ -868,8 +874,21 @@ bool Device::upload(Texture texture, uint32_t mip, uint32_t layer, const void* d
         logf("upload: texture %u has no mip %u layer %u", texture.index, mip, layer);
         return false;
     }
-    const uint32_t w = std::max(desc.width >> mip, 1u);
-    const uint32_t h = std::max(desc.height >> mip, 1u);
+    const uint32_t levelW = std::max(desc.width >> mip, 1u);
+    const uint32_t levelH = std::max(desc.height >> mip, 1u);
+    const bool whole = width == ~0u && height == ~0u && x == 0 && y == 0;
+    const uint32_t w = whole ? levelW : width;
+    const uint32_t h = whole ? levelH : height;
+    // A region lies inside the level, on block boundaries or reaching the level's edge.
+    const bool edgeW = x + w == levelW, edgeH = y + h == levelH;
+    if (!whole && (desc.type == TextureType::tex3D || !w || !h || x >= levelW || y >= levelH ||
+                   w > levelW - x || h > levelH - y || x % fi.blockWidth || y % fi.blockHeight ||
+                   (w % fi.blockWidth && !edgeW) || (h % fi.blockHeight && !edgeH)))
+    {
+        logf("upload: region %u,%u %ux%u is outside texture %u mip %u or off its blocks", x, y, w, h,
+             texture.index, mip);
+        return false;
+    }
     const uint32_t depth = desc.type == TextureType::tex3D ? std::max(desc.depth >> mip, 1u) : 1u;
     const uint32_t blocksWide = (w + fi.blockWidth - 1) / fi.blockWidth;
     const uint32_t blocksHigh = (h + fi.blockHeight - 1) / fi.blockHeight;
@@ -903,6 +922,7 @@ bool Device::upload(Texture texture, uint32_t mip, uint32_t layer, const void* d
             std::memcpy(ptr + row * tightRow, src + row * pitch, tightRow);
 
     const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, mip, 1, layer, 1};
+    // A region keeps the rest of the level: the copy's layout transition must not discard it.
     VkImageMemoryBarrier2 toCopy = imageBarrier(image, range, rest, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     toCopy.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     toCopy.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
@@ -912,6 +932,7 @@ bool Device::upload(Texture texture, uint32_t mip, uint32_t layer, const void* d
     VkBufferImageCopy region{};
     region.bufferOffset = stagingOffset;
     region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, mip, layer, 1};
+    region.imageOffset = {static_cast<int32_t>(x), static_cast<int32_t>(y), 0};
     region.imageExtent = {w, h, depth};
     vkCmdCopyBufferToImage(cmd, staging, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 

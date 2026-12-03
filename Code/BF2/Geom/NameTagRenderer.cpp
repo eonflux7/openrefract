@@ -21,6 +21,7 @@
 #include <set>
 #if defined(BF2_REND_VK)
 #include "../../RendVk/Draw2D/Draw2D.h"   // rend-rewrite: the CPU buffers (NameTagBuffers.inc)
+#include "../../RendVk/Texture/Texture.h"   // rend-rewrite: the texture copies (NameTagBuffers.inc)
 #endif
 
 namespace dice {
@@ -73,7 +74,7 @@ float fontPortedDrawToTexture(IBase* font, dx9rend::EngineTexture* target, POINT
 namespace {
 
 #if defined(BF2_REND_VK)
-#include "../../RendVk/Hud/NameTagBuffers.inc"   // rend-rewrite: the buffers in CPU memory
+#include "../../RendVk/Hud/NameTagBuffers.inc"   // rend-rewrite: CPU buffers, GPU texture copies
 #else
 // The buffer manager's calls as the name tags make them, here and in NameTagRendererDraw.inl, so
 // that the rend-rewrite Vulkan build can keep its buffers in CPU memory (RendVk/Hud/NameTagBuffers.inc).
@@ -117,6 +118,18 @@ inline void ntIndexUnlock(void* ib)
 inline void ntIndexRelease(void* ib)
 {
     dx9rend::indexBufferRelease(ib);
+}
+// The copy of a system-memory texture's rectangle into the name texture, as the shipped bodies make
+// it: both first-level surfaces fetched, UpdateSurface when `copy` holds (vslot +0x78), both released.
+inline void ntUpdateSurface(dx9rend::EngineTexture* source, const RECT* rect,
+                            dx9rend::EngineTexture* target, const POINT* point, bool copy)
+{
+    IDirect3DSurface9* const from = dx9rend::textureGetLevelSurface(source, 0, 0x7FFFFFFFu);
+    IDirect3DSurface9* const to = dx9rend::textureGetLevelSurface(target, 0, 0x7FFFFFFFu);
+    if (copy)
+        static_cast<IDirect3DDevice9*>(dx9rend::renderDevice())->UpdateSurface(from, rect, to, point);
+    from->Release();
+    to->Release();
 }
 #endif
 
@@ -494,14 +507,10 @@ void NameTagRenderer::onDeviceDestroy()                     // (nullsub_67)
 void NameTagRenderer::clearSlotRow(int slot, int unused)
 {
     (void)unused;
-    IDirect3DSurface9* const source = dx9rend::textureGetLevelSurface(m_stagingTexture, 0, 0x7FFFFFFFu);
-    IDirect3DSurface9* const target = dx9rend::textureGetLevelSurface(m_nameTexture, 0, 0x7FFFFFFFu);
     POINT row;
     row.x = 0;
     row.y = slot << 4;
-    device()->UpdateSurface(source, 0, target, &row);       // device vslot +0x78
-    source->Release();
-    target->Release();
+    ntUpdateSurface(m_stagingTexture, 0, m_nameTexture, &row, true);   // device vslot +0x78
 }
 
 
@@ -536,19 +545,13 @@ void NameTagRenderer::bufferItem(NametagItem* item, bool rebuildText)
                 it = s_icons.begin();
             if (it != s_icons.end())
             {
-                IDirect3DSurface9* const source =
-                    dx9rend::textureGetLevelSurface(it->second.texture, 0, 0x7FFFFFFFu);
-                IDirect3DSurface9* const target =
-                    dx9rend::textureGetLevelSurface(m_nameTexture, 0, 0x7FFFFFFFu);
                 RECT rect;
                 rect.left   = it->second.left;
                 rect.top    = it->second.top;
                 rect.right  = it->second.right;
                 rect.bottom = it->second.bottom;
-                if (fields.m_rankIcon != -1)
-                    device()->UpdateSurface(source, &rect, target, &pen);    // vslot +0x78
-                source->Release();
-                target->Release();
+                ntUpdateSurface(it->second.texture, &rect, m_nameTexture, &pen,
+                                fields.m_rankIcon != -1);                   // vslot +0x78
             }
         }
         if (it->first > 1)                       // it may be end() - see the note above

@@ -919,6 +919,10 @@ HiDpiChoice hidpiFit(const openbf2::HiDpiGlyphs& outlines, const char* list, int
 
 void* hidpiCreateTexture(const std::vector<unsigned int>& pixels, unsigned int w, unsigned int h)
 {
+#if defined(BF2_REND_VK)
+    // rend-rewrite M6.16: the atlas as a GPU texture.
+    return ::rendvk::texture::createFilled(w, h, D3DFMT_A8R8G8B8, &pixels[0], w * 4);
+#else
     IDirect3DDevice9* device = static_cast<IDirect3DDevice9*>(::dice::hfe::dx9rend::renderDevice());
     IDirect3DTexture9* tex = 0;
     if (!device || device->CreateTexture(w, h, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &tex, nullptr) != 0 || !tex)
@@ -942,6 +946,7 @@ void* hidpiCreateTexture(const std::vector<unsigned int>& pixels, unsigned int w
     ::dice::hfe::dx9rend::textureAttach(engine, tex, desc);
     tex->Release();
     return engine;
+#endif
 }
 
 struct PendingFont

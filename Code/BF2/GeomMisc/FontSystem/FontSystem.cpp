@@ -19,6 +19,9 @@
 
 #include <stdio.h>
 #include <string.h>
+#if defined(BF2_REND_VK)
+#include "../../../RendVk/Texture/Texture.h"   // rend-rewrite M6.16: the glyphs' copies
+#endif
 
 namespace dice {
 namespace hfe {
@@ -787,6 +790,12 @@ IBase* __fastcall createEditorFont(unsigned int iid, IBase* outer)
 extern const unsigned int CID_EditorFont = 81043u;          // dword_1020AF20
 
 
+#if defined(BF2_REND_VK)
+#include "../../../RendVk/Font/FontGlyphCopy.inc"   // rend-rewrite M6.16: the glyphs' copies
+#else
+#include "FontGlyphCopy.inc"   // glyphCopyBegin, glyphCopy, glyphCopyEnd: the D3D9 copies
+#endif
+
 // Draws text into the target texture, advances x and returns the total advance; empty text returns zero.
 // Spaces advance without drawing. System-memory sources use UpdateSurface; other sources use StretchRect.
 
@@ -806,11 +815,8 @@ float FontPorted::drawToTexture(dx9rend::EngineTexture* target, POINT* position,
         dx9rend::textureManagerSwapManaged(savedManaged);
     }
 
-    IDirect3DSurface9* const destination =
-        dx9rend::textureGetLevelSurface(target, 0, 0x7FFFFFFFu);          // sub_10014950
-    IDirect3DSurface9* const source = dx9rend::textureGetLevelSurface(
-        static_cast<dx9rend::EngineTexture*>(fromSystemMemory ? m_textureSys : m_textureDef),
-        0, 0x7FFFFFFFu);
+    GlyphCopy copy = glyphCopyBegin(target,
+        static_cast<dx9rend::EngineTexture*>(fromSystemMemory ? m_textureSys : m_textureDef));
     const float startX = static_cast<float>(position->x);
 
     for (int i = 0; i < length; ++i)
@@ -833,19 +839,13 @@ float FontPorted::drawToTexture(dx9rend::EngineTexture* target, POINT* position,
             destinationRect.top    = position->y;
             destinationRect.right  = static_cast<int>(static_cast<float>(position->x) + glyph.width);
             destinationRect.bottom = m_height + position->y;
-            IDirect3DDevice9* const device = static_cast<IDirect3DDevice9*>(dx9rend::renderDevice());
-            if (fromSystemMemory)
-                device->UpdateSurface(source, &glyphRect, destination, position);
-            else
-                device->StretchRect(source, &glyphRect, destination, &destinationRect,
-                                    D3DTEXF_POINT);
+            glyphCopy(copy, &glyphRect, &destinationRect, position, fromSystemMemory);
             advance = static_cast<int>(glyph.width);
         }
         position->x += advance;
     }
 
-    source->Release();
-    destination->Release();
+    glyphCopyEnd(copy);
     return static_cast<float>(position->x) - startX;
 }
 

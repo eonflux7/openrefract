@@ -211,6 +211,14 @@ public:
     // packed; slices follow each other. Recorded and run like a buffer upload.
     bool upload(Texture texture, uint32_t mip, uint32_t layer, const void* data, uint32_t rowPitch = 0);
 
+    // Replaces a rectangle of one mip level of one layer of a sampled 2D or cube texture (M6.16):
+    // `width` by `height` texels at (x, y), on block boundaries or reaching the level's edge, the
+    // rest of the level kept. Rows of blocks are `rowPitch` bytes apart in `data`, 0 meaning
+    // tightly packed. Recorded and run like a buffer upload, so it lands before the next frame's
+    // commands: a texture drawn and then changed in the same frame shows the change in both draws.
+    bool uploadRegion(Texture texture, uint32_t mip, uint32_t layer, uint32_t x, uint32_t y,
+                      uint32_t width, uint32_t height, const void* data, uint32_t rowPitch = 0);
+
     // The geometry pool (M2.4): vertices and indices of loaded geometry, cut from a few 64 MB gpu
     // buffers that are storage buffers in the bindless table and can be bound as index data.
     //

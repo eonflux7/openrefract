@@ -26,7 +26,7 @@ task can move as long as those come first.
 | M6.13 | [The session](m6/13-session.md)                            | dropped | M6.3                   |
 | M6.14 | [The renderer owns the device](m6/14-device.md)            | done   | M6.3, M6.10             |
 | M6.15 | [2D without D3D9 state](m6/15-2d-state.md)                 | done   | M6.14                   |
-| M6.16 | [Code-made textures](m6/16-textures.md)                    | todo   | M6.14                   |
+| M6.16 | [Code-made textures](m6/16-textures.md)                    | done   | M6.14                   |
 | M6.17 | [Load paths off the draw layer](m6/17-load-paths.md)       | todo   | M6.14                   |
 | M6.18 | [The link without D3D9](m6/18-link.md)                     | todo   | M6.15 to M6.17          |
 | M6.19 | [Close](m6/19-close.md)                                    | todo   | all                     |
@@ -84,6 +84,10 @@ Owner decisions of 2026-12-01, after M6.1's census. The full entries, dated, are
    scissor, stencil clip) set by the retail layer, the rest per draw; the shipped state-setting bodies
    moved into the Vulkan draw halves; CPU vertex rings copied into the frame's memory; the loading
    screen and `OverlayTexture` ported if reached, `FSQuadDrawer` refused.
+11. **Code-made textures** (settled before M6.16, 2026-12-03): the light manager's start-up textures
+   leave in M6.16, not M6.17, since they share the texture manager's creation with the name tags;
+   render-target and depth textures through it log and refuse; Swiff's image files decoded natively
+   (libpng, libjpeg, our TGA, BMP and DDS readers).
 
 ## Notes
 

@@ -11,6 +11,7 @@
 #include <d3d9.h>
 #if defined(BF2_REND_VK)
 #include "../../RendVk/Gfx/Resources.h"   // rend-rewrite: EngineTexture::gpuTexture
+#include <vector>
 #endif
 
 namespace dice {
@@ -52,22 +53,27 @@ struct EngineTexture
     unsigned char          usedSuffixedFile; // +0x78
     unsigned char          pad79[3];      // +0x79  unwritten in the original
 #if defined(BF2_REND_VK)
-    // rend-rewrite M2.5: the image of a file load, which then has no baseTexture
-    // (RendVk/Texture/Texture.h).
+    // rend-rewrite: the texture's image, in place of baseTexture (RendVk/Texture/Texture.h). A
+    // texture of the default or managed pool has a GPU texture (file loads since M2.5, code-made
+    // textures since M6.16); one of the system-memory pool, which D3D9 keeps in CPU memory and
+    // the GPU never samples, has its levels in cpuImage (M6.16), in the D3D9 format, every face's
+    // levels in turn, each tightly packed.
     ::rendvk::gfx::Texture gpuTexture;
+    std::vector<unsigned char> cpuImage;
 #endif
 };
 
 #if defined(BF2_REND_VK)
-// rend-rewrite M2.5 (RendVk/Texture/Texture.cpp): destroys gpuTexture, if any, once the GPU is done
-// with it. textureDtor and textureAttach call it.
-void textureReleaseGpu(EngineTexture* tex);
-// The lock of a texture whose image is gpuTexture: textureLock fills the record's size, mip and
-// face, then this reads the level back from the GPU into memory of its own (pBits, rows tightly
-// packed); textureUnlockGpu uploads that level, frees the memory and the record, and returns true.
+// rend-rewrite (RendVk/Texture/Texture.cpp): destroys gpuTexture, if any, once the GPU is done with
+// it, and frees cpuImage. textureDtor and textureAttach call it.
+void textureReleaseImage(EngineTexture* tex);
+// The lock of a texture with an image of its own (gpuTexture or cpuImage): textureLock fills the
+// record's size, mip and face, then this points pBits at the level of a CPU image, or reads the
+// level of a GPU texture back into memory of its own (rows tightly packed); textureUnlockImage
+// uploads a GPU texture's level and frees that memory, frees the record, and returns true.
 struct TextureLockRecord;
-TextureLockRecord* textureLockGpu(EngineTexture* tex, TextureLockRecord* rec);
-bool textureUnlockGpu(EngineTexture* tex, TextureLockRecord* rec);
+TextureLockRecord* textureLockImage(EngineTexture* tex, TextureLockRecord* rec);
+bool textureUnlockImage(EngineTexture* tex, TextureLockRecord* rec);
 // rend-rewrite M6.3: an effect's texture parameter (D3DX effect, parameter handle) was given `tex`,
 // which a file load leaves without a D3D9 texture the effect could hold; draw halves that read the
 // effect back find it through texture::effectTexture. FXParameterImpl::setValue calls the first,
@@ -80,7 +86,7 @@ void textureForgetEffectParameters(const EngineTexture* tex);
 inline bool textureResident(const EngineTexture* tex)
 {
 #if defined(BF2_REND_VK)
-    if (tex->gpuTexture)
+    if (tex->gpuTexture || !tex->cpuImage.empty())
         return true;
 #endif
     return tex->baseTexture != 0;

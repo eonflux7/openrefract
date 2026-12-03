@@ -45,7 +45,7 @@ void FSMoviePlayer::drawFrame()
         d.vertices = strip;
         d.vertexCount = 4;
         d.flags = draw2d::kVertexColour | draw2d::kTexture;
-        d.texture = videoTargetD3DTexture(m_videoTarget);
+        d.gpuTexture = videoTargetGpuTexture(m_videoTarget);
         d.sampler.mipFilter = gfx::MipFilter::linear;
         d.depthTest = true;
         d.depthWrite = true;

@@ -80,19 +80,16 @@ struct Draw
     const float* transform = nullptr;
     float texGenS[4] = {0.0f, 0.0f, 0.0f, 0.0f};  // with kTexGen: u = x * S[0] + y * S[1] + S[3]
     float texGenT[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    // With kTexture: the GPU texture to sample (a file load's, texture::of in Texture/Texture.h),
-    // or when that is null the renderer's IDirect3DBaseTexture9 of a 2D texture, through the
-    // bridge. Neither, or a D3D9 texture without a GPU copy, samples as opaque black, as D3D9
+    // With kTexture: the GPU texture to sample (an EngineTexture's through texture::of in
+    // Texture/Texture.h, a Swiff image, a movie frame). A null one samples as opaque black, as D3D9
     // samples an unbound texture.
     gfx::Texture gpuTexture;
-    const void* texture = nullptr;
     gfx::SamplerDesc sampler;
     // The second texture, named as the first is (a null one samples as opaque black), and how it
     // joins the first.
     Layer2 layer2 = Layer2::none;
     float layer2Mix = 0.0f;
     gfx::Texture gpuTexture2;
-    const void* texture2 = nullptr;
 
     // The draw's own state. The colour writes are the clip's (off while a stencil mask is drawn),
     // not the blend's.

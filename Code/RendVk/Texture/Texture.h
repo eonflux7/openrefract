@@ -1,11 +1,13 @@
 // rend-rewrite M2.5: the renderer's textures on the GPU.
 //
-// A texture loaded from a file (TextureManager::loadTextureFromFile, the Vulkan version in
-// Texture/TextureManagerLoad.inc) goes straight into a gfx::Texture held by its EngineTexture, and
-// has no D3D9 texture. A texture made by code (TextureManager::create2DOrVolumeTexture,
-// createCubeTexture, Swiff, the high-DPI font atlases) is a D3D9 stand-in texture whose GPU copy the
-// bridge keeps (D3D9Off/Bridge.h). Draw halves take either through texture::of. No D3D type
-// appears in this header. Design: docs/rend-rewrite/ (M2.5).
+// Every texture of the renderer is a gfx::Texture; none has a D3D9 texture (M6.16). A texture loaded
+// from a file (TextureManager::loadTextureFromFile, the Vulkan version in
+// Texture/TextureManagerLoad.inc) and one made by code (TextureManager::create2DOrVolumeTexture and
+// createCubeTexture, Texture/TextureManagerCreate.inc) is held by its EngineTexture; one of the
+// system-memory pool, which the GPU never samples, is a CPU image (EngineTexture::cpuImage) that
+// copyRegion uploads from. Swiff's images, the movies' frames and the high-DPI font atlases are made
+// with createImage2D. Draw halves take an EngineTexture's through texture::of. No D3D type appears
+// in this header. Design: docs/rend-rewrite/ (M2.5, M6.16).
 #ifndef RENDVK_TEXTURE_TEXTURE_H
 #define RENDVK_TEXTURE_TEXTURE_H
 
@@ -13,6 +15,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace dice {
 namespace hfe {
@@ -25,10 +28,8 @@ struct EngineTexture;
 namespace rendvk {
 namespace texture {
 
-// The GPU texture a draw samples for one of the renderer's textures: the image of a file load, or
-// the bridge's copy of a code-made D3D9 texture (uploaded now if it changed). The null handle for a
-// null texture, a file whose load was skipped, or a D3D9 texture without a GPU copy (the bridge
-// logs those).
+// The GPU texture a draw samples for one of the renderer's textures. The null handle for a null
+// texture, a file whose load was skipped, and a system-memory texture.
 gfx::Texture of(const ::dice::hfe::dx9rend::EngineTexture* tex);
 
 // What a DDS file holds, as D3DX describes it (D3DXIMAGE_INFO without the file format).
@@ -58,6 +59,72 @@ uint64_t mipBytes(gfx::Format format, uint32_t width, uint32_t height, uint32_t 
 // texture manager's origin label, totalBytes the bytes of its mips; the lock count goes to 0.
 void attach(::dice::hfe::dx9rend::EngineTexture* tex, gfx::Texture gpu, const unsigned int desc[7]);
 
+// Gives `tex` the CPU image `levels` (swapped in; `levels` gets the old one) as a system-memory
+// texture's image (M6.16), in place of any image it had, and writes `desc` as attach does.
+void attachCpu(::dice::hfe::dx9rend::EngineTexture* tex, std::vector<unsigned char>& levels,
+               const unsigned int desc[7]);
+
+// What a code-made texture is (M6.16): its size, levels (0: the full chain, as D3D9 reads it), D3D9
+// format, resource type (3 texture, 4 volume, 5 cube) and pool (2: system memory, a CPU image).
+struct ImageDesc
+{
+    uint32_t width = 1;
+    uint32_t height = 1;
+    uint32_t depth = 1;
+    uint32_t mipLevels = 1;
+    uint32_t d3dFormat = 0;
+    uint32_t resourceType = 3;
+    int pool = 1;
+    const char* name = nullptr;
+};
+
+// Whether a texture of D3D9 format `d3dFormat` can be made on the GPU.
+bool canMake(uint32_t d3dFormat);
+
+// Gives `tex` a new zeroed image of `image`, a GPU texture or, for the system-memory pool, a CPU
+// image, and writes `desc` (textureAttach's created description) into it. Returns false for a
+// format with no GPU format or a GPU texture that could not be made; `tex` is then unchanged.
+bool makeImage(::dice::hfe::dx9rend::EngineTexture* tex, const ImageDesc& image, const unsigned int desc[7]);
+
+// The bytes one level of a CPU image holds in D3D9 format `d3dFormat` (rows of 4x4 blocks for the
+// DXT formats), and those of a whole image of `image`.
+uint64_t cpuLevelBytes(uint32_t d3dFormat, uint32_t width, uint32_t height, uint32_t depth);
+uint64_t cpuImageBytes(const ImageDesc& image);
+// Where one level of one face (0x7FFFFFFF outside a cube) starts in tex's CPU image; ~0 for a level
+// or face it does not have.
+uint64_t cpuLevelOffset(const ::dice::hfe::dx9rend::EngineTexture* tex, uint32_t mip, uint32_t face);
+
+// A sampled one-level 2D texture of D3D9 format `d3dFormat` holding `pixels` (rows `rowPitch` bytes
+// apart), or zeros for null pixels, for images that are not EngineTextures (Swiff's, the movies'
+// frames). The null handle, without a log, for a format with no GPU format or no device.
+gfx::Texture createImage2D(uint32_t width, uint32_t height, uint32_t d3dFormat, const void* pixels,
+                           uint32_t rowPitch, const char* name);
+
+// A new managed-pool EngineTexture (reference count 1) whose one-level GPU texture of D3D9 format
+// `d3dFormat` holds `pixels`, rows `rowPitch` bytes apart (M6.16: the high-DPI font atlases). Null
+// for a format with no GPU format or no device.
+::dice::hfe::dx9rend::EngineTexture* createFilled(uint32_t width, uint32_t height, uint32_t d3dFormat,
+                                                  const void* pixels, uint32_t rowPitch);
+
+// D3D9's UpdateSurface between the first levels of two textures (M6.16): the rectangle `rect`
+// (left, top, right, bottom; null for the whole source) of the system-memory texture `source` is
+// uploaded to the GPU texture `target` at (x, y). Both have the same format. A refusal is counted
+// and the first few are logged; returns false then.
+bool copyRegion(const ::dice::hfe::dx9rend::EngineTexture* source, const int* rect,
+                ::dice::hfe::dx9rend::EngineTexture* target, int x, int y);
+
+// The uploads of code-made images (M6.16), counted by kind for the log at the screen's close.
+enum class Upload
+{
+    created,  // a new image's first contents (makeImage's zeros, createImage2D's pixels)
+    region,   // copyRegion
+    frame,    // a movie frame
+    lock      // an unlocked GPU level of a code-made or loaded texture
+};
+void countUpload(Upload kind, uint64_t bytes);
+// Logs the counts so far: images and bytes of each kind.
+void logUploads();
+
 // How many times attach has given a texture an image: a first load, or a reload in place (a changed
 // file, a new mip setting) that destroys the old image. Whatever holds a texture's bindless index,
 // such as a material instance, takes the current one when this count changes (M3.5).
@@ -76,8 +143,6 @@ const ::dice::hfe::dx9rend::EngineTexture* effectTexture(const void* effect, con
 
 // Logs a file that was not loaded and why, once per path and reason, to stderr.
 void logSkipped(const char* path, const char* why);
-// Logs a file loaded as a stand-in texture into the system-memory pool, once per name, to stderr.
-void logStandIn(const char* name);
 
 } // namespace texture
 } // namespace rendvk

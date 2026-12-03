@@ -16,6 +16,11 @@
 #include "../../../RendDX9Abi/Bink.h"
 #include "../../RendDX9/RendDX9Base.h"
 #include "../../../RendDX9Abi/D3dx9Sdk.h"
+#if defined(BF2_REND_VK)
+#include "../../../RendVk/Gfx/Device.h"   // rend-rewrite M6.16: VideoTarget's GPU texture
+#include "../../../RendVk/Screen/Screen.h"
+#include "../../../RendVk/Texture/Texture.h"
+#endif
 
 #include <windows.h>
 #include <stddef.h>
@@ -131,6 +136,15 @@ private:
     D3DSURFACE_DESC m_desc;         // shipped +0x10: level 0's description, read by doFrame
     IDirect3DTexture9* m_texture;   // shipped +0x30
     IDirect3DSurface9* m_surface;   // shipped +0x34
+#if defined(BF2_REND_VK)
+public:
+    // rend-rewrite M6.16 (RendVk/Movie/VideoTarget.inc): the frame's GPU texture, and the CPU frame
+    // Bink copies into before it is uploaded. m_texture and m_surface stay null.
+    ::rendvk::gfx::Texture gpuTexture() const { return m_gpuTexture; }
+private:
+    ::rendvk::gfx::Texture m_gpuTexture;
+    unsigned char*         m_frame = nullptr;
+#endif
 };
 
 VideoTarget* createVideoTargetSized(unsigned int w, unsigned int h)
@@ -142,88 +156,11 @@ VideoTarget* createVideoTargetSized(unsigned int w, unsigned int h)
     return t;
 }
 
-// sub_1015A6D0, in the shipped order: release the previous surface then texture, ask the device for
-// its caps, choose default+D3DUSAGE_DYNAMIC when D3DCAPS2_DYNAMICTEXTURES is advertised and managed
-// otherwise (both X8R8G8B8, one level), fail on any nonzero D3DX result, take level 0's surface and
-// cache its description. The shipped AddRef/Release pairs around GetSurfaceLevel are a smart-pointer
-// artefact with no net effect and are not reproduced.
-bool VideoTarget::create(unsigned int w, unsigned int h)
-{
-    destroyTexture();
-    IDirect3DDevice9* dev = static_cast<IDirect3DDevice9*>(::dice::hfe::dx9rend::renderDevice());
-    if (!dev)
-        return false;       // [CHOSEN] the shipped body dereferences the device unconditionally;
-                            // the harness host can be device-less.
-    D3DCAPS9 caps;
-    ::memset(&caps, 0, sizeof(caps));
-    dev->GetDeviceCaps(&caps);
-    m_dynamic = (caps.Caps2 & D3DCAPS2_DYNAMICTEXTURES) ? 1 : 0;
-
-    long hr;
-    if (m_dynamic)
-        hr = D3DXCreateTexture(dev, w, h, 1, D3DUSAGE_DYNAMIC, D3DFMT_X8R8G8B8, D3DPOOL_DEFAULT,
-                               &m_texture);
-    else
-        hr = D3DXCreateTexture(dev, w, h, 1, 0, D3DFMT_X8R8G8B8, D3DPOOL_MANAGED, &m_texture);
-    if (hr != 0)
-        return false;
-
-    m_texture->GetSurfaceLevel(0, &m_surface);
-    m_surface->GetDesc(&m_desc);
-    return true;
-}
-
-// The middle of sub_1015A950 (Video::doFrame), verbatim: lock level 0's surface with
-// D3DLOCK_DISCARD only for the dynamic flavour, BinkCopyToBuffer into it as 32-bit bgra with
-// binkcopyall (the whole frame every time - a discarded dynamic surface holds nothing from the
-// previous frame), destheight = the surface description's height (not the movie's), then unlock.
-// The shipped body does not test the lock result; reproduced as shipped.
-#if BF2_VIDEO_BINK
-void VideoTarget::copyFrame(::renddx9abi::HBINK hbink)
-{
-    D3DLOCKED_RECT lr;
-    const unsigned long lockFlags = (m_dynamic == 1) ? D3DLOCK_DISCARD : 0;
-    m_surface->LockRect(&lr, 0, lockFlags);
-    ::renddx9abi::BinkCopyToBuffer(hbink, lr.pBits, lr.Pitch, m_desc.Height, 0, 0,
-                                   ::renddx9abi::BINK_COPYALL | ::renddx9abi::BINK_SURFACE_32BGRA);
-    m_surface->UnlockRect();
-}
+#if defined(BF2_REND_VK)
+#include "../../../RendVk/Movie/VideoTarget.inc"   // rend-rewrite M6.16: the frame on the GPU
+#else
+#include "VideoTarget.inc"   // create, copyFrame, destroyTexture and the device listener bodies
 #endif
-
-void VideoTarget::destroyTexture()
-{
-    if (m_surface) { m_surface->Release(); m_surface = 0; }
-    if (m_texture) { m_texture->Release(); m_texture = 0; }
-}
-
-
-// Releases the video surface and texture but retains their pointer values as the reset gate.
-// Requires a nonnull texture: AddRef and Release occur before the null guards.
-
-void VideoTarget::onDeviceLost()
-{
-    m_texture->AddRef();
-    m_texture->Release();
-    if (m_surface)
-        m_surface->Release();
-    if (m_texture)
-        m_texture->Release();
-}
-
-
-// Recreates resources only when the old texture pointer is nonnull, clearing both stored pointers first.
-// Creation failure is ignored and leaves the texture unavailable for the next device-loss callback.
-
-void VideoTarget::onDeviceReset()
-{
-    if (m_texture)
-    {
-        const unsigned int w = m_desc.Width;               // read before the two stores
-        m_surface = 0;
-        m_texture = 0;
-        create(w, m_desc.Height);
-    }
-}
 
 // Final release unregisters before releasing surface and texture. Failed-create cleanup uses chosen null guards.
 // Destroying after device loss but before reset can release dangling fields twice, as in the original.
@@ -773,6 +710,12 @@ void  videoInitSound(void* video)              { static_cast<Video*>(video)->ini
 void  videoShutdownSound(void* video)          { static_cast<Video*>(video)->shutdownSound(); }
 void* videoAcquireFrame(void* video)           { return static_cast<Video*>(video)->acquireFrame(); }
 void* videoTargetD3DTexture(void* target)       { return static_cast<VideoTarget*>(target)->d3dTexture(); }
+#if defined(BF2_REND_VK)
+::rendvk::gfx::Texture videoTargetGpuTexture(void* target)   // rend-rewrite M6.16
+{
+    return target ? static_cast<VideoTarget*>(target)->gpuTexture() : ::rendvk::gfx::Texture();
+}
+#endif
 bool  videoOpen(void* video, const char* path) { return video && static_cast<Video*>(video)->open(path); }
 void  videoDoFrame(void* video)                { if (video) static_cast<Video*>(video)->doFrame(); }
 int   videoIsDone(void* video)                 { return video && static_cast<Video*>(video)->isDone() ? 1 : 0; }

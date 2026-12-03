@@ -1,4 +1,5 @@
-// rend-rewrite M6.15: the name tags' vertex and index buffers in CPU memory. Included by
+// rend-rewrite M6.15: the name tags' vertex and index buffers in CPU memory, and since M6.16 their
+// texture copies (ntUpdateSurface, at the end). Included by
 // Code/BF2/Geom/NameTagRenderer.cpp inside its anonymous namespace in place of the buffer manager's
 // calls (ntVertexLock and the rest, there), which NameTagRendererDraw.inl uses too. Not a translation
 // unit of its own.
@@ -61,4 +62,23 @@ inline void ntIndexUnlock(void*)
 inline void ntIndexRelease(void* ib)
 {
     ntVertexReleaseReference(ib);
+}
+
+// rend-rewrite M6.16: the copy of a system-memory texture's rectangle (the blank row, a rank icon)
+// into the name texture's GPU texture, as UpdateSurface makes it (texture::copyRegion).
+inline void ntUpdateSurface(dx9rend::EngineTexture* source, const RECT* rect,
+                            dx9rend::EngineTexture* target, const POINT* point, bool copy)
+{
+    if (!copy)
+        return;
+    int bounds[4];
+    if (rect)
+    {
+        bounds[0] = static_cast<int>(rect->left);
+        bounds[1] = static_cast<int>(rect->top);
+        bounds[2] = static_cast<int>(rect->right);
+        bounds[3] = static_cast<int>(rect->bottom);
+    }
+    ::rendvk::texture::copyRegion(source, rect ? bounds : nullptr, target, static_cast<int>(point->x),
+                                  static_cast<int>(point->y));
 }

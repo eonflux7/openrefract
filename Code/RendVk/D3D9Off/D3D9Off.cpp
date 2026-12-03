@@ -186,18 +186,6 @@ unsigned levelExtent(unsigned extent, unsigned level)
     return std::max(1u, extent >> level);
 }
 
-unsigned fullChain(unsigned width, unsigned height, unsigned depth = 1)
-{
-    unsigned extent = std::max(std::max(width, height), depth);
-    unsigned levels = 1;
-    while (extent > 1)
-    {
-        extent >>= 1;
-        ++levels;
-    }
-    return levels;
-}
-
 // One mip level (or one face of one level) in CPU memory, allocated on first lock.
 struct Image
 {
@@ -275,56 +263,6 @@ unsigned long long chainBytes(D3DFORMAT format, unsigned width, unsigned height,
 }
 
 class Device;
-
-// ------------------------------------------------------------------------- GPU copies (M1.3)
-
-// A stand-in texture's images (mip levels, layer-major for cube faces) and its GPU copy. Textures
-// in the default and managed pools get a GPU texture when their format has a GPU format;
-// system-memory and scratch textures stay on the CPU. An image changed through a lock is
-// uploaded whole when the texture is looked up for a draw (bridge::texture) and before every
-// present. A render-target texture is drawn into on the GPU, so locks do not upload it; a copy
-// into it (UpdateSurface, UpdateTexture) does.
-struct Mirror
-{
-    Device* device = nullptr;
-    gfx::Texture gpu;
-    bool target = false;
-    unsigned levels = 0;                 // mip levels per layer
-    std::vector<Image*> images;          // layer * levels + mip
-    std::vector<unsigned char> writing;  // locked without D3DLOCK_READONLY
-    std::vector<unsigned char> dirty;    // changed since the last upload
-    bool anyDirty = false;
-
-    void init(unsigned layerCount, unsigned levelCount)
-    {
-        levels = levelCount;
-        images.assign(std::size_t(layerCount) * levelCount, nullptr);
-        writing.assign(images.size(), 0);
-        dirty.assign(images.size(), 0);
-    }
-    void lock(unsigned i, DWORD flags)
-    {
-        if (gpu && !target && i < writing.size() && !(flags & D3DLOCK_READONLY))
-            writing[i] = 1;
-    }
-    void unlock(unsigned i)
-    {
-        if (i < writing.size() && writing[i])
-        {
-            writing[i] = 0;
-            markDirty(i);
-        }
-    }
-    void markDirty(unsigned i);  // defined after Device
-    void markAll()
-    {
-        for (unsigned i = 0; i < images.size(); ++i)
-            markDirty(i);
-    }
-};
-
-// Destroys a mirror's GPU texture and forgets it (defined after Device).
-void releaseMirror(Mirror& mirror);
 
 // -------------------------------------------------------------------------------- resources
 
@@ -454,17 +392,9 @@ public:
                                         info_.pool, true, flags).c_str(),
                            image_->size());
         beforeLock(info_.device, this);
-        const HRESULT hr = image_->lock(locked, rect);
-        if (SUCCEEDED(hr) && mirror_)
-            mirror_->lock(sub_, flags);
-        return hr;
+        return image_->lock(locked, rect);
     }
-    HRESULT STDMETHODCALLTYPE UnlockRect() override
-    {
-        if (mirror_)
-            mirror_->unlock(sub_);
-        return D3D_OK;
-    }
+    HRESULT STDMETHODCALLTYPE UnlockRect() override { return D3D_OK; }
 
     // Past the end of the subset's IDirect3DSurface9.
     HRESULT STDMETHODCALLTYPE GetDC(HDC* dc) override
@@ -487,327 +417,13 @@ public:
     gfx::Texture gpu() const { return gpu_; }
     void setGpu(gfx::Texture texture) { gpu_ = texture; }
 
-    // A texture level: its container's mirror and the image's index in it.
-    void setMirror(Mirror* mirror, unsigned index)
-    {
-        mirror_ = mirror;
-        sub_ = index;
-    }
-    Mirror* mirror() const { return mirror_; }
-    unsigned mirrorIndex() const { return sub_; }
-
 private:
     ResourceInfo info_;
     gfx::Texture gpu_;
-    Mirror* mirror_ = nullptr;
-    unsigned sub_ = 0;
     Image owned_;
     Image* image_;
     D3DMULTISAMPLE_TYPE samples_;
     IUnknown* container_;
-};
-
-class Texture final : public Gen_IDirect3DTexture9<Texture>
-{
-public:
-    Texture(const ResourceInfo& info, D3DFORMAT format, unsigned width, unsigned height, unsigned levels)
-        : info_(info), levels_(makeChain(format, width, height, 1, levels)), surfaces_(levels, nullptr)
-    {
-        mirror_.init(1, levels);
-        for (unsigned l = 0; l < levels; ++l)
-            mirror_.images[l] = &levels_[l];
-    }
-    ~Texture()
-    {
-        releaseMirror(mirror_);
-        for (Surface* s : surfaces_)
-            delete s;
-    }
-
-    RENDVK_RESOURCE_COMMON(D3DRTYPE_TEXTURE)
-
-    Mirror& mirror() { return mirror_; }
-
-    DWORD STDMETHODCALLTYPE SetLOD(DWORD lod) override
-    {
-        const DWORD old = lod_;
-        lod_ = lod;
-        return old;
-    }
-    DWORD STDMETHODCALLTYPE GetLOD() override { return lod_; }
-    DWORD STDMETHODCALLTYPE GetLevelCount() override { return static_cast<DWORD>(levels_.size()); }
-    HRESULT STDMETHODCALLTYPE SetAutoGenFilterType(D3DTEXTUREFILTERTYPE f) override
-    {
-        filter_ = f;
-        return D3D_OK;
-    }
-    D3DTEXTUREFILTERTYPE STDMETHODCALLTYPE GetAutoGenFilterType() override { return filter_; }
-
-    HRESULT STDMETHODCALLTYPE GetLevelDesc(UINT level, D3DSURFACE_DESC* desc) override
-    {
-        Surface* s = surface(level);
-        return s ? s->GetDesc(desc) : D3DERR_INVALIDCALL;
-    }
-    HRESULT STDMETHODCALLTYPE GetSurfaceLevel(UINT level, IDirect3DSurface9** out) override
-    {
-        if (!out)
-            return D3DERR_INVALIDCALL;
-        Surface* s = surface(level);
-        *out = s;
-        if (!s)
-            return D3DERR_INVALIDCALL;
-        s->AddRef();
-        return D3D_OK;
-    }
-    HRESULT STDMETHODCALLTYPE LockRect(UINT level, D3DLOCKED_RECT* locked, const RECT* rect, DWORD flags) override
-    {
-        if (level >= levels_.size())
-            return D3DERR_INVALIDCALL;
-        if (census::enabled())
-            census::record("LockRect", resourceText("tex2D", levels_[level].format, info_.usage, info_.pool, true,
-                                                    flags).c_str(),
-                           levels_[level].size());
-        const HRESULT hr = levels_[level].lock(locked, rect);
-        if (SUCCEEDED(hr))
-            mirror_.lock(level, flags);
-        return hr;
-    }
-    HRESULT STDMETHODCALLTYPE UnlockRect(UINT level) override
-    {
-        if (level >= levels_.size())
-            return D3DERR_INVALIDCALL;
-        mirror_.unlock(level);
-        return D3D_OK;
-    }
-    // Past the end of the subset's IDirect3DTexture9.
-    HRESULT STDMETHODCALLTYPE AddDirtyRect(const RECT*) override
-    {
-        if (!mirror_.target)
-            mirror_.markAll();
-        return D3D_OK;
-    }
-
-private:
-    Surface* surface(UINT level)
-    {
-        if (level >= levels_.size())
-            return nullptr;
-        if (!surfaces_[level])
-        {
-            surfaces_[level] = new Surface(info_, &levels_[level], D3DMULTISAMPLE_NONE,
-                                           static_cast<IDirect3DTexture9*>(this));
-            surfaces_[level]->setMirror(&mirror_, level);
-        }
-        return surfaces_[level];
-    }
-
-    ResourceInfo info_;
-    std::vector<Image> levels_;
-    std::vector<Surface*> surfaces_;
-    Mirror mirror_;
-    DWORD lod_ = 0;
-    D3DTEXTUREFILTERTYPE filter_ = D3DTEXF_LINEAR;
-};
-
-class CubeTexture final : public Gen_IDirect3DCubeTexture9<CubeTexture>
-{
-public:
-    CubeTexture(const ResourceInfo& info, D3DFORMAT format, unsigned edge, unsigned levels)
-        : info_(info), levels_(levels)
-    {
-        mirror_.init(6, levels);
-        for (int face = 0; face < 6; ++face)
-        {
-            faces_[face] = makeChain(format, edge, edge, 1, levels);
-            surfaces_[face].assign(levels, nullptr);
-            for (unsigned l = 0; l < levels; ++l)
-                mirror_.images[face * levels + l] = &faces_[face][l];
-        }
-    }
-    ~CubeTexture()
-    {
-        releaseMirror(mirror_);
-        for (auto& face : surfaces_)
-            for (Surface* s : face)
-                delete s;
-    }
-
-    RENDVK_RESOURCE_COMMON(D3DRTYPE_CUBETEXTURE)
-
-    Mirror& mirror() { return mirror_; }
-
-    DWORD STDMETHODCALLTYPE SetLOD(DWORD lod) override
-    {
-        const DWORD old = lod_;
-        lod_ = lod;
-        return old;
-    }
-    DWORD STDMETHODCALLTYPE GetLOD() override { return lod_; }
-    DWORD STDMETHODCALLTYPE GetLevelCount() override { return levels_; }
-    HRESULT STDMETHODCALLTYPE SetAutoGenFilterType(D3DTEXTUREFILTERTYPE f) override
-    {
-        filter_ = f;
-        return D3D_OK;
-    }
-    D3DTEXTUREFILTERTYPE STDMETHODCALLTYPE GetAutoGenFilterType() override { return filter_; }
-
-    HRESULT STDMETHODCALLTYPE GetLevelDesc(UINT level, D3DSURFACE_DESC* desc) override
-    {
-        Surface* s = surface(D3DCUBEMAP_FACE_POSITIVE_X, level);
-        return s ? s->GetDesc(desc) : D3DERR_INVALIDCALL;
-    }
-    HRESULT STDMETHODCALLTYPE GetCubeMapSurface(D3DCUBEMAP_FACES face, UINT level, IDirect3DSurface9** out) override
-    {
-        if (!out)
-            return D3DERR_INVALIDCALL;
-        Surface* s = surface(face, level);
-        *out = s;
-        if (!s)
-            return D3DERR_INVALIDCALL;
-        s->AddRef();
-        return D3D_OK;
-    }
-    HRESULT STDMETHODCALLTYPE LockRect(D3DCUBEMAP_FACES face, UINT level, D3DLOCKED_RECT* locked,
-                                       const RECT* rect, DWORD flags) override
-    {
-        if (static_cast<unsigned>(face) >= 6 || level >= levels_)
-            return D3DERR_INVALIDCALL;
-        if (census::enabled())
-            census::record("LockRect", resourceText("cube", faces_[face][level].format, info_.usage, info_.pool,
-                                                    true, flags).c_str(),
-                           faces_[face][level].size());
-        const HRESULT hr = faces_[face][level].lock(locked, rect);
-        if (SUCCEEDED(hr))
-            mirror_.lock(face * levels_ + level, flags);
-        return hr;
-    }
-    HRESULT STDMETHODCALLTYPE UnlockRect(D3DCUBEMAP_FACES face, UINT level) override
-    {
-        if (static_cast<unsigned>(face) >= 6 || level >= levels_)
-            return D3DERR_INVALIDCALL;
-        mirror_.unlock(face * levels_ + level);
-        return D3D_OK;
-    }
-    // Past the end of the subset's IDirect3DCubeTexture9.
-    HRESULT STDMETHODCALLTYPE AddDirtyRect(D3DCUBEMAP_FACES face, const RECT*) override
-    {
-        if (!mirror_.target && static_cast<unsigned>(face) < 6)
-            for (unsigned l = 0; l < levels_; ++l)
-                mirror_.markDirty(face * levels_ + l);
-        return D3D_OK;
-    }
-
-private:
-    Surface* surface(D3DCUBEMAP_FACES face, UINT level)
-    {
-        if (static_cast<unsigned>(face) >= 6 || level >= levels_)
-            return nullptr;
-        Surface*& s = surfaces_[face][level];
-        if (!s)
-        {
-            s = new Surface(info_, &faces_[face][level], D3DMULTISAMPLE_NONE,
-                            static_cast<IDirect3DCubeTexture9*>(this));
-            s->setMirror(&mirror_, face * levels_ + level);
-        }
-        return s;
-    }
-
-    ResourceInfo info_;
-    unsigned levels_;
-    std::vector<Image> faces_[6];
-    std::vector<Surface*> surfaces_[6];
-    Mirror mirror_;
-    DWORD lod_ = 0;
-    D3DTEXTUREFILTERTYPE filter_ = D3DTEXF_LINEAR;
-};
-
-class VolumeTexture final : public Gen_IDirect3DVolumeTexture9<VolumeTexture>
-{
-public:
-    VolumeTexture(const ResourceInfo& info, D3DFORMAT format, unsigned width, unsigned height,
-                  unsigned depth, unsigned levels)
-        : info_(info), levels_(makeChain(format, width, height, depth, levels))
-    {
-        mirror_.init(1, levels);
-        for (unsigned l = 0; l < levels; ++l)
-            mirror_.images[l] = &levels_[l];
-    }
-    ~VolumeTexture() { releaseMirror(mirror_); }
-
-    RENDVK_RESOURCE_COMMON(D3DRTYPE_VOLUMETEXTURE)
-
-    Mirror& mirror() { return mirror_; }
-
-    DWORD STDMETHODCALLTYPE SetLOD(DWORD lod) override
-    {
-        const DWORD old = lod_;
-        lod_ = lod;
-        return old;
-    }
-    DWORD STDMETHODCALLTYPE GetLOD() override { return lod_; }
-    DWORD STDMETHODCALLTYPE GetLevelCount() override { return static_cast<DWORD>(levels_.size()); }
-    HRESULT STDMETHODCALLTYPE SetAutoGenFilterType(D3DTEXTUREFILTERTYPE f) override
-    {
-        filter_ = f;
-        return D3D_OK;
-    }
-    D3DTEXTUREFILTERTYPE STDMETHODCALLTYPE GetAutoGenFilterType() override { return filter_; }
-
-    HRESULT STDMETHODCALLTYPE GetLevelDesc(UINT level, D3DVOLUME_DESC* desc) override
-    {
-        if (!desc || level >= levels_.size())
-            return D3DERR_INVALIDCALL;
-        const Image& image = levels_[level];
-        desc->Format = image.format;
-        desc->Type = D3DRTYPE_VOLUME;
-        desc->Usage = info_.usage;
-        desc->Pool = info_.pool;
-        desc->Width = image.width;
-        desc->Height = image.height;
-        desc->Depth = image.depth;
-        return D3D_OK;
-    }
-    HRESULT STDMETHODCALLTYPE LockBox(UINT level, D3DLOCKED_BOX* locked, const D3DBOX* box, DWORD flags) override
-    {
-        if (!locked || level >= levels_.size())
-            return D3DERR_INVALIDCALL;
-        Image& image = levels_[level];
-        if (image.size() == 0)
-            return D3DERR_INVALIDCALL;
-        if (census::enabled())
-            census::record("LockBox", resourceText("volume", image.format, info_.usage, info_.pool, true,
-                                                   flags).c_str(),
-                           image.size());
-        unsigned char* base = image.data();
-        if (box)
-            base += box->Front * image.slicePitch() + image.offset(box->Left, box->Top);
-        locked->pBits = base;
-        locked->RowPitch = static_cast<INT>(image.pitch());
-        locked->SlicePitch = static_cast<INT>(image.slicePitch());
-        mirror_.lock(level, flags);
-        return D3D_OK;
-    }
-    HRESULT STDMETHODCALLTYPE UnlockBox(UINT level) override
-    {
-        if (level >= levels_.size())
-            return D3DERR_INVALIDCALL;
-        mirror_.unlock(level);
-        return D3D_OK;
-    }
-    // Past the end of the subset's IDirect3DVolumeTexture9.
-    HRESULT STDMETHODCALLTYPE AddDirtyBox(const D3DBOX*) override
-    {
-        if (!mirror_.target)
-            mirror_.markAll();
-        return D3D_OK;
-    }
-
-private:
-    ResourceInfo info_;
-    std::vector<Image> levels_;
-    Mirror mirror_;
-    DWORD lod_ = 0;
-    D3DTEXTUREFILTERTYPE filter_ = D3DTEXF_LINEAR;
 };
 
 template <class Derived, template <class> class Gen, class Desc, D3DRESOURCETYPE Type>
@@ -1387,61 +1003,47 @@ public:
             *ramp = gamma_;
     }
 
+    // Since M6.16 every texture of the renderer is its own (Texture/Texture.h): the stand-in makes
+    // none. A creation is refused, counted and logged (and recorded by the census), so a caller that
+    // still reaches here shows.
     HRESULT STDMETHODCALLTYPE CreateTexture(UINT width, UINT height, UINT levels, DWORD usage, D3DFORMAT format,
                                             D3DPOOL pool, IDirect3DTexture9** out, HANDLE*) override
     {
-        static Counter counter("IDirect3DDevice9::CreateTexture", Kind::create);
+        static Counter counter("IDirect3DDevice9::CreateTexture (the renderer makes its textures)", Kind::refuse);
         counter.hit();
-        if (!out || !width || !height)
-            return D3DERR_INVALIDCALL;
-        if (usage & D3DUSAGE_AUTOGENMIPMAP)
-            levels = 1;
-        else if (levels == 0)
-            levels = fullChain(width, height);
-        Texture* texture = new Texture(info(usage, pool), format, width, height, levels);
         if (census::enabled())
             census::record("CreateTexture", resourceText("tex2D", format, usage, pool).c_str(),
-                           chainBytes(format, width, height, 1, levels));
-        attachMirror(texture->mirror(), gfx::TextureType::tex2D, format, width, height, 1, usage, pool);
-        *out = texture;
-        return D3D_OK;
+                           chainBytes(format, width, height, 1, levels ? levels : 1));
+        if (out)
+            *out = nullptr;
+        return D3DERR_NOTAVAILABLE;
     }
     HRESULT STDMETHODCALLTYPE CreateVolumeTexture(UINT width, UINT height, UINT depth, UINT levels, DWORD usage,
                                                   D3DFORMAT format, D3DPOOL pool,
                                                   IDirect3DVolumeTexture9** out, HANDLE*) override
     {
-        static Counter counter("IDirect3DDevice9::CreateVolumeTexture", Kind::create);
+        static Counter counter("IDirect3DDevice9::CreateVolumeTexture (the renderer makes its textures)",
+                               Kind::refuse);
         counter.hit();
-        if (!out || !width || !height || !depth)
-            return D3DERR_INVALIDCALL;
-        if (levels == 0)
-            levels = fullChain(width, height, depth);
-        VolumeTexture* texture = new VolumeTexture(info(usage, pool), format, width, height, depth, levels);
         if (census::enabled())
             census::record("CreateVolumeTexture", resourceText("volume", format, usage, pool).c_str(),
-                           chainBytes(format, width, height, depth, levels));
-        attachMirror(texture->mirror(), gfx::TextureType::tex3D, format, width, height, depth, usage, pool);
-        *out = texture;
-        return D3D_OK;
+                           chainBytes(format, width, height, depth, levels ? levels : 1));
+        if (out)
+            *out = nullptr;
+        return D3DERR_NOTAVAILABLE;
     }
     HRESULT STDMETHODCALLTYPE CreateCubeTexture(UINT edge, UINT levels, DWORD usage, D3DFORMAT format,
                                                 D3DPOOL pool, IDirect3DCubeTexture9** out, HANDLE*) override
     {
-        static Counter counter("IDirect3DDevice9::CreateCubeTexture", Kind::create);
+        static Counter counter("IDirect3DDevice9::CreateCubeTexture (the renderer makes its textures)",
+                               Kind::refuse);
         counter.hit();
-        if (!out || !edge)
-            return D3DERR_INVALIDCALL;
-        if (usage & D3DUSAGE_AUTOGENMIPMAP)
-            levels = 1;
-        else if (levels == 0)
-            levels = fullChain(edge, edge);
-        CubeTexture* texture = new CubeTexture(info(usage, pool), format, edge, levels);
         if (census::enabled())
             census::record("CreateCubeTexture", resourceText("cube", format, usage, pool).c_str(),
-                           6 * chainBytes(format, edge, edge, 1, levels));
-        attachMirror(texture->mirror(), gfx::TextureType::cube, format, edge, edge, 1, usage, pool);
-        *out = texture;
-        return D3D_OK;
+                           6 * chainBytes(format, edge, edge, 1, levels ? levels : 1));
+        if (out)
+            *out = nullptr;
+        return D3DERR_NOTAVAILABLE;
     }
     HRESULT STDMETHODCALLTYPE CreateVertexBuffer(UINT length, DWORD usage, DWORD fvf, D3DPOOL pool,
                                                  IDirect3DVertexBuffer9** out, HANDLE*) override
@@ -1663,8 +1265,6 @@ public:
         const int slot = samplerSlot(stage);
         if (slot < 0)
             return D3DERR_INVALIDCALL;
-        if (texture && checkUploads_)
-            countBinding(texture);
         rebind(textures_[slot], texture);
         return D3D_OK;
     }
@@ -2109,105 +1709,13 @@ private:
         }
     }
 
-    // Gives a texture's mirror its GPU texture (M1.3), for the default and managed pools and
-    // formats with a GPU format. Render-target textures can also be drawn into.
-    void attachMirror(Mirror& mirror, gfx::TextureType type, D3DFORMAT format, unsigned width, unsigned height,
-                      unsigned depth, DWORD usage, D3DPOOL pool)
-    {
-        mirror.device = this;
-        mirror.target = (usage & D3DUSAGE_RENDERTARGET) != 0;
-        FormatStats& stats = formatStats_[formatName(format) + (type == gfx::TextureType::cube   ? " cube"
-                                                                 : type == gfx::TextureType::tex3D ? " volume"
-                                                                                                   : "")];
-        ++stats.created;
-        if (pool == D3DPOOL_SYSTEMMEM || pool == D3DPOOL_SCRATCH)
-        {
-            ++stats.cpu;
-            return;
-        }
-        gfx::TextureDesc desc;
-        if ((usage & D3DUSAGE_DEPTHSTENCIL) || !gpuFormat(format, desc.format, desc.swizzle))
-        {
-            noteUnmapped(format, (usage & D3DUSAGE_DEPTHSTENCIL) ? "depth texture" : "texture");
-            ++stats.unmapped;
-            return;
-        }
-        desc.type = type;
-        desc.width = width;
-        desc.height = height;
-        desc.depth = depth;
-        desc.mipLevels = mirror.levels;
-        desc.layers = type == gfx::TextureType::cube ? 6 : 1;
-        desc.usage = gfx::TextureUsage::sampled | gfx::TextureUsage::copySource |
-                     (mirror.target ? gfx::TextureUsage::colorTarget : gfx::TextureUsage::none);
-        desc.name = mirror.target ? "D3D9 render-target texture" : "D3D9 texture";
-        mirror.gpu = gfx_->createTexture(desc);
-        if (!mirror.gpu)
-        {
-            ++stats.failed;  // logged by the graphics layer
-            return;
-        }
-        ++stats.gpu;
-        mirrors_.insert(&mirror);
-    }
-
-    // The stand-in texture's mirror; null for a null pointer.
-    static Mirror* mirrorOf(IDirect3DBaseTexture9* texture)
-    {
-        if (!texture)
-            return nullptr;
-        switch (texture->GetType())
-        {
-        case D3DRTYPE_TEXTURE:
-            return &static_cast<Texture*>(static_cast<IDirect3DTexture9*>(texture))->mirror();
-        case D3DRTYPE_CUBETEXTURE:
-            return &static_cast<CubeTexture*>(static_cast<IDirect3DCubeTexture9*>(texture))->mirror();
-        case D3DRTYPE_VOLUMETEXTURE:
-            return &static_cast<VolumeTexture*>(static_cast<IDirect3DVolumeTexture9*>(texture))->mirror();
-        default:
-            return nullptr;
-        }
-    }
-
-    // Uploads the mirror's changed images. Images never written are left as they are.
-    void flush(Mirror& m)
-    {
-        if (!m.anyDirty)
-            return;
-        m.anyDirty = false;
-        dirtyMirrors_.erase(&m);
-        for (unsigned i = 0; i < m.images.size(); ++i)
-        {
-            if (!m.dirty[i])
-                continue;
-            m.dirty[i] = 0;
-            Image& image = *m.images[i];
-            if (!m.gpu || image.bytes.empty())
-                continue;
-            if (gfx_->upload(m.gpu, i % m.levels, i / m.levels, image.bytes.data(), image.pitch()))
-            {
-                ++uploads_;
-                uploadBytes_ += image.bytes.size();
-                if (checkUploads_)
-                    pendingChecks_.push_back(PendingCheck{&m, i});
-            }
-        }
-    }
-
-    void flushAll()
-    {
-        while (!dirtyMirrors_.empty())
-            flush(**dirtyMirrors_.begin());
-    }
-
-    // A surface's place on the GPU: the swapchain image for the back buffer, a target's or depth
-    // surface's own texture, or one image of a texture's mirror.
+    // A surface's place on the GPU: the swapchain image for the back buffer, or a target's or depth
+    // surface's own texture.
     struct GpuSurface
     {
         gfx::Texture texture;
         bool swapchain = false;
         unsigned mip = 0, layer = 0;
-        Mirror* mirror = nullptr;
         unsigned width = 0, height = 0;
     };
     bool gpuSurface(IDirect3DSurface9* p, GpuSurface& out)
@@ -2223,18 +1731,9 @@ private:
             out.swapchain = true;
             return true;
         }
-        if (s->gpu())
-        {
-            out.texture = s->gpu();
-            return true;
-        }
-        Mirror* m = s->mirror();
-        if (!m || !m->gpu)
+        if (!s->gpu())
             return false;
-        out.texture = m->gpu;
-        out.mip = s->mirrorIndex() % m->levels;
-        out.layer = s->mirrorIndex() / m->levels;
-        out.mirror = m;
+        out.texture = s->gpu();
         return true;
     }
 
@@ -2349,10 +1848,6 @@ private:
             return D3D_OK;
         }
         closePass();
-        if (a.mirror)
-            flush(*a.mirror);
-        if (b.mirror)
-            flush(*b.mirror);  // a pending upload would overwrite the copy
         gfx::CommandList* cmd = gfx_->beginFrame();
         if (!cmd)
             return D3DERR_DEVICELOST;
@@ -2409,114 +1904,17 @@ private:
                         std::size_t(blocksWide) * f.blockBytes);
         static Counter counter("IDirect3DDevice9::UpdateSurface (CPU copy, then uploaded)", Kind::note);
         counter.hit();
-        if (Mirror* m = to->mirror())
-            m->markDirty(to->mirrorIndex());
-        else if (to->gpu())
+        if (to->gpu())
             gfx_->upload(to->gpu(), 0, 0, b.data(), b.pitch());
         return D3D_OK;
     }
 
-    // IDirect3DDevice9::UpdateTexture: each destination level from the source level of its size,
-    // copied on the CPU and then uploaded.
-    HRESULT updateTexture(IDirect3DBaseTexture9* src, IDirect3DBaseTexture9* dst)
+    // IDirect3DDevice9::UpdateTexture: the stand-in has no textures since M6.16.
+    HRESULT updateTexture(IDirect3DBaseTexture9*, IDirect3DBaseTexture9*)
     {
-        Mirror* a = mirrorOf(src);
-        Mirror* b = mirrorOf(dst);
-        if (!a || !b || src->GetType() != dst->GetType() || a->images.size() / a->levels != b->images.size() / b->levels)
-            return D3DERR_INVALIDCALL;
-        const unsigned layers = static_cast<unsigned>(b->images.size() / b->levels);
-        for (unsigned l = 0; l < b->levels; ++l)
-        {
-            const Image& want = *b->images[l];
-            unsigned k = 0;
-            while (k < a->levels && (a->images[k]->width != want.width || a->images[k]->height != want.height ||
-                                     a->images[k]->depth != want.depth))
-                ++k;
-            if (k == a->levels || a->images[k]->format != want.format)
-                return D3DERR_INVALIDCALL;
-            for (unsigned layer = 0; layer < layers; ++layer)
-            {
-                Image& from = *a->images[layer * a->levels + k];
-                Image& to = *b->images[layer * b->levels + l];
-                std::memcpy(to.data(), from.data(), to.size());
-                b->markDirty(layer * b->levels + l);
-            }
-        }
-        static Counter counter("IDirect3DDevice9::UpdateTexture (CPU copy, then uploaded)", Kind::note);
+        static Counter counter("IDirect3DDevice9::UpdateTexture (the stand-in has no textures)", Kind::refuse);
         counter.hit();
-        return D3D_OK;
-    }
-
-    // BF2_REND_VK_TEXTURE_CHECK=1: reads every uploaded image back from the GPU before the present
-    // and compares it with the CPU image, up to 64 MB per present; the rest waits for the next one.
-    void verifyUploads()
-    {
-        if (pendingChecks_.empty())
-            return;
-        gfx::CommandList* cmd = gfx_->beginFrame();
-        if (!cmd)
-            return;
-        constexpr uint64_t kLimit = 64ull << 20;
-        struct Item
-        {
-            PendingCheck check;
-            uint64_t offset;
-        };
-        std::vector<Item> batch;
-        uint64_t total = 0;
-        while (!pendingChecks_.empty())
-        {
-            const PendingCheck c = pendingChecks_.front();
-            const uint64_t size = c.mirror->images[c.index]->size();
-            if (!batch.empty() && total + size > kLimit)
-                break;
-            pendingChecks_.pop_front();
-            batch.push_back(Item{c, total});
-            total = (total + size + 15) & ~uint64_t(15);
-        }
-        if (!ensureBuffer(checkBuffer_, checkBufferSize_, total, "D3D9 upload readback"))
-            return;
-        for (const Item& item : batch)
-            cmd->copyToBuffer(item.check.mirror->gpu, item.check.index % item.check.mirror->levels,
-                              item.check.index / item.check.mirror->levels, checkBuffer_, item.offset);
-        if (!gfx_->finish())
-            return;
-        const unsigned char* bytes = static_cast<const unsigned char*>(gfx_->mapped(checkBuffer_));
-        for (const Item& item : batch)
-        {
-            const Image& image = *item.check.mirror->images[item.check.index];
-            ++checked_;
-            const unsigned char* got = bytes + item.offset;
-            if (std::memcmp(got, image.bytes.data(), image.bytes.size()) == 0)
-                continue;
-            if (++mismatched_ <= 8)
-            {
-                std::size_t at = 0;
-                while (got[at] == image.bytes[at])
-                    ++at;
-                std::fprintf(stderr,
-                             "[rend-vk] D3D9 off: upload readback: %s %ux%ux%u mip %u layer %u differs from its upload "
-                             "at byte %zu\n",
-                             formatName(image.format).c_str(), image.width, image.height, image.depth,
-                             item.check.index % item.check.mirror->levels,
-                             item.check.index / item.check.mirror->levels, at);
-                std::fflush(stderr);
-            }
-        }
-    }
-
-    // BF2_REND_VK_TEXTURE_CHECK=1: counts texture bindings by whether the texture has a GPU copy.
-    void countBinding(IDirect3DBaseTexture9* texture)
-    {
-        Mirror* m = mirrorOf(texture);
-        if (m && m->gpu)
-        {
-            ++bindsGpu_;
-            return;
-        }
-        ++bindsCpu_;
-        if (m && !m->images.empty())
-            cpuBound_.insert(formatName(m->images[0]->format));
+        return D3DERR_INVALIDCALL;
     }
 
 public:
@@ -2538,21 +1936,6 @@ public:
             surface->setGpu(gfx::Texture());
         }
     }
-
-    // Called from ~Texture and the other textures: destroys the mirror's GPU texture.
-    void releaseMirror(Mirror* m)
-    {
-        if (passOpen_ && passColour_.index == m->gpu.index && passColour_.generation == m->gpu.generation)
-            closePass();
-        mirrors_.erase(m);
-        dirtyMirrors_.erase(m);
-        for (auto it = pendingChecks_.begin(); it != pendingChecks_.end();)
-            it = it->mirror == m ? pendingChecks_.erase(it) : it + 1;
-        gfx_->destroy(m->gpu);
-        m->gpu = gfx::Texture();
-    }
-
-    void mirrorDirty(Mirror* m) { dirtyMirrors_.insert(m); }
 
     // Called before a surface is locked. Locking the back buffer (screenshots, the capture hook)
     // reads the frame drawn so far back from the swapchain image, and locking a render target
@@ -2579,29 +1962,12 @@ public:
         readBack(g, surface->image());
     }
 
-    // bridge::texture (Bridge.h), given the stand-in's texture.
-    gfx::Texture bridgeTexture(IDirect3DBaseTexture9* texture)
-    {
-        Mirror* m = mirrorOf(texture);
-        if (!m || !m->gpu)
-        {
-            static Counter counter("rendvk::bridge::texture of a texture without a GPU copy", Kind::skip);
-            counter.hit();
-            return gfx::Texture();
-        }
-        flush(*m);
-        return m->gpu;
-    }
-
     // bridge::endFrame (Bridge.h).
     void bridgeEndFrame()
     {
         if (census::enabled())
             census::present();
         closePass();
-        flushAll();
-        if (checkUploads_)
-            verifyUploads();
     }
 
     // Ends the open pass for the screen (screen::endPass), when another user needs the command list.
@@ -2674,8 +2040,6 @@ private:
         {
             static Counter counter("pass on a render target (Vulkan)", Kind::note);
             counter.hit();
-            if (g.mirror)
-                flush(*g.mirror);
             pass.name = "render target";
             pass.colour[0].texture = g.texture;
             width = g.width;
@@ -2893,8 +2257,6 @@ private:
     gfx::Device* gfx_;                   // the renderer's device (Screen/Screen.h), which outlives this
     Surface* screenDepth_ = nullptr;     // the automatic depth surface: the screen's depth target
     std::set<Surface*> gpuSurfaces_;     // surfaces with a GPU texture, destroyed with the device
-    std::set<Mirror*> mirrors_;          // textures with a GPU copy, destroyed with the device
-    std::set<Mirror*> dirtyMirrors_;     // with images changed since their last upload
     gfx::Buffer readback_;               // readbacks of the back buffer and render targets
     uint64_t readbackSize_ = 0;
     bool passOpen_ = false;              // the frame has a pass open on these targets
@@ -2903,29 +2265,8 @@ private:
     gfx::Texture passColour_;            // the open pass's colour texture; null for the swapchain
     gfx::Format passColourFormat_ = gfx::Format::undefined;  // the open pass's formats
     gfx::Format passDepthFormat_ = gfx::Format::undefined;
+    std::set<std::string> unmappedLogged_;   // formats of render targets without a GPU format
 
-    // Statistics, logged when the device is destroyed: textures created by format, and uploads.
-    struct FormatStats
-    {
-        unsigned long created = 0, gpu = 0, cpu = 0, unmapped = 0, failed = 0;
-    };
-    std::map<std::string, FormatStats> formatStats_;
-    std::set<std::string> unmappedLogged_;
-    unsigned long uploads_ = 0;
-    uint64_t uploadBytes_ = 0;
-
-    // BF2_REND_VK_TEXTURE_CHECK=1 (verifyUploads, countBinding).
-    struct PendingCheck
-    {
-        Mirror* mirror;
-        unsigned index;
-    };
-    bool checkUploads_ = false;
-    std::deque<PendingCheck> pendingChecks_;
-    gfx::Buffer checkBuffer_;
-    uint64_t checkBufferSize_ = 0;
-    unsigned long checked_ = 0, mismatched_ = 0, bindsGpu_ = 0, bindsCpu_ = 0;
-    std::set<std::string> cpuBound_;
     D3DDEVICE_CREATION_PARAMETERS creation_;
     D3DPRESENT_PARAMETERS params_;
     Image backBufferImage_;
@@ -3163,8 +2504,6 @@ Device::Device(Direct3D* d3d, const D3DDEVICE_CREATION_PARAMETERS& creation,
     for (Stream& s : streams_)
         s.frequency = 1;
     swapChain_ = new SwapChain(this);
-    const char* check = std::getenv("BF2_REND_VK_TEXTURE_CHECK");
-    checkUploads_ = check && std::strcmp(check, "0") != 0;
     D3DPRESENT_PARAMETERS copy = params;
     applyPresentParameters(copy);
     defaultRenderStates(renderStates_, params_.EnableAutoDepthStencil != FALSE);
@@ -3190,7 +2529,6 @@ Device::~Device()
     delete backBuffer_;
     delete swapChain_;
     gfx_->destroy(readback_);
-    gfx_->destroy(checkBuffer_);
     // Surfaces and textures the renderer still holds lose their GPU textures now, while the device
     // exists.
     for (Surface* surface : gpuSurfaces_)
@@ -3202,53 +2540,8 @@ Device::~Device()
     if (screenDepth_)
         screenDepth_->setGpu(gfx::Texture());
     screenDepth_ = nullptr;
-    for (Mirror* m : mirrors_)
-    {
-        gfx_->destroy(m->gpu);
-        m->gpu = gfx::Texture();
-    }
-    mirrors_.clear();
-    dirtyMirrors_.clear();
-
-    std::string formats;
-    for (const auto& f : formatStats_)
-    {
-        char entry[128];
-        std::snprintf(entry, sizeof(entry), "%s%s %lu (%lu GPU, %lu CPU pool%s)", formats.empty() ? "" : ", ",
-                      f.first.c_str(), f.second.created, f.second.gpu, f.second.cpu,
-                      f.second.unmapped ? ", some without a GPU format" : f.second.failed ? ", some failed" : "");
-        formats += entry;
-    }
-    std::fprintf(stderr, "[rend-vk] D3D9 off: textures created by format: %s\n", formats.empty() ? "none" : formats.c_str());
-    std::fprintf(stderr, "[rend-vk] D3D9 off: %lu texture images uploaded, %.1f MB\n", uploads_,
-                 double(uploadBytes_) / (1024.0 * 1024.0));
-    if (checkUploads_)
-    {
-        std::string cpu;
-        for (const std::string& f : cpuBound_)
-            cpu += (cpu.empty() ? "" : ", ") + f;
-        std::fprintf(stderr,
-                     "[rend-vk] D3D9 off: upload readback: %lu uploads read back, %lu differed; %lu bindings of "
-                     "textures with a GPU copy, %lu without%s%s\n",
-                     checked_, mismatched_, bindsGpu_, bindsCpu_, cpu.empty() ? "" : ": ", cpu.c_str());
-    }
     std::fflush(stderr);
     d3d_->Release();
-}
-
-void Mirror::markDirty(unsigned i)
-{
-    if (!gpu || i >= dirty.size())
-        return;
-    dirty[i] = 1;
-    anyDirty = true;
-    device->mirrorDirty(this);
-}
-
-void releaseMirror(Mirror& mirror)
-{
-    if (mirror.device && mirror.gpu)
-        mirror.device->releaseMirror(&mirror);
 }
 
 void beforeLock(Device* device, Surface* surface)
@@ -3363,16 +2656,6 @@ void endFrame()
 {
     if (d3d9off::g_device)
         d3d9off::g_device->bridgeEndFrame();
-}
-
-gfx::Texture texture(const void* d3dTexture)
-{
-    if (!d3d9off::g_device || !d3dTexture)
-        return gfx::Texture();
-    // The renderer holds the forwarding layer's wrapper; its SetTexture unwraps the same way.
-    IDirect3DBaseTexture9* real = bf2fwd::Real_IDirect3DBaseTexture9(
-        static_cast<sub::IDirect3DBaseTexture9*>(const_cast<void*>(d3dTexture)));
-    return d3d9off::g_device->bridgeTexture(real);
 }
 
 } // namespace bridge

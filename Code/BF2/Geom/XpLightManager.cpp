@@ -806,6 +806,9 @@ bool createShadowResourcesBody(void* self)
 {
     if (!lm(self).dynamicShadowsEnabled)
         return false;
+#if defined(BF2_REND_VK)
+    return true;   // rend-rewrite M6.16: the native shadows (Shadow/) need none of these targets
+#endif
 
     releaseShadowResources(self, true);
     const int oldManaged = dx9rend::textureManagerSwapManaged(0);
@@ -6830,10 +6833,12 @@ void RD9_THUNK lm_setSunDirection(void* self RD9_THUNK_EDX, Vec3 value)
     world::LightSource* const sun = lm(self).sunLight;
     sun->setDirection(value);
     dx9rend::textureReleaseRef(lm(self).normalCubeTexture);
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.16: no normal cube; the native lighting needs none
     Vec3 zeroLight = { 0.0f, 0.0f, 0.0f };                    // [ebp-0xC], PE 0x1015CBC3
     dx9rend::EngineTexture* const normalCube = createNormalCubeTexture(256, zeroLight, false);
     lm(self).normalCubeTexture = normalCube;
     dx9rend::raShaderConstantsSetEngineTexture(0x2B8, normalCube);
+#endif
 }
 
 // PE 0x1015CC40.
@@ -6882,7 +6887,9 @@ void RD9_THUNK lm_setSunSpecColor(void* self RD9_THUNK_EDX, Vec3 value)
         const unsigned int index = lm(self).specularLutIndex;
         dx9rend::EngineTexture* const lut = lm(self).specularLuts[index];
         lm(self).currentSpecularLut = lut;
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.16: no LUTs (lm_renderPathActivated)
         fillPowerLut(lut, 256, value, 64.0f, false);
+#endif
         lm(self).specularLutIndex = (index + 1) & 3;
         dx9rend::raShaderConstantsSetEngineTexture(0x2C0, lut);
     }
@@ -9080,18 +9087,26 @@ void constructLightManager(void* self)
         }
     }
 
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.16: the native lighting needs no specular LUTs
     const Vec3 white = { 1.0f, 1.0f, 1.0f };
     d.specularLuts[0] = createPowerLut(256, white, 64.0f, false);
     d.specularLuts[1] = createPowerLut(256, white, 64.0f, false);
     d.specularLuts[2] = createPowerLut(256, white, 64.0f, false);
     d.specularLuts[3] = createPowerLut(256, white, 64.0f, false);
+#else
+    d.specularLuts[0] = d.specularLuts[1] = d.specularLuts[2] = d.specularLuts[3] = 0;
+#endif
     d.dynamicShadowsEnabled = d.shadowMapMode != 2 ? 1 : 0;
 
     dx9rend::registerDeviceLostResetListener(
         reinterpret_cast<dx9rend::DeviceLostResetListener*>(&d.deviceLostVtable), 4);
     dx9rend::registerRenderPathListener(
         reinterpret_cast<dx9rend::RenderPathListener*>(&d.renderPathVtable));
+#if !defined(BF2_REND_VK)   // rend-rewrite M6.16: nor the small white, black, framed and cube textures
     createSmallLightTextures(self);
+#else
+    d.whiteTexture = d.blackTexture = d.framedTexture = d.blackCubeTexture = 0;
+#endif
     d.directionalRecords.reserve(150);                          // storage for 150 records
 
     ::renddx9abi::logf("LightManager: built at 0x%08X (retail size 0x980); lifecycle, shadow "

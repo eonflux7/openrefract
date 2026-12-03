@@ -25,7 +25,7 @@ struct State
     float diffuse[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     float texGenS[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     float texGenT[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    void* texture = nullptr;  // the renderer's D3D9 texture (a registry record's or a movie frame's)
+    ::rendvk::gfx::Texture texture;  // a registry record's texture, or a movie's frame
 };
 State g_state;
 
@@ -91,7 +91,7 @@ void draw(::rendvk::gfx::Topology topology, const ::rendvk::draw2d::Vertex* vert
         std::memcpy(d.colour, st.diffuse, sizeof(d.colour));
         std::memcpy(d.texGenS, st.texGenS, sizeof(d.texGenS));
         std::memcpy(d.texGenT, st.texGenT, sizeof(d.texGenT));
-        d.texture = st.texture;
+        d.gpuTexture = st.texture;
         d.sampler.mipFilter = gfx::MipFilter::none;
         d.sampler.addressU = d.sampler.addressV =
             st.technique == 6 ? gfx::AddressMode::wrap : gfx::AddressMode::clamp;
@@ -162,7 +162,7 @@ void applyStyleState(SwiffRender* s, SwiffStyle* style)
         s->solidColor[1] = diffuse[1];
         s->solidColor[2] = diffuse[2];
         s->solidColor[3] = diffuse[3];
-        swiffvk::g_state.texture = nullptr;
+        swiffvk::g_state.texture = ::rendvk::gfx::Texture();
         return;
     }
 
@@ -216,25 +216,30 @@ void applyStyleState(SwiffRender* s, SwiffStyle* style)
             if (node != s->texTechniqueMap.end())
                 swiffvk::setTechnique(static_cast<unsigned int>(node->second));
 
+            // The latch keeps what the D3D9 body binds: the record's texture, or the frame target
+            // in place of its D3D9 texture.
             void* d3dTexture = 0;
+            ::rendvk::gfx::Texture gpu;
             if (rec)
             {
                 if (rec->video)
                 {
                     // The movie-fill arm: advance the Bink movie one frame (BinkWait-gated,
                     // so it only decodes when the clock says it is time) and bind the VideoTarget's
-                    // D3D texture, which the frame was copied into.
+                    // texture, which the frame was copied into.
                     void* frame = videoAcquireFrame(rec->video);
-                    d3dTexture = videoTargetD3DTexture(frame);
+                    d3dTexture = frame;
+                    gpu = videoTargetGpuTexture(frame);
                     videoDoFrame(rec->video);
                     static_cast<IBase*>(frame)->release();
                 }
                 else
                 {
                     d3dTexture = rec->texture;
+                    gpu = swiffImageTexture(rec->texture);
                 }
             }
-            swiffvk::g_state.texture = d3dTexture;
+            swiffvk::g_state.texture = gpu;
             s->currentTexture = d3dTexture;
         }
     }
@@ -396,7 +401,7 @@ void displayEnd(SwiffRender* s)
 {
     displaySetViewport(*reinterpret_cast<const D3DVIEWPORT9*>(s->savedViewport));
     if (s->effect)
-        swiffvk::g_state.texture = nullptr;
+        swiffvk::g_state.texture = ::rendvk::gfx::Texture();
     displayPop();
 }
 

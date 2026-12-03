@@ -53,6 +53,7 @@ if(BF2_REND_VK_STAGE STREQUAL "sources")
         "${BF2_REND_VK_DIR}/Texture/Texture.cpp"
         "${BF2_REND_VK_DIR}/Texture/Compose.cpp"
         "${BF2_REND_VK_DIR}/Texture/Coverage.cpp"
+        "${BF2_REND_VK_DIR}/Texture/ImageFile.cpp"
         "${BF2_REND_VK_DIR}/Wind/Wind.cpp"
         "${BF2_REND_VK_DIR}/Mesh/Mesh.cpp"
         "${BF2_REND_VK_DIR}/Mesh/StaticMeshScene.cpp"
@@ -143,6 +144,11 @@ elseif(BF2_REND_VK_STAGE STREQUAL "target")
     target_compile_options(bf2_rendvk_meshopt PRIVATE -w)
     set_target_properties(bf2_rendvk_meshopt PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(bf2_renddx9_static PUBLIC bf2_rendvk_meshopt)
+    # M6.16: Swiff's image files (Texture/ImageFile.cpp) are decoded with the system's libpng and
+    # libjpeg.
+    find_package(PNG REQUIRED)
+    find_package(JPEG REQUIRED)
+    target_link_libraries(bf2_renddx9_static PRIVATE PNG::PNG JPEG::JPEG)
 
 elseif(BF2_REND_VK_STAGE STREQUAL "client")
     # The forwarding layer (Platform/Gfx/D3D9Forward) built a second time, with the D3D9-off

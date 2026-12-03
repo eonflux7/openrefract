@@ -21,6 +21,7 @@
 #include "../../BF2/RendDX9/RendDX9InitShared.inc"
 
 #include "../Screen/Screen.h"
+#include "../Texture/Texture.h"
 
 #include <cstdio>
 #include <cstring>
@@ -130,6 +131,7 @@ bool rendererReleaseD3DDevice(void* renderer)
     if (!first)
         ::renddx9abi::logf("rendererReleaseD3DDevice: the D3D9 device was still referenced elsewhere; released "
                            "every reference");
+    ::rendvk::texture::logUploads();   // M6.16
     ::rendvk::screen::close();
     return first;
 }

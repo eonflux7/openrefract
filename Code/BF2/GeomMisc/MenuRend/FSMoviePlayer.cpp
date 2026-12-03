@@ -55,6 +55,9 @@ void  videoShutdownSound(void* video);
 bool  videoOpen(void* video, const char* path);
 void* videoAcquireFrame(void* video);
 void* videoTargetD3DTexture(void* target);
+#if defined(BF2_REND_VK)
+::rendvk::gfx::Texture videoTargetGpuTexture(void* target);   // rend-rewrite M6.16
+#endif
 void  videoDoFrame(void* video);
 int   videoIsDone(void* video);
 

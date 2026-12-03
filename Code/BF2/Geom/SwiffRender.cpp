@@ -50,6 +50,9 @@
 #endif
 #if defined(BF2_REND_VK)
 #include "../../RendVk/Draw2D/Draw2D.h"   // rend-rewrite: used by the Vulkan draw half (flushStrip)
+#include "../../RendVk/Texture/ImageFile.h"   // rend-rewrite M6.16: Swiff's images
+#include "../../RendVk/Texture/Texture.h"
+#include "../../RendVk/Screen/Screen.h"
 #endif
 
 namespace dice {
@@ -134,6 +137,9 @@ bool  videoPathEquals(void* video, const std::string& name);   // vslot +0x24 ==
 void* videoFrameD3DTexture(void* video);        // vslot +0x1C getFrame -> the VideoTarget's texture
 void* videoAcquireFrame(void* video);
 void* videoTargetD3DTexture(void* target);
+#if defined(BF2_REND_VK)
+::rendvk::gfx::Texture videoTargetGpuTexture(void* target);   // rend-rewrite M6.16
+#endif
 
 namespace {
 
@@ -472,6 +478,12 @@ std::string& modDirectory()
     return s_dir;
 }
 
+#if defined(BF2_REND_VK)
+#include "../../RendVk/Swiff/SwiffRenderTextures.inc"   // rend-rewrite M6.16: GPU images
+#else
+#include "SwiffRenderTextures.inc"   // SwiffImage and the D3D9 creation of Swiff's textures
+#endif
+
 // PE 0x101B9C30. Resolve menu paths, load through the mounted filesystem, and cache the record.
 int registryGetOrLoad(SwiffTextureRegistry& reg, const std::string& name,
                       unsigned int* outW, unsigned int* outH, int skipCache)
@@ -490,7 +502,7 @@ int registryGetOrLoad(SwiffTextureRegistry& reg, const std::string& name,
 
     modDirectory();
     void* device = ::dice::hfe::dx9rend::renderDevice();
-    IDirect3DTexture9* texture = 0;
+    SwiffImage texture = 0;
     std::string prefix("");
     std::string path("");
     const std::string::size_type http = name.find("http://");
@@ -598,20 +610,14 @@ int registryGetOrLoad(SwiffTextureRegistry& reg, const std::string& name,
     const unsigned int read = stream.read(bytes, size);
     stream.close();
     D3DXIMAGE_INFO info;
-    D3DXGetImageInfoFromFileInMemory(bytes, read, &info);
-    const HRESULT hr = D3DXCreateTextureFromFileInMemory(static_cast<IDirect3DDevice9*>(device),
-                                                         bytes, read, &texture);
+    const HRESULT hr = swiffImageFromFile(device, bytes, read, path, info, texture);
     if (hr != 0)
     {
         if (bytes) ::renddx9abi::engineFree(bytes);
         return -1;
     }
     if (bytes) ::renddx9abi::engineFree(bytes);
-    IDirect3DSurface9* surface = 0;
-    texture->GetSurfaceLevel(0, &surface);
-    D3DSURFACE_DESC desc;
-    surface->GetDesc(&desc);
-    surface->Release();
+    swiffImageDescribe(texture);
 
     // Report dimensions from image metadata, not the surface descriptor.
     *outW = info.Width;
@@ -1178,24 +1184,12 @@ int RD9_THUNK sr_slot6(void* RD9_THUNK_EDX)
 int RD9_THUNK sr_uploadAlpha(void* self RD9_THUNK_EDX, unsigned int w, unsigned int h, const void* data)
 {
     SwiffRender* s = static_cast<SwiffRender*>(self);
-    void* device = ::dice::hfe::dx9rend::renderDevice();
-    IDirect3DTexture9* tex = 0;
-    if (D3DXCreateTexture(static_cast<IDirect3DDevice9*>(device), w, h, 1, 0, D3DFMT_A8,
-                          D3DPOOL_MANAGED, &tex) != 0)
+    SwiffImage t = swiffImageCreate(w, h, D3DFMT_A8);
+    if (!t)
         return -1;
-    IDirect3DTexture9* t = tex;
-    IDirect3DSurface9* surface = 0;
-    t->GetSurfaceLevel(0, &surface);
     RECT rect = { 0, 0, (LONG)w, (LONG)h };
-    if (D3DXLoadSurfaceFromMemory(surface, 0, 0, data, D3DFMT_A8, w, 0, &rect, 0xFFFFFFFF, 0) != 0)
-    {
-        // Shipped defect: the acquired surface reference leaks on refusal.
-        if (t) t->Release();
+    if (!swiffImageLoad(t, D3DFMT_A8, data, w, rect))
         return -1;
-    }
-    if (surface)
-        surface->Release();
-    t->GetLevelCount();                         // descriptor's discarded mip-count query
     const int id = registryRegisterUploaded(s->registry, t);
     t->Release();
     return id;
@@ -1226,19 +1220,15 @@ static_assert(sizeof(SwiffRgbaImage) == 16 && offsetof(SwiffRgbaImage, pitch) ==
               "the x86 descriptor is four dwords");
 #endif
 
-// PE 0x101529E0. Upload an RGBA image: swap R<->B in place, load as A8R8G8B8 (21), register.
+// PE 0x101529E0. Upload an RGBA image: swap R<->B in place, load as A8R8G8B8 (21), register. The
+// swap rewrites the caller's image, after the texture is created and before it is loaded.
 int RD9_THUNK sr_uploadRgba(void* self RD9_THUNK_EDX, unsigned int* desc)
 {
     SwiffRender* s = static_cast<SwiffRender*>(self);
     const SwiffRgbaImage* const image = reinterpret_cast<const SwiffRgbaImage*>(desc);
-    void* device = ::dice::hfe::dx9rend::renderDevice();
-    IDirect3DTexture9* tex = 0;
-    if (D3DXCreateTexture(static_cast<IDirect3DDevice9*>(device), image->width, image->height, 1, 0,
-                          D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &tex) != 0)
+    SwiffImage t = swiffImageCreate(image->width, image->height, D3DFMT_A8R8G8B8);
+    if (!t)
         return -1;
-    IDirect3DTexture9* t = tex;
-    IDirect3DSurface9* surface = 0;
-    t->GetSurfaceLevel(0, &surface);
 
     RECT rect = { 0, 0, (LONG)image->width, (LONG)image->height };
     unsigned char* row = image->data;
@@ -1254,16 +1244,8 @@ int RD9_THUNK sr_uploadRgba(void* self RD9_THUNK_EDX, unsigned int* desc)
         row += image->pitch;
     }
 
-    if (D3DXLoadSurfaceFromMemory(surface, 0, 0, image->data,
-                                  D3DFMT_A8R8G8B8, image->pitch, 0, &rect, 0xFFFFFFFF, 0) != 0)
-    {
-        // Shipped defect: the acquired surface reference leaks on refusal.
-        if (t) t->Release();
+    if (!swiffImageLoad(t, D3DFMT_A8R8G8B8, image->data, image->pitch, rect))
         return -1;
-    }
-    if (surface)
-        surface->Release();
-    t->GetLevelCount();                         // descriptor's discarded mip-count query
     const int id = registryRegisterUploaded(s->registry, t);
     t->Release();
     return id;

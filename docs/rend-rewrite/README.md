@@ -48,9 +48,9 @@ touched; the engine's bone matrices are uploaded, and the meshes skinned in the 
 **Replaced.** The draw layer in `RendDX9/`: `DiceEffect`, `Effect`, `FXParameter`,
 `ShaderManager`, `Ra/` (shaders and permutations), `StateManager`, `RenderQueues`,
 `PostProductionFrameWork`, `BufferManager`, `TextureManager`, and the D3DX dependency. Until M6
-these are still built and partly run in the Vulkan flavour (the loaders, and the 2D halves' textures
-until M6.16; unported renderers fill the Ra queues); M6.14 to M6.18 remove
-them, the D3D9 stand-in and the texture bridge from the build (PLAN.md).
+these are still built and partly run in the Vulkan flavour (the loaders; unported renderers fill
+the Ra queues); M6.14 to M6.18 remove them and the D3D9 stand-in from the build (PLAN.md). Since
+M6.16 every texture is the renderer's own (Code-made textures).
 
 **Not touched.** The editor uses D3D9 directly and stays on `RendDX9`.
 
@@ -372,13 +372,12 @@ Since M2.5 a texture `TextureManager` loads from a file goes straight to the GPU
 the file as the D3D9 one does, reads the DDS file itself (no D3DX) and puts the image into a
 `gfx::Texture` that the `EngineTexture` holds (`gpuTexture`); it has no D3D9 texture and no CPU
 copy. Draw halves take a texture from its `EngineTexture` through `texture::of`
-(`Texture/Texture.h`), which also covers the code-made ones below. A lock of such a texture (the
-HUD minimap's combat area) reads the level back from the GPU and uploads it again at unlock. Two
-kinds stay D3D9 stand-in textures behind the bridge: textures made by code (`create2DOrVolumeTexture`,
-`createCubeTexture`, Swiff's, the high-DPI font atlases, video) and loads into the system-memory
-pool, which D3D9 makes CPU textures for copying from (the nametag text). A file that is not a DDS
-file, or whose format has no GPU format, is logged (`[rend-vk] texture ... not loaded`) and left
-without an image.
+(`Texture/Texture.h`), which also covers the code-made ones (Code-made textures below). A lock of
+such a texture (the HUD minimap's combat area) reads the level back from the GPU and uploads it
+again at unlock. A load into the system-memory pool, which D3D9 makes a CPU texture for copying
+from (the font's `_sys` pages, the name tags' rank icons), puts the kept levels into the texture's
+CPU image (`cpuImage`) instead, in the file's D3D9 format. A file that is not a DDS file, or whose
+format has no GPU format, is logged (`[rend-vk] texture ... not loaded`) and left without an image.
 
 Since M3.5 the 16-bit colour formats (R5G6B5, A1R5G5B5, X1R5G5B5, A4R4G4B4, X4R4G4B4) are stored
 expanded to BGRA8 (`texture::loadFormat`, `expand16` in `Texture/Formats.h`), since they have no
@@ -2256,20 +2255,43 @@ its look, and the exposure's console row.
   concussion through the first explosion anywhere (`vars.set sound-tinnitus-range 1000`, then back to
   retail's 0.6).
 
-### Texture bridge
+### Code-made textures
 
-Every texture the stand-in creates in the default or managed pool gets a GPU copy
-(`D3D9Off.cpp`, `Mirror`), when its format has a GPU format (`gpuFormat`; the formats without
-alpha, luminance, alpha-only and A4R4G4B4 are read through view swizzles). An image changed through
-a lock, `UpdateSurface` or `UpdateTexture` is uploaded whole when a draw half looks the texture up
-(`bridge::texture` in `D3D9Off/Bridge.h`) and before every present. Render-target textures and
-surfaces are drawn into on the GPU; `StretchRect` is a GPU blit and `GetRenderTargetData` and
-locking a render target read back. When the device is destroyed, the log lists the textures
-created by format and type and the bytes uploaded.
+Since M6.16 every texture of the Vulkan build is a `gfx::Texture` (decision 11); the D3D9 stand-in
+makes none, and refuses, counts and logs a creation that still reaches it.
 
-`BF2_REND_VK_TEXTURE_CHECK=1` reads every upload back from the GPU before the present and compares
-it with the stand-in's CPU image, and counts texture bindings with and without a GPU copy; the
-totals are logged when the device is destroyed. It is slow: for checks, not for play.
+- `TextureManager::create2DOrVolumeTexture` and `createCubeTexture` (the Vulkan bodies in
+  `Texture/TextureManagerCreate.inc`) give the `EngineTexture` a zeroed image of its own
+  (`texture::makeImage`): a GPU texture for the default and managed pools, a CPU image for the
+  system-memory pool. They keep the D3D9 bodies' choices (the device-reset arm's description, the
+  manager's pool, the caller's description written into the wrapper); a render-target or
+  depth-stencil texture is logged once and refused, since nothing in the Vulkan build draws into a
+  retail target. Locks read a GPU level back (as for file loads) or point into the CPU image.
+- `UpdateSurface` from a system-memory texture into a GPU one is `texture::copyRegion`: the rectangle
+  of the CPU image is uploaded into the GPU texture with `Device::uploadRegion`. The name tags (the
+  blank row, the rank icons: `ntUpdateSurface`) and the font's glyphs (`FontPorted::drawToTexture`,
+  through `glyphCopyBegin`, `glyphCopy` and `glyphCopyEnd`, whose D3D9 versions in
+  `GeomMisc/FontSystem/FontGlyphCopy.inc` are the shipped statements) copy this way. Uploads land
+  before the frame's commands, so a texture drawn and changed in one frame shows the change in both
+  draws; the name tags change their texture before they draw.
+- Swiff's images (`Swiff/SwiffRenderTextures.inc`, in place of `Geom/SwiffRenderTextures.inc`):
+  a registry record keeps a `SwiffImageObject`, a reference-counted holder of a `gfx::Texture`, as
+  its IUnknown, so the records' counting is unchanged. Files are decoded by `texture::decodeImage`
+  (`Texture/ImageFile.{h,cpp}`: PNG through libpng and JPEG through libjpeg without gamma or colour
+  conversion, TGA and BMP read there, DDS through the texture module's reader), where D3DX decoded
+  them; the upload slots' A8 and A8R8G8B8 images are uploaded as given. One level each: D3DX built a
+  full chain, but every Swiff draw samples the first level.
+- The movies' frames (`Movie/VideoTarget.inc`, in place of `GeomMisc/MenuRend/VideoTarget.inc`): a
+  one-level X8R8G8B8 GPU texture; Bink copies each frame into CPU memory, which is uploaded. The
+  texture survives a device reset, so the device-loss listener has nothing to do.
+- The high-DPI font atlases (`hidpiCreateTexture`) are `texture::createFilled` textures.
+- The light manager makes none of its start-up textures (the specular LUTs, the white, black and
+  framed textures, the black cube, the normal cube, the shadow targets; `Geom/XpLightManager.cpp`,
+  four hooks): nothing native reads them, and its shadow pass is not drawn. Its shadow-resource
+  creation succeeds with no resources, so dynamic shadows stay on for the menu's setting.
+
+`Draw2D::Draw` names its textures as `gfx::Texture`s only; the texture bridge (`bridge::texture`) and
+the stand-in's GPU copies of its textures are gone.
 
 ### Where the code lives
 
@@ -2337,8 +2359,10 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   camera and depth without any ported geometry.
 - `Code/RendVk/Texture/` is the renderer's own texture loading (M2.5, Textures above):
   `TextureManagerLoad.inc` (the Vulkan file load, included by `RendDX9/TextureManager.cpp`),
-  `Texture.{h,cpp}` (the DDS reader, `texture::of`, the GPU arm of `textureLock`, `EngineTexture`'s
-  GPU texture), `Formats.h`, the D3D9-to-GPU format table the stand-in shares, since M4.3
+  `Texture.{h,cpp}` (the DDS reader, `texture::of`, the GPU and CPU arms of `textureLock`,
+  `EngineTexture`'s GPU texture or CPU image, since M6.16 the code-made textures' helpers),
+  `TextureManagerCreate.inc` (M6.16, the Vulkan `create2DOrVolumeTexture` and `createCubeTexture`),
+  `ImageFile.{h,cpp}` (M6.16, Swiff's image files decoded), `Formats.h`, the D3D9-to-GPU format table the stand-in shares, since M4.3
   texture composition (`Compose.{h,cpp}`, `Shaders/compose.slang`) and since M5.4
   coverage-preserving mips (`Coverage.{h,cpp}`, `Shaders/coverage.slang`).
 - `Code/RendVk/Mesh/` is mesh geometry in the pool (M2.6, Mesh geometry above):
@@ -2474,11 +2498,10 @@ totals are logged when the device is destroyed. It is slow: for checks, not for 
   longer drives the frame: the renderer opens the screen (`Code/RendVk/Screen/Screen.h`, which owns
   the graphics device, its swapchain and depth target; `rendvk::device()`), begins, clears and
   presents the frame on it (`Adapter/Renderer*.cpp`), and the stand-in refuses `BeginScene`,
-  `EndScene` and `Present`. `Clear` still clears in a pass on the bound targets. Its textures have
-  GPU copies (see Texture bridge above).
-  `D3D9Off/Bridge.h` is its D3D-free face for the renderer image: the frame's command list with a
-  pass open on the D3D9 targets bound now and the D3D9 draw state, the end of its part of the frame
-  (`endFrame`), and the GPU texture behind a D3D9 texture pointer. Its `CreateDevice` builds the D3D9
+  `EndScene` and `Present`. `Clear` still clears in a pass on the bound targets. Since M6.16 it makes
+  no textures (Code-made textures above).
+  `D3D9Off/Bridge.h` is its D3D-free face for the renderer image: the end of its part of the frame
+  (`endFrame`). Its `CreateDevice` builds the D3D9
   device on the open screen and sets the x87 control word as
   Direct3D 9 does without `D3DCREATE_FPU_PRESERVE` (single precision), which the client's
   arithmetic depends on (`Platform/X87Compat.h`).
@@ -3077,3 +3100,9 @@ Newest last. A decision that replaces an earlier one says so.
   reuses earlier frames' vertices), copied into the frame's memory at each draw. The loading screen
   and `OverlayTexture` get draw halves if a script reaches them; `FSQuadDrawer`, with no native
   caller after M6.10, logs and refuses (owner decisions).
+- 2026-12-03: Code-made textures (M6.16). The light manager's start-up textures (shadow targets,
+  specular LUTs, the small and normal cubes) leave with M6.16 rather than M6.17, since the texture
+  manager's creation, which they share with the name tags' atlas, becomes the renderer's own and the
+  light manager works on them with D3D9 and D3DX; render-target and depth-stencil textures through
+  the texture manager log and refuse. Swiff's image files are decoded natively (libpng, libjpeg, our
+  own TGA, BMP and DDS readers), not through the D3DX layer (owner decisions).

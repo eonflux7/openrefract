@@ -17,9 +17,9 @@
 // lock packs the level back into it (Texture.cpp).
 //
 // A load into the system-memory pool (D3DPOOL_SYSTEMMEM, 2) makes a CPU texture in D3D9: the GPU
-// never samples it, and it is only copied from (UpdateSurface; the nametag text, the font's "_sys"
-// pages). It stays a stand-in texture, loaded by the D3D9 body (loadTextureFromFileD3D9, the
-// RendDX9 version under another name).
+// never samples it, and it is only copied from (UpdateSurface; the name tags' icons, the font's
+// "_sys" pages). Its kept levels go into the texture's CPU image in the file's D3D9 format
+// (EngineTexture::cpuImage, M6.16), read exactly as for a GPU texture.
 //
 // Its headers are included at the top of TextureManager.cpp.
 
@@ -31,11 +31,7 @@ EngineTexture* TextureManager::loadTextureFromFile(const std::string& name, Engi
                                                    bool skipChangeWatch, bool useFallback)
 {
     namespace vk = ::rendvk;
-    if ((tex ? tex->pool : m_managedTextures) == 2)
-    {
-        vk::texture::logStandIn(name.c_str());
-        return loadTextureFromFileD3D9(name, tex, skipChangeWatch, useFallback);
-    }
+    const bool cpu = (tex ? tex->pool : m_managedTextures) == 2;   // system memory: a CPU image
     const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
 
     std::string path;
@@ -155,8 +151,8 @@ EngineTexture* TextureManager::loadTextureFromFile(const std::string& name, Engi
     desc.layers = cube ? 6 : 1;
     desc.swizzle = swizzle;
     desc.name = path.c_str();
-    const vk::gfx::Texture gpu = device->createTexture(desc);
-    if (!gpu)
+    const vk::gfx::Texture gpu = cpu ? vk::gfx::Texture() : device->createTexture(desc);
+    if (!cpu && !gpu)
     {
         stream.close();
         vk::texture::logSkipped(path.c_str(), "the GPU texture could not be made");
@@ -166,15 +162,26 @@ EngineTexture* TextureManager::loadTextureFromFile(const std::string& name, Engi
 
     // One level: `readBytes` read from the file as the D3D9 load reads it (none for a level it
     // leaves unread), the level's GPU size uploaded, zeros past what was read. An expanded format's
-    // texels are read in the file's 16 bits and widened.
+    // texels are read in the file's 16 bits and widened. A CPU image takes the levels in turn, in
+    // the file's format, cut or zero-filled to each level's size.
     const int bpp = bitsPerPixel(info.Format);
     const bool expand = vk::texture::expandsTo8(dds.format);
-    std::vector<unsigned char> level, packed;
+    std::vector<unsigned char> level, packed, cpuLevels;
     uint64_t uploaded = 0;
     auto putLevel = [&](unsigned int mip, unsigned int layer, unsigned int readBytes) {
         const unsigned int w = std::max(desc.width >> mip, 1u);
         const unsigned int h = std::max(desc.height >> mip, 1u);
         const unsigned int d = volume ? std::max(desc.depth >> mip, 1u) : 1u;
+        if (cpu)
+        {
+            const uint64_t levelBytes = vk::texture::cpuLevelBytes(dds.format, w, h, d);
+            level.assign(static_cast<size_t>(std::max<uint64_t>(levelBytes, readBytes)), 0);
+            if (readBytes)
+                stream.read(level.data(), readBytes);
+            cpuLevels.insert(cpuLevels.end(), level.begin(), level.begin() + static_cast<size_t>(levelBytes));
+            uploaded += levelBytes;
+            return;
+        }
         const uint64_t gpuBytes = vk::texture::mipBytes(gpuFormat, w, h, d);
         if (expand)
         {
@@ -236,7 +243,8 @@ EngineTexture* TextureManager::loadTextureFromFile(const std::string& name, Engi
         tex = storage ? textureCtor(storage) : 0;
         if (!tex)
         {
-            device->destroy(gpu);
+            if (gpu)
+                device->destroy(gpu);
             m_loadingFileName = "";
             return 0;
         }
@@ -249,7 +257,10 @@ EngineTexture* TextureManager::loadTextureFromFile(const std::string& name, Engi
     created[4] = static_cast<unsigned int>(info.Format);
     created[5] = static_cast<unsigned int>(info.ResourceType);
     created[6] = 0x7FFFFFFF;
-    vk::texture::attach(tex, gpu, created);
+    if (cpu)
+        vk::texture::attachCpu(tex, cpuLevels, created);
+    else
+        vk::texture::attach(tex, gpu, created);
     textureSetFileInfo(tex, &originalInfo);
     m_loadingFileName = "";
 
@@ -261,10 +272,10 @@ EngineTexture* TextureManager::loadTextureFromFile(const std::string& name, Engi
     double totalSeconds;
     vk::texture::loadTotals(loads, totalBytes, totalSeconds);
     ::renddx9abi::logf("TextureManager: loaded \"%s\" -> 0x%08X  %ux%ux%u fmt=%u type=%u mips=%u "
-                       "(file had %u) skip=%d gpu=%llu bytes; totals %u textures, %.1f MB, %.2f s",
+                       "(file had %u) skip=%d %s=%llu bytes; totals %u textures, %.1f MB, %.2f s",
                        path.c_str(), ::renddx9abi::addr(tex), info.Width, info.Height, info.Depth,
                        info.Format, info.ResourceType, info.MipLevels, originalInfo.MipLevels, mipSkip,
-                       static_cast<unsigned long long>(uploaded), loads,
+                       cpu ? "cpu" : "gpu", static_cast<unsigned long long>(uploaded), loads,
                        static_cast<double>(totalBytes) / (1024.0 * 1024.0), totalSeconds);
     return tex;
 }
