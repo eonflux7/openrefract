@@ -13,7 +13,7 @@
 // BF2_REND_VK_WIND_TIME=<seconds> holds the time still, for captures that must repeat;
 // BF2_REND_VK_WIND_STEP=<seconds> advances it by that much each frame instead of by the clock (from
 // BF2_REND_VK_WIND_TIME, or 0), so frames that captures slow down still move as frames at a steady
-// rate do (0.01: 100 frames a second). Not thread-safe; the renderer's thread only. Native (README, Rules). Design: docs/rend-rewrite/ (M5.4).
+// rate do (0.01: 100 frames a second). Not thread-safe; the renderer's thread only. Native (README, Rules). Design: docs/subsystems/renderer/ (M5.4).
 #ifndef RENDVK_WIND_WIND_H
 #define RENDVK_WIND_WIND_H
 

@@ -17,7 +17,7 @@
 //   side does for a ready device.
 // - The display-mode probes draw nothing and find nothing: D3D9 multisampling and alpha to coverage
 //   are off, since the native anti-aliasing (M6.4) replaces them.
-// Design: docs/rend-rewrite/progress/m6/14-device.md, m6/18-link.md.
+// Design: docs/subsystems/renderer/progress/m6/14-device.md, m6/18-link.md.
 
 #include "../../BF2/RendDX9/RendDX9InitShared.inc"
 

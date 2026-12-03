@@ -6,7 +6,7 @@
 // placed emitter as the CPU writes it each frame it lives; ParticleRecord is one particle of the pool,
 // written by the GPU passes only (Shaders/particlesim.slang); ParticleFrame is what the blended
 // pipeline needs to draw the particles (Shaders/particledraw.slang), carried by the frame constants.
-// Native (README, Rules). Design: docs/rend-rewrite/ (M5.9, M5 decision 17).
+// Native (README, Rules). Design: docs/subsystems/renderer/ (M5.9, M5 decision 17).
 #ifndef RENDVK_PARTICLE_BLOCKS_H
 #define RENDVK_PARTICLE_BLOCKS_H
 

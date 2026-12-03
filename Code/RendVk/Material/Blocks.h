@@ -8,7 +8,7 @@
 // constants. A block's rows are addressed in the material buffer by its row index
 // (Material.h, address).
 //
-// Native blocks only (README, Rules). Design: docs/rend-rewrite/ (M3.3).
+// Native blocks only (README, Rules). Design: docs/subsystems/renderer/ (M3.3).
 #ifndef RENDVK_MATERIAL_BLOCKS_H
 #define RENDVK_MATERIAL_BLOCKS_H
 

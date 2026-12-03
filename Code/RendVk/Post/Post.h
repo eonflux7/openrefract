@@ -21,7 +21,7 @@
 //   swapchain's format, and the feed writes the swapchain from it; when it is off it costs nothing.
 //
 // Both screen effects are set each frame and are off until set; nothing here knows retail content
-// (README, Rules). Design: docs/rend-rewrite/ (M6.10).
+// (README, Rules). Design: docs/subsystems/renderer/ (M6.10).
 #ifndef RENDVK_POST_POST_H
 #define RENDVK_POST_POST_H
 

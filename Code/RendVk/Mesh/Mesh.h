@@ -6,7 +6,7 @@
 // Mesh/StaticMeshBuffers.inc), bundled meshes since M3.11 and skinned meshes since M3.12 in layouts
 // of their own (below). The static streams hold the bytes the D3D9 bodies
 // write into their buffers, so a stream is decoded as D3D9 reads that buffer; shaders read them through the bindless table (Shaders/bindless.slang, loadElement).
-// No D3D type appears in this header. Design: docs/rend-rewrite/ (M2.6).
+// No D3D type appears in this header. Design: docs/subsystems/renderer/ (M2.6).
 #ifndef RENDVK_MESH_MESH_H
 #define RENDVK_MESH_MESH_H
 

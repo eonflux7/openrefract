@@ -32,7 +32,7 @@
 //
 // No D3D or engine type appears here, and nothing here knows retail content (README, Rules): the
 // retail layer converts its templates into emitters (M5.10). Not thread-safe: the render thread only.
-// Design: docs/rend-rewrite/ (M5.9).
+// Design: docs/subsystems/renderer/ (M5.9).
 #ifndef RENDVK_PARTICLE_PARTICLE_H
 #define RENDVK_PARTICLE_PARTICLE_H
 

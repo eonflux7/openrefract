@@ -35,7 +35,7 @@
 // The simulation is skipped on frames that draw no water: no sea, or the camera below it, and no
 // water instance shown. BF2_REND_VK_WATER_DEBUG=1 leaves the ground's sun map out (full sun on every
 // surface without a baked shadow), for checking the terrain's shadow on the highlight (until M5.14). Not thread-safe; the renderer's thread only. No D3D or engine type appears
-// here, and nothing here knows retail content (README, Rules). Design: docs/rend-rewrite/ (M5.11,
+// here, and nothing here knows retail content (README, Rules). Design: docs/subsystems/renderer/ (M5.11,
 // M5 decision 8).
 #ifndef RENDVK_WATER_WATER_H
 #define RENDVK_WATER_WATER_H

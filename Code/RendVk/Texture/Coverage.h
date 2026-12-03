@@ -16,7 +16,7 @@
 // the first, logged once.
 //
 // Native (README, Rules): any cut-out content can use it. Not thread-safe: the render thread only.
-// Design: docs/rend-rewrite/ (M5.4, M5 decision 13).
+// Design: docs/subsystems/renderer/ (M5.4, M5 decision 13).
 #ifndef RENDVK_TEXTURE_COVERAGE_H
 #define RENDVK_TEXTURE_COVERAGE_H
 

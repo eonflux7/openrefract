@@ -10,7 +10,7 @@
 // The cube stores the source's radiance in the source's own units; LightFrame.exposure.z, the
 // environment's intensity, gives the luminance of one unit. Not thread-safe; the renderer's thread
 // only. Native (README, Rules): no D3D, engine or retail type appears here. Design:
-// docs/rend-rewrite/ (M3.4).
+// docs/subsystems/renderer/ (M3.4).
 #ifndef RENDVK_LIGHT_LIGHT_H
 #define RENDVK_LIGHT_LIGHT_H
 

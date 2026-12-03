@@ -1,7 +1,7 @@
 // rend-rewrite M3.7: the ObjectDrawer console rows in the Vulkan build. Included by
 // Code/BF2/Geom/ObjectGeometryConsole.cpp inside its anonymous namespace, in place of the accessors
 // that read and write the drawer's fields; not a translation unit of its own. Retail layer (README,
-// Rules). Design: docs/rend-rewrite/ (M3.7).
+// Rules). Design: docs/subsystems/renderer/ (M3.7).
 //
 // The engine adapter (Adapter/Drawer.cpp) has no occluders, culling counters or debug planes, so
 // every row reads the value that describes it (no occlusion, no overlay, no planes; the tuning rows

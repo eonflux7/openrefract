@@ -1,5 +1,5 @@
 // rend-rewrite M5.10: the particles' adapter, the engine's particle systems over native particles
-// (Particle/Particle.h). Retail layer (README, Rules). Design: docs/rend-rewrite/ (M5.10, M5
+// (Particle/Particle.h). Retail layer (README, Rules). Design: docs/subsystems/renderer/ (M5.10, M5
 // decisions 18 to 20).
 //
 // Retail's ParticleSystemManager stays registered for what is not a particle: its settings, its

@@ -6,7 +6,7 @@
 // read both by the shading and by the vertex stage that draws casters into the slot
 // (Shaders/meshscene.slang, meshLocalClip); LocalLightFrame is what the frame constants carry for the
 // surfaces to find and shade the lights at a point (Shaders/locallight.slang). Native (README,
-// Rules). Design: docs/rend-rewrite/ (M6.7).
+// Rules). Design: docs/subsystems/renderer/ (M6.7).
 #ifndef RENDVK_LIGHTS_BLOCKS_H
 #define RENDVK_LIGHTS_BLOCKS_H
 

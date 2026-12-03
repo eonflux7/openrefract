@@ -11,7 +11,7 @@
 // Depth: retail projects the dome with a far plane of 2500 and tests it against the world's depth,
 // so it covers what nothing nearer drew. Here the dome is placed on the far plane (depth 0 in
 // reverse-Z), tested and not written: it fills exactly the pixels the world left empty, whatever
-// its size. No D3D or engine type appears here. Design: docs/rend-rewrite/ (M2.10, M3.4).
+// its size. No D3D or engine type appears here. Design: docs/subsystems/renderer/ (M2.10, M3.4).
 #ifndef RENDVK_SKY_SKY_H
 #define RENDVK_SKY_SKY_H
 

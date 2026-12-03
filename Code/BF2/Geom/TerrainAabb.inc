@@ -1,7 +1,7 @@
 // TerrainAabb, the bounds record the terrain, overgrowth, undergrowth and the light manager share
 // (QuadPatch.h). Included by QuadPatch.cpp in place, inside namespace geom; not a translation unit of
 // its own. The Vulkan flavour, which replaces QuadPatch.cpp with its own terrain
-// (Code/RendVk/Adapter/Terrain.cpp), includes it too (docs/rend-rewrite/, M4.6).
+// (Code/RendVk/Adapter/Terrain.cpp), includes it too (docs/subsystems/renderer/, M4.6).
 
 // TerrainAabb - sub_100E7180 / sub_101C5EB0.
 

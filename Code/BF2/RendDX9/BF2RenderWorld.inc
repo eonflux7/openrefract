@@ -1,7 +1,7 @@
 // The world half of Renderer::renderFrame (BF2Render.cpp): from the light frame's start to the last
 // first-person queue, inside the scene bracket. Included in place in renderFrame's body, so it sees
 // that function's locals (time, timeF). The Vulkan renderer flavour includes
-// Code/RendVk/Scene/BF2RenderWorld.inc instead (docs/rend-rewrite/, M2.3). Not a translation unit
+// Code/RendVk/Scene/BF2RenderWorld.inc instead (docs/subsystems/renderer/, M2.3). Not a translation unit
 // of its own.
             // PE 0x1002FE52 passes XpLightManager.cpp's coordinator at 0x10259B20, not the
             // LightManager singleton.  The old guard/frontier conflated those two objects.

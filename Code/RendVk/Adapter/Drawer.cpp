@@ -1,5 +1,5 @@
 // rend-rewrite M3.7: the engine adapter, the Vulkan build's ObjectDrawer. Retail layer (README,
-// Rules). Design: docs/rend-rewrite/ (M3.7).
+// Rules). Design: docs/subsystems/renderer/ (M3.7).
 //
 // The renderer creates it in the ObjectDrawer's place: ModuleGeom registers createObjectDrawer
 // under `dice.hfe.geom.ObjectDrawer`, and Renderer::initialize creates it. Every caller reaches it

@@ -2,7 +2,7 @@
 //
 // No Vulkan types: the renderer describes render passes, pipelines and draw state with these
 // structs and enums, and the device (Device.h) maps them to Vulkan inside the layer. Design and
-// progress: docs/rend-rewrite/ (M1.2).
+// progress: docs/subsystems/renderer/ (M1.2).
 #ifndef RENDVK_GFX_COMMANDS_H
 #define RENDVK_GFX_COMMANDS_H
 

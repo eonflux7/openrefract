@@ -14,7 +14,7 @@
 // Left out: the occlusion query and its reference frames, which the sprite's visibility replaces;
 // flareFadeAdd and flareFadeMul, which act on the query's ratio (0 and 1 unless the console sets
 // them; no vanilla level does), logged once when they differ; the profiler and the temporary far
-// plane. Design: docs/rend-rewrite/ (M6.9).
+// plane. Design: docs/subsystems/renderer/ (M6.9).
 
 void SkyDome::drawFlare(int mode)
 {

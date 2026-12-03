@@ -8,7 +8,7 @@
 // its lod's joint list, records each material as a part, generates the levels of detail, and
 // translates the materials into standard-surface instances. The template creates no D3D9 vertex or
 // index buffer (m_vertexBuffer and m_indexBuffer stay null, so drawShadowMap returns early) and keeps
-// its vertex declaration. Design: docs/rend-rewrite/ (M3.12).
+// its vertex declaration. Design: docs/subsystems/renderer/ (M3.12).
 
 // MeshTemplate::buildVertexBuffers' work, into a pool range; the source is freed, as there.
 void SkinnedMeshTemplate::buildVertexBuffers()

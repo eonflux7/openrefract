@@ -22,7 +22,7 @@
 // The import lives in the template (SkinnedMeshTemplate::m_import) and is released before the
 // template's materials (and with them its textures) go. Textures get their images after the template
 // has loaded, so the instances are rebuilt whenever a texture gets one (skinnedRefresh).
-// Design: docs/rend-rewrite/ (M3.12).
+// Design: docs/subsystems/renderer/ (M3.12).
 #ifndef RENDVK_IMPORT_SKINNED_MESH_H
 #define RENDVK_IMPORT_SKINNED_MESH_H
 

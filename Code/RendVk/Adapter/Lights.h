@@ -1,5 +1,5 @@
 // rend-rewrite M6.7: the engine's light sources as native lights (Lights/Lights.h). Retail layer
-// (README, Rules). Design: docs/rend-rewrite/ (M6.7).
+// (README, Rules). Design: docs/subsystems/renderer/ (M6.7).
 #ifndef RENDVK_ADAPTER_LIGHTS_H
 #define RENDVK_ADAPTER_LIGHTS_H
 

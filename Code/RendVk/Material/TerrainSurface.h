@@ -48,7 +48,7 @@
 // A native model (README, Rules). Its pipelines belong to the geometry that draws it: the terrain
 // geometry supplies the points (the ground, Shaders/grounddraw.slang), so the model registers no pass
 // entries.
-// Design: docs/rend-rewrite/ (M3.10, M4.3).
+// Design: docs/subsystems/renderer/ (M3.10, M4.3).
 #ifndef RENDVK_MATERIAL_TERRAIN_SURFACE_H
 #define RENDVK_MATERIAL_TERRAIN_SURFACE_H
 

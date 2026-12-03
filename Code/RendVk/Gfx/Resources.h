@@ -2,7 +2,7 @@
 //
 // No Vulkan types: the renderer names buffers and textures through these handles and enums only,
 // and the device (Device.h) maps them to Vulkan inside the layer. Design and progress:
-// docs/rend-rewrite/ (M0.6, M0.7).
+// docs/subsystems/renderer/ (M0.6, M0.7).
 #ifndef RENDVK_GFX_RESOURCES_H
 #define RENDVK_GFX_RESOURCES_H
 

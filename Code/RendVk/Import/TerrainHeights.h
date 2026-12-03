@@ -20,7 +20,7 @@
 // BF2_REND_VK_HEIGHTFIELD_CHECK=1 queries the regions on the GPU, once after the load, at every
 // sample and at random points, and compares the heights with the cluster's getHeightInWorldCoords;
 // the log line gives the largest differences away from the tiles' seams and at them. Design:
-// docs/rend-rewrite/ (M4.2).
+// docs/subsystems/renderer/ (M4.2).
 #ifndef RENDVK_IMPORT_TERRAIN_HEIGHTS_H
 #define RENDVK_IMPORT_TERRAIN_HEIGHTS_H
 

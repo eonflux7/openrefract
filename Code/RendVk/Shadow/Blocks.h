@@ -3,7 +3,7 @@
 //
 // C++ includes it (Shadow/Shadow.h); Shaders/shadow.slang includes it into its module. The scene puts
 // one in its frame constants (Shaders/frame.slang), which the shadow function reads
-// (frame.slang, sunVisibility). Native (README, Rules). Design: docs/rend-rewrite/ (M6.6).
+// (frame.slang, sunVisibility). Native (README, Rules). Design: docs/subsystems/renderer/ (M6.6).
 #ifndef RENDVK_SHADOW_BLOCKS_H
 #define RENDVK_SHADOW_BLOCKS_H
 

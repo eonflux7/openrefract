@@ -1,6 +1,6 @@
 // Path:     [INFERRED] split out of Geom/ObjectDrawer.cpp (attested at RendDX9 0x1021AF98), whose
 //           shipped unit holds these bodies; moved so that the Vulkan renderer's engine adapter
-//           shares them (docs/rend-rewrite/, M3.7). The bodies are unchanged by the move.
+//           shares them (docs/subsystems/renderer/, M3.7). The bodies are unchanged by the move.
 // Contents: recovered from RendDX9.dll (PE, symbols stripped).
 
 #ifdef BF2_IMAGE_RENDDX9

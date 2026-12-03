@@ -1,5 +1,5 @@
 // rend-rewrite M5.2: the scene walk; see SceneWalk.h. Built into the renderer image, where the object
-// and geometry types live. Retail layer (README, Rules). Design: docs/rend-rewrite/ (M5.2).
+// and geometry types live. Retail layer (README, Rules). Design: docs/subsystems/renderer/ (M5.2).
 #include "../../RendDX9Abi/ThunkAbi.h"
 #include "../../BF2/Core/Ids.h"
 #include "../../BF2/Game/Objects/IObject.h"

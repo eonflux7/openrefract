@@ -1,6 +1,6 @@
 // SkyDome::onRenderPathNotification, the dome and cloud draw. Included by SkyDome.cpp in place;
 // not a translation unit of its own. The Vulkan flavour includes Code/RendVk/Sky/SkyDomeDraw.inc
-// instead (docs/rend-rewrite/, M2.10).
+// instead (docs/subsystems/renderer/, M2.10).
 
 #pragma warning(push)
 // C4700/C4701 are correct here and are silenced only because the defect they report is the shipped

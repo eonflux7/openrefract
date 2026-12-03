@@ -17,7 +17,7 @@
 // shaders (mods/xpack) the instances are handed over the same way: retail's expansion arm
 // (staticMeshDrawExpansion) differs only in its lighting (XpLightManager's gathered lights and the
 // lit queues), which the scene's lightmaps and clustered lights replace.
-// Design: docs/rend-rewrite/ (M2.7, M3.5, M3.6, M5.2).
+// Design: docs/subsystems/renderer/ (M2.7, M3.5, M3.6, M5.2).
 
 // Mesh/StaticMeshScene.cpp. Declared here because this file is included inside namespace geom.
 

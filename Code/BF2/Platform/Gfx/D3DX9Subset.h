@@ -226,7 +226,7 @@ struct ID3DXRenderToSurface : IUnknown {
 #undef BF2_D3DX_METHOD
 
 using LPD3DXFILL2D = void (WINAPI *)(D3DXVECTOR4*,const D3DXVECTOR2*,const D3DXVECTOR2*,void*);
-// rend-rewrite (docs/rend-rewrite, M6.18): the Vulkan build links no D3DX, so it declares none of
+// rend-rewrite (docs/subsystems/renderer, M6.18): the Vulkan build links no D3DX, so it declares none of
 // its functions.
 #if !defined(BF2_REND_VK)
 extern "C" {

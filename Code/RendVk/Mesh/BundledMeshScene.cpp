@@ -7,7 +7,7 @@
 // first person as the overlay layer, the sun factor and the roof as its visibility, and its
 // object's cull.
 // Built into the renderer image, where the template types live. Retail layer (README, Rules).
-// Design: docs/rend-rewrite/ (M3.11).
+// Design: docs/subsystems/renderer/ (M3.11).
 #include "../../RendDX9Abi/ThunkAbi.h"
 #include "../../BF2/Geom/BundledMesh.h"
 #include "../../BF2/Geom/BundledMeshTemplate.h"

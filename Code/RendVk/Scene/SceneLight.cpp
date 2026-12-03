@@ -1,6 +1,6 @@
 // rend-rewrite M2.8, M2.9, M3.4, M3.5, M3.10: the frame's light from the engine's light manager
 // (scene::readLighting). Built into the renderer image, where their types live; Scene.h stays free
-// of them. Design: docs/rend-rewrite/ (M2.8, M2.9).
+// of them. Design: docs/subsystems/renderer/ (M2.8, M2.9).
 #include "../../RendDX9Abi/ThunkAbi.h"
 #include "../../BF2/Game/Objects/Visual/LightSource.h"
 #include "../../BF2/Geom/XpLightManager.h"

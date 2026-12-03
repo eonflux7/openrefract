@@ -4,7 +4,7 @@
 // OverlayView is what the ground reads to sample a view's overlay (Shaders/overlay.slang);
 // OverlayMesh is a writer mesh's vertex description, read by the write pass
 // (Shaders/overlaywrite.slang) from a table the overlay writes each frame it draws.
-// Native (README, Rules). Design: docs/rend-rewrite/ (M5.7).
+// Native (README, Rules). Design: docs/subsystems/renderer/ (M5.7).
 #ifndef RENDVK_OVERLAY_BLOCKS_H
 #define RENDVK_OVERLAY_BLOCKS_H
 

@@ -38,7 +38,7 @@
 // the ground, coloured by level, over everything.
 //
 // Native (README, Rules): it knows the heightfield only. Not thread-safe: the render thread only.
-// Design: docs/rend-rewrite/ (M4.4).
+// Design: docs/subsystems/renderer/ (M4.4).
 #ifndef RENDVK_GROUND_GROUND_H
 #define RENDVK_GROUND_GROUND_H
 

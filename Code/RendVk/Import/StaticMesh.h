@@ -39,7 +39,7 @@
 // mesh of the ground overlay (Overlay/Overlay.h), and each placed StaticMesh of it a writer
 // (staticRoadSync), drawn after the compiled roads. A solid one (the concrete slabs for airstrips and
 // pads, which have collision) is a scene instance as any static mesh.
-// Design: docs/rend-rewrite/ (M3.5, M5.5, M5.7).
+// Design: docs/subsystems/renderer/ (M3.5, M5.5, M5.7).
 #ifndef RENDVK_IMPORT_STATIC_MESH_H
 #define RENDVK_IMPORT_STATIC_MESH_H
 

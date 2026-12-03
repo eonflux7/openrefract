@@ -3,7 +3,7 @@
 //
 // ImpostorSurface is the impostor model's parameter block (Impostor/Impostor.h): where its atlas is,
 // how its views are laid out, and the shading inputs the atlas does not hold. Native (README, Rules).
-// Design: docs/rend-rewrite/ (M5.12, M5 decision 4).
+// Design: docs/subsystems/renderer/ (M5.12, M5 decision 4).
 #ifndef RENDVK_IMPOSTOR_BLOCKS_H
 #define RENDVK_IMPOSTOR_BLOCKS_H
 

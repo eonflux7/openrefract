@@ -3,7 +3,7 @@
 // queries (Adapter/RendererInit.cpp).
 //
 // D3D9 formats are given as their numeric D3DFORMAT values, so this header needs no D3D headers.
-// Design: docs/rend-rewrite/ (M1.3, M2.5).
+// Design: docs/subsystems/renderer/ (M1.3, M2.5).
 #ifndef RENDVK_TEXTURE_FORMATS_H
 #define RENDVK_TEXTURE_FORMATS_H
 

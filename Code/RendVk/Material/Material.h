@@ -14,7 +14,7 @@
 // winding of the engine's left-handed world. Material pipelines draw triangle lists.
 //
 // Not thread-safe; the renderer's thread only. No D3D or engine type appears here. Design:
-// docs/rend-rewrite/ (M3.3).
+// docs/subsystems/renderer/ (M3.3).
 #ifndef RENDVK_MATERIAL_MATERIAL_H
 #define RENDVK_MATERIAL_MATERIAL_H
 

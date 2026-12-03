@@ -1,5 +1,5 @@
 // rend-rewrite M6.8: the level's fog as the native fog (Fog/Fog.h). Retail layer (README, Rules).
-// Design: docs/rend-rewrite/ (M6.8).
+// Design: docs/subsystems/renderer/ (M6.8).
 #ifndef RENDVK_ADAPTER_FOG_H
 #define RENDVK_ADAPTER_FOG_H
 

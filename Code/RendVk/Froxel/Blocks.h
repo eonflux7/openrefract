@@ -4,7 +4,7 @@
 // FroxelGrid is how a pixel finds its cell in a view's grid (the frame constants carry the camera's,
 // Shaders/frame.slang); FroxelList is one list of items binned into it (Shaders/froxel.slang reads
 // both); FroxelBounds is an item's bounds as its producer writes them for the binning
-// (Shaders/froxelbin.slang). Native (README, Rules). Design: docs/rend-rewrite/ (M5.8).
+// (Shaders/froxelbin.slang). Native (README, Rules). Design: docs/subsystems/renderer/ (M5.8).
 #ifndef RENDVK_FROXEL_BLOCKS_H
 #define RENDVK_FROXEL_BLOCKS_H
 

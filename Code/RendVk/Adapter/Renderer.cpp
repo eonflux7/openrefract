@@ -13,7 +13,7 @@
 // - One window: no extra swap chains (slots +0x34 and +0x40 refuse every chain but the first).
 // - No D3D9 back buffer or depth surface (M6.18): the Renderer's references stay null, which the
 //   state manager and every reader in this build take as the screen's.
-// Design: docs/rend-rewrite/progress/m6/14-device.md, m6/18-link.md.
+// Design: docs/subsystems/renderer/progress/m6/14-device.md, m6/18-link.md.
 
 #include "../../BF2/RendDX9/BF2RenderShared.inc"
 

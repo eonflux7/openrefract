@@ -1,14 +1,15 @@
-# Renderer rewrite
+# Vulkan renderer
 
-A new renderer for the OpenBF2 client, developed on the `rend-rewrite` prototype branch. It
-replaces the Direct3D 9 draw layer inside the renderer image with our own thin Vulkan layer and
-shaders written from scratch in Slang. The goal is a modern base client with a new look, not a
-reproduction of the retail renderer.
+OpenRefract's new renderer, developed on the `rend-vk` branch (named `rend-rewrite` until the fork;
+the code and these notes still use that name as their milestone tag). It replaces the Direct3D 9
+draw layer inside the renderer image with our own thin Vulkan layer and shaders written from
+scratch in Slang. The goal is a modern client with a new look, not a reproduction of the retail
+renderer.
 
-This is a prototype. It is not meant to play alongside retail clients, so retail visual and
-visibility parity are not constraints. As a prototype branch it needs no linked issue, but code
-outside the new renderer stays retail-faithful, and the existing `RendDX9` renderer stays buildable
-as the reference.
+It does not play alongside retail clients, so retail visual and visibility parity are not
+constraints. The existing `RendDX9` renderer stays buildable as the reference until the owner
+decides otherwise. The layering rule in [AGENTS.md](../../../AGENTS.md) applies: retail formats and
+technique names live only in the import layer and the engine adapter.
 
 ## Boundary
 
@@ -317,7 +318,7 @@ hillside, turn fully on it, and walk along roads, for the terrain's full-resolut
 the steps were generated from the cluster's heights, sampled every 4 m and merged where the
 ground is straight. A `capture` is taken at the next present, so a script that moves the camera
 with `camera` right after one waits a frame or two first. The camera is the input script's (`camera`, `fly`, `camera-fov`;
-[docs/macos-c-input-script.md](../macos-c-input-script.md)). It lives in the engine, not the
+[docs/macos-c-input-script.md](../../heritage/macos-c-input-script.md)). It lives in the engine, not the
 renderer: `BF2Render::render` (`Game/Main/BF2Render.cpp`) sets the script's pose through
 `IRenderView::setViewMatrix`, so both flavours fly the same path, and every `fly` step moves once
 per pump, so a run draws the same views in the same frames whatever the frame rate. The render

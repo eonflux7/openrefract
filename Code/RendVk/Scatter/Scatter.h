@@ -32,7 +32,7 @@
 //
 // Native (README, Rules): it knows no level format; the retail layer turns the undergrowth into
 // layers and types (Adapter/Undergrowth.cpp). Not thread-safe: the render thread only. Design:
-// docs/rend-rewrite/ (M5.6).
+// docs/subsystems/renderer/ (M5.6).
 #ifndef RENDVK_SCATTER_SCATTER_H
 #define RENDVK_SCATTER_SCATTER_H
 

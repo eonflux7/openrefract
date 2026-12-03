@@ -16,7 +16,7 @@
 // ones. Up to kCapacity decals live at once; adding one more removes the oldest.
 //
 // No D3D or engine type appears here, and nothing here knows retail content (README, Rules).
-// Design: docs/rend-rewrite/ (M5.8).
+// Design: docs/subsystems/renderer/ (M5.8).
 #ifndef RENDVK_DECAL_DECAL_H
 #define RENDVK_DECAL_DECAL_H
 

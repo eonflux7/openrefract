@@ -10,7 +10,7 @@
 // environment's intensity and the exposure, take the same colour. fog::frame makes them from the
 // level's display colours; the scene converts them (Scene.cpp, the display over the environment's
 // intensity). Native (README, Rules). Design:
-// docs/rend-rewrite/ (M6.8).
+// docs/subsystems/renderer/ (M6.8).
 #ifndef RENDVK_FOG_BLOCKS_H
 #define RENDVK_FOG_BLOCKS_H
 

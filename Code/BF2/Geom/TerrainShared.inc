@@ -1,7 +1,7 @@
 // Terrain.cpp's bodies that other code shares: the origin scratch, the terraindata.raw reader, the
 // detail texture record and the texture release. Included by Terrain.cpp in place, inside namespace
 // geom; not a translation unit of its own. The Vulkan flavour, which replaces Terrain.cpp with its
-// own terrain (Code/RendVk/Adapter/Terrain.cpp), includes it too (docs/rend-rewrite/, M4.6).
+// own terrain (Code/RendVk/Adapter/Terrain.cpp), includes it too (docs/subsystems/renderer/, M4.6).
 
 namespace {
 

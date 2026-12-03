@@ -11,7 +11,7 @@
 // simple shadow map and the first-person decision. Retail's per-frame work for drawing is gone: no LOD choice (the
 // scene draws lod 0 with its generated levels, or the lod the engine set; decision 10), no light
 // gather or shadow fade (M6), no Ra parameters or queue entries, no cockpit static sun, and no
-// additive glows here (glare sprites from the scene hand-over since M6.9). Design: docs/rend-rewrite/ (M3.11).
+// additive glows here (glare sprites from the scene hand-over since M6.9). Design: docs/subsystems/renderer/ (M3.11).
 
 // Mesh/BundledMeshScene.cpp. Declared here because this file is included inside namespace geom.
 

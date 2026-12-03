@@ -1,6 +1,6 @@
 // rend-rewrite M6.16: image files decoded in memory, for the images Swiff loads by name (the menu's
 // PNG and JPEG images, the maps' DDS images, downloaded server logos). No D3D type appears in this
-// header. Design: docs/rend-rewrite/ (M6.16, decision 11).
+// header. Design: docs/subsystems/renderer/ (M6.16, decision 11).
 #ifndef RENDVK_TEXTURE_IMAGEFILE_H
 #define RENDVK_TEXTURE_IMAGEFILE_H
 

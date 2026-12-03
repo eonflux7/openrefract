@@ -27,7 +27,7 @@ if(BF2_LINUX_CLIENT)
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
 endif()
-# rend-rewrite prototype: the renderer image with the Vulkan draw layer (docs/rend-rewrite/).
+# rend-rewrite prototype: the renderer image with the Vulkan draw layer (docs/subsystems/renderer/).
 option(BF2_REND_VK "Build the renderer with the rend-rewrite Vulkan draw layer (Linux client only)" OFF)
 if(BF2_REND_VK AND NOT BF2_LINUX_CLIENT)
     message(FATAL_ERROR "BF2_REND_VK requires BF2_LINUX_CLIENT")

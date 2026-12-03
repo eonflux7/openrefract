@@ -1,6 +1,6 @@
 // StaticMesh::draw and StaticMesh::drawVanilla, the draw half of StaticMesh.cpp. Included by that
 // file in place; not a translation unit of its own. The Vulkan flavour includes
-// Code/RendVk/Mesh/StaticMeshDraw.inc instead (docs/rend-rewrite/, M2.7).
+// Code/RendVk/Mesh/StaticMeshDraw.inc instead (docs/subsystems/renderer/, M2.7).
 
 
 // draw - +0x18, 0x100FF510.  The dispatcher.

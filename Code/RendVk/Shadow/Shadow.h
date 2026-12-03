@@ -24,7 +24,7 @@
 // a cascade's depth.
 //
 // Native (README, Rules): nothing here knows retail. Not thread-safe: the render thread only. Design:
-// docs/rend-rewrite/ (M6.6).
+// docs/subsystems/renderer/ (M6.6).
 #ifndef RENDVK_SHADOW_SHADOW_H
 #define RENDVK_SHADOW_SHADOW_H
 

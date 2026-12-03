@@ -29,7 +29,7 @@
 //
 // Native (README, Rules): it knows no road; the retail layer turns roads into writers
 // (Adapter/Roads.cpp, Import/StaticMesh.cpp). Not thread-safe: the render thread only. Design:
-// docs/rend-rewrite/ (M5.7).
+// docs/subsystems/renderer/ (M5.7).
 #ifndef RENDVK_OVERLAY_OVERLAY_H
 #define RENDVK_OVERLAY_OVERLAY_H
 

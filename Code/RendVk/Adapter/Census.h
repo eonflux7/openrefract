@@ -1,5 +1,5 @@
 // rend-rewrite M3.6, M3.7: the per-type counts of the engine adapter's walk (Adapter/Drawer.cpp).
-// Retail layer (README, Rules). Design: docs/rend-rewrite/ (M3.6, M3.7).
+// Retail layer (README, Rules). Design: docs/subsystems/renderer/ (M3.6, M3.7).
 #ifndef RENDVK_ADAPTER_CENSUS_H
 #define RENDVK_ADAPTER_CENSUS_H
 

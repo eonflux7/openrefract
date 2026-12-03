@@ -4,7 +4,7 @@
 // instance's state to the scene in the scene's terms: the template's scene mesh
 // (Import/StaticMesh.h), the variant of its geom and lod, the world matrix copied from the transform
 // the object pushed, the base opacity, the lightmap as its baked inputs and its object's cull. Built into the renderer image, where
-// the template types live. Retail layer (README, Rules). Design: docs/rend-rewrite/ (M2.7, M3.5,
+// the template types live. Retail layer (README, Rules). Design: docs/subsystems/renderer/ (M2.7, M3.5,
 // M3.6).
 #include "../../RendDX9Abi/ThunkAbi.h"
 #include "../../BF2/Geom/StaticMesh.h"

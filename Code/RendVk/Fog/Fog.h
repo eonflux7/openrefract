@@ -10,7 +10,7 @@
 //
 // Native (README, Rules): no D3D, engine or retail type appears here; the retail layer converts the
 // level's fog into a Medium each frame (Adapter/Fog.cpp). Not thread-safe; the renderer's thread
-// only. Design: docs/rend-rewrite/ (M6.8).
+// only. Design: docs/subsystems/renderer/ (M6.8).
 #ifndef RENDVK_FOG_FOG_H
 #define RENDVK_FOG_FOG_H
 

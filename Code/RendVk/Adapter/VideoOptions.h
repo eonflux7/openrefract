@@ -1,5 +1,5 @@
 // rend-rewrite M6.12: the game's video options drive the native systems. Retail layer (README,
-// Rules). Design: docs/rend-rewrite/ (M6.12).
+// Rules). Design: docs/subsystems/renderer/ (M6.12).
 #ifndef RENDVK_ADAPTER_VIDEOOPTIONS_H
 #define RENDVK_ADAPTER_VIDEOOPTIONS_H
 

@@ -4,7 +4,7 @@
 // WaterSurface is the water surface model's parameter block (Water/Water.h, the material system's
 // "water surface"); WaterFrame is what the frame constants carry for drawing water: the wave
 // cascades the simulation wrote this frame, the scene's depth and the sun's visibility over the
-// ground. Native (README, Rules). Design: docs/rend-rewrite/ (M5.11, M5 decision 8).
+// ground. Native (README, Rules). Design: docs/subsystems/renderer/ (M5.11, M5 decision 8).
 #ifndef RENDVK_WATER_BLOCKS_H
 #define RENDVK_WATER_BLOCKS_H
 

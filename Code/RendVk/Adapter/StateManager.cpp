@@ -11,7 +11,7 @@
 // - The state setters, which have nothing to set and return.
 // - The D3D9 draws and the clear, which a D3D9 path still reaches only when it was not ported (the
 //   debug drawers, decision 9): each logs once per method and draws nothing.
-// Design: docs/rend-rewrite/progress/m6/18-link.md.
+// Design: docs/subsystems/renderer/progress/m6/18-link.md.
 
 #include "../../RendDX9Abi/ThunkAbi.h"
 #include "../../RendDX9Abi/HfeAbi.h"

@@ -1,7 +1,7 @@
 // rend-rewrite: the screen (M6.14). Owns the graphics device, its swapchain on the window and the
 // depth target that goes with the swapchain image, and drives the frame: begin, clear, present.
 // The renderer opens it when it creates its device and closes it when it releases the device.
-// Design: docs/rend-rewrite/progress/m6/14-device.md.
+// Design: docs/subsystems/renderer/progress/m6/14-device.md.
 #ifndef RENDVK_SCREEN_SCREEN_H
 #define RENDVK_SCREEN_SCREEN_H
 

@@ -5,7 +5,7 @@
 // range) meets the box; a baked-fallback light only where the box also comes within the fade
 // distance of the camera, beyond which its weight is 0 (locallight.slang, localBakedFade).
 // Imported; no entry points of its own. Native (README, Rules).
-// Design: docs/rend-rewrite/ (M6.7).
+// Design: docs/subsystems/renderer/ (M6.7).
 module lightreach;
 
 import bindless;

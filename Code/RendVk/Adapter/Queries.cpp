@@ -7,7 +7,7 @@
 // with no D3D query, which every user already handles (the fence pair issues and waits on nothing,
 // the occlusion read finds no result), and hardware occlusion stays off. The Vulkan renderer neither
 // creates frame-latency fences (Adapter/Renderer.cpp) nor draws the sun flare's occlusion pass.
-// Design: docs/rend-rewrite/progress/m6/18-link.md.
+// Design: docs/subsystems/renderer/progress/m6/18-link.md.
 
 #include "../../RendDX9Abi/ThunkAbi.h"
 #include "../../RendDX9Abi/HfeAbi.h"

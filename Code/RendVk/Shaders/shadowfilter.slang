@@ -6,7 +6,7 @@
 // never outside it; a per-pixel turn of the whole disc hides the pattern (temporal anti-aliasing
 // resolves it). Every tap compares against the receiver's plane at its own place rather than the
 // depth at the centre, so a sloped surface does not shadow itself across a wide filter. Native
-// (README, Rules). Design: docs/rend-rewrite/ (M6.6, M6.7).
+// (README, Rules). Design: docs/subsystems/renderer/ (M6.6, M6.7).
 module shadowfilter;
 
 // The taps' discs of 8, 12 and 16 taps: tap k of n at radius sqrt((k + 0.5) / n) and angle k times

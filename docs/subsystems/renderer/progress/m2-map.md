@@ -683,7 +683,7 @@ above:
 ### 2026-11-27 — M2.2 done
 
 - Camera: the input script's `camera`, `fly`, `camera-fov` and `camera-off`
-  (`Platform/InputScript`, [docs/macos-c-input-script.md](../../macos-c-input-script.md)), applied
+  (`Platform/InputScript`, [docs/macos-c-input-script.md](../../../heritage/macos-c-input-script.md)), applied
   in `BF2Render::render` (`Game/Main/BF2Render.cpp`) through `IRenderView::setViewMatrix` after
   the player's or demo's view. It lives in the engine, in the `[TEMP]` script tool, not as a
   `BF2_REND_VK` hook in the renderer, because M2.11 needs both flavours on the same path. The

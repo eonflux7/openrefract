@@ -33,7 +33,7 @@
 // (most get new images in place after the load). The instances are rebuilt before a frame
 // draws whenever a texture gets an image (texture::images), the terrain quality or the hidden layer
 // changes, and the maps are stitched again first when one of their
-// sources got a new image; both are destroyed with the terrain. Design: docs/rend-rewrite/ (M3.10).
+// sources got a new image; both are destroyed with the terrain. Design: docs/subsystems/renderer/ (M3.10).
 #ifndef RENDVK_IMPORT_TERRAIN_H
 #define RENDVK_IMPORT_TERRAIN_H
 

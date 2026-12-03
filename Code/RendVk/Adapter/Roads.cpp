@@ -1,5 +1,5 @@
 // rend-rewrite M5.7: the engine adapter's compiled roads, the Vulkan build's RoadCompiled mesh. Retail
-// layer (README, Rules). Design: docs/rend-rewrite/ (M5.7).
+// layer (README, Rules). Design: docs/subsystems/renderer/ (M5.7).
 //
 // The Vulkan flavour replaces Geom/RoadCompiled.cpp with this unit. The bodies both flavours build
 // (the IRoad and IGeometry tables, reference counting, bounds, chunk visibility, the queue insert and

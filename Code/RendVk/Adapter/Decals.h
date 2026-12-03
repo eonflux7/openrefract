@@ -1,5 +1,5 @@
 // rend-rewrite M5.8: the decals' adapter, the engine's decal objects over native decals
-// (Decal/Decal.h). Retail layer (README, Rules). Design: docs/rend-rewrite/ (M5.8).
+// (Decal/Decal.h). Retail layer (README, Rules). Design: docs/subsystems/renderer/ (M5.8).
 //
 // Retail's DecalManager and DecalObject keep their bookkeeping (the record pool, each object's ring
 // and static list, ids, ages, the time to live); only the geometry DecalObject::add built by clipping

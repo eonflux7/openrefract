@@ -5,7 +5,7 @@
 // roots first, every node after its parent. Each view's selection (Shaders/groundpasses.slang,
 // csSelect) reads it with a GroundView block and writes a node list: a header with two indexed
 // indirect draws (full nodes and quarters) and their items. Shaders/ground.slang reads both.
-// Native (README, Rules). Design: docs/rend-rewrite/ (M4.4).
+// Native (README, Rules). Design: docs/subsystems/renderer/ (M4.4).
 #ifndef RENDVK_GROUND_BLOCKS_H
 #define RENDVK_GROUND_BLOCKS_H
 

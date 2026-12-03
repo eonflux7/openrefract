@@ -3,7 +3,7 @@
 //
 // GlareRecord is a sprite as the CPU writes it when it changes (Glare.cpp); the visibility pass
 // (Shaders/glarevis.slang) and the draw (Shaders/glare.slang) read it by its slot, and the visibility
-// buffer holds one float per slot. Native (README, Rules). Design: docs/rend-rewrite/ (M6.9).
+// buffer holds one float per slot. Native (README, Rules). Design: docs/subsystems/renderer/ (M6.9).
 #ifndef RENDVK_GLARE_BLOCKS_H
 #define RENDVK_GLARE_BLOCKS_H
 

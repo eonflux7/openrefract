@@ -1,5 +1,5 @@
 // rend-rewrite M4.6: the engine adapter's terrain, the Vulkan build's Terrain. Retail layer (README,
-// Rules). Design: docs/rend-rewrite/ (M4.6).
+// Rules). Design: docs/subsystems/renderer/ (M4.6).
 //
 // The Vulkan flavour replaces the retail terrain's translation units (Geom/Terrain.cpp,
 // TerrainDraw.cpp, QuadPatch.cpp, SurroundingPatch.cpp and the editable terrain's) with this one.

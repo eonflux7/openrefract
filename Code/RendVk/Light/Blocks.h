@@ -7,7 +7,7 @@
 //
 // Units: illuminance in lux, luminance in cd/m2, linear Rec. 709 RGB. Every value a lit pass writes
 // into the scene is pre-exposed: luminance times `exposure.x`, so the RGBA16F scene target holds
-// values near 1 whatever the light level. Native (README, Rules). Design: docs/rend-rewrite/ (M3.4).
+// values near 1 whatever the light level. Native (README, Rules). Design: docs/subsystems/renderer/ (M3.4).
 #ifndef RENDVK_LIGHT_BLOCKS_H
 #define RENDVK_LIGHT_BLOCKS_H
 

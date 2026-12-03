@@ -14,7 +14,7 @@
 //
 // Native (README, Rules): it knows no level format; the retail layer turns the engine's heightmaps
 // into regions (Import/TerrainHeights.h). Not thread-safe: the render thread only. Design:
-// docs/rend-rewrite/ (M4.2).
+// docs/subsystems/renderer/ (M4.2).
 #ifndef RENDVK_HEIGHTFIELD_HEIGHTFIELD_H
 #define RENDVK_HEIGHTFIELD_HEIGHTFIELD_H
 

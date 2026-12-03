@@ -24,7 +24,7 @@
 // later mesh is checked against it (its own conversion compared, over the texels it covers, with the
 // one in use, also on a worker) and the agreement is logged. Conversions live until their last owner
 // releases them, and are made again when the source texture gets a new image (a reload).
-// Design: docs/rend-rewrite/ (M3.12).
+// Design: docs/subsystems/renderer/ (M3.12).
 #ifndef RENDVK_IMPORT_OBJECT_NORMALS_H
 #define RENDVK_IMPORT_OBJECT_NORMALS_H
 

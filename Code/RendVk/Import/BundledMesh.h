@@ -16,7 +16,7 @@
 // The import lives in the template (BundledMeshTemplate::m_import) and is released before the
 // template's states (and with them its textures) go. Textures get their images after the template
 // has loaded, so the instances are rebuilt whenever a texture gets one (bundledRefresh).
-// Design: docs/rend-rewrite/ (M3.11).
+// Design: docs/subsystems/renderer/ (M3.11).
 #ifndef RENDVK_IMPORT_BUNDLED_MESH_H
 #define RENDVK_IMPORT_BUNDLED_MESH_H
 

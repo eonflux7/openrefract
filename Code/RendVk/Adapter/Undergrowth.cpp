@@ -1,5 +1,5 @@
 // rend-rewrite M5.6: the engine adapter's undergrowth, the Vulkan build's UndergrowthSystem. Retail
-// layer (README, Rules). Design: docs/rend-rewrite/ (M5.6).
+// layer (README, Rules). Design: docs/subsystems/renderer/ (M5.6).
 //
 // The Vulkan flavour replaces the retail undergrowth's translation units (Geom/UndergrowthSystem.cpp,
 // UndergrowthSystemLoad.cpp and UndergrowthSystemRender.cpp) with this one. It defines the class

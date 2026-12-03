@@ -12,7 +12,7 @@
 // and the full-detail one. The scene draws the coarsest level whose error, projected at the
 // instance's distance, stays below a pixel (GpuScene/GpuScene.h).
 //
-// Nothing here knows retail content (README, Rules). Design: docs/rend-rewrite/ (M3.8).
+// Nothing here knows retail content (README, Rules). Design: docs/subsystems/renderer/ (M3.8).
 #ifndef RENDVK_LOD_LOD_H
 #define RENDVK_LOD_LOD_H
 

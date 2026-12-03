@@ -1,5 +1,5 @@
 // rend-rewrite M5.5: the engine adapter's overgrowth, the Vulkan build's OverGrowth. Retail layer
-// (README, Rules). Design: docs/rend-rewrite/ (M5.5).
+// (README, Rules). Design: docs/subsystems/renderer/ (M5.5).
 //
 // The Vulkan flavour replaces the retail overgrowth's translation units (Geom/Overgrowth/
 // OverGrowth.cpp, OverGrowthLoad.cpp, OverGrowthCells.cpp, OverGrowthCellRender.cpp and

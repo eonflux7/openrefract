@@ -2,7 +2,7 @@
 // the light manager's shadow records, the frustum and box test and the sky light accessors. Included by
 // TerrainDraw.cpp in place, inside namespace geom; not a translation unit of its own. The Vulkan
 // flavour, which replaces TerrainDraw.cpp with its own terrain (Code/RendVk/Adapter/Terrain.cpp),
-// includes it too (docs/rend-rewrite/, M4.6).
+// includes it too (docs/subsystems/renderer/, M4.6).
 
 unsigned int& terrainRendererStat(unsigned int byteOffset)
 {

@@ -13,7 +13,7 @@
 // pre-exposed luminance (Light/Blocks.h); the exposure is EV100 14.5 (M6.10) unless BF2_REND_VK_EV100 or renderer.ev100 sets it. Shaders/frame.slang reads the frame's constants;
 // Shaders/scene.slang holds the tonemap. No D3D or engine type appears here: the world half
 // (Scene/BF2RenderWorld.inc) reads the camera from IRenderView and hands its matrices over.
-// Design: docs/rend-rewrite/ (M2.3, M3.4).
+// Design: docs/subsystems/renderer/ (M2.3, M3.4).
 #ifndef RENDVK_SCENE_SCENE_H
 #define RENDVK_SCENE_SCENE_H
 

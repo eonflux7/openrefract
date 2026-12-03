@@ -18,7 +18,7 @@
 // The CPU hands over changes only (add, set, setShown, remove). A sprite may name a GPU scene
 // instance as its owner: it then draws only while that instance is alive, shown and in the world
 // layer. No D3D or engine type appears here, and nothing here knows retail content (README, Rules).
-// Design: docs/rend-rewrite/ (M6.9).
+// Design: docs/subsystems/renderer/ (M6.9).
 #ifndef RENDVK_GLARE_GLARE_H
 #define RENDVK_GLARE_GLARE_H
 

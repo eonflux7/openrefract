@@ -22,7 +22,7 @@
 // material is the impostor's, culled, binned and drawn by the GPU scene like any other level
 // (GpuScene/GpuScene.h). Until its first bake it draws nothing. Which variants get one is the
 // content's choice; nothing here knows retail content (README, Rules). Not thread-safe: the render
-// thread only. Design: docs/rend-rewrite/ (M5.12).
+// thread only. Design: docs/subsystems/renderer/ (M5.12).
 #ifndef RENDVK_IMPOSTOR_IMPOSTOR_H
 #define RENDVK_IMPOSTOR_IMPOSTOR_H
 

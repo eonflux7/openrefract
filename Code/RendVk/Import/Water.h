@@ -19,7 +19,7 @@
 //   body's size: the square root of its first geom's lod-0 area seen from above (StaticTemplate::
 //   waterSize), so a pool leaves out the sea's long waves; each placed one publishes its height
 //   (StaticInstance::waterBody).
-// Design: docs/rend-rewrite/ (M5.11, M5 decision 8).
+// Design: docs/subsystems/renderer/ (M5.11, M5 decision 8).
 #ifndef RENDVK_IMPORT_WATER_H
 #define RENDVK_IMPORT_WATER_H
 

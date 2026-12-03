@@ -26,7 +26,7 @@
 // arriving as its first instance.
 //
 // No D3D or engine type appears here, and nothing here knows retail content (README, Rules): the
-// retail layer registers and changes what it imports. Design: docs/rend-rewrite/ (M3.6, M5.2).
+// retail layer registers and changes what it imports. Design: docs/subsystems/renderer/ (M3.6, M5.2).
 #ifndef RENDVK_GPUSCENE_GPUSCENE_H
 #define RENDVK_GPUSCENE_GPUSCENE_H
 

@@ -9,7 +9,7 @@
 // (Shaders/froxel.slang). Items keep the order their producer wrote them in, which the lookup walks;
 // a list never overflows within its capacity. The grid knows no decals: the decals (Decal/Decal.h) are
 // its first list, M6's clustered lights the next. Native (README, Rules). Design:
-// docs/rend-rewrite/ (M5.8).
+// docs/subsystems/renderer/ (M5.8).
 #ifndef RENDVK_FROXEL_FROXEL_H
 #define RENDVK_FROXEL_FROXEL_H
 

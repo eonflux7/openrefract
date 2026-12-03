@@ -7,7 +7,7 @@
 // system-memory pool, which the GPU never samples, is a CPU image (EngineTexture::cpuImage) that
 // copyRegion uploads from. Swiff's images, the movies' frames and the high-DPI font atlases are made
 // with createImage2D. Draw halves take an EngineTexture's through texture::of. No D3D type appears
-// in this header. Design: docs/rend-rewrite/ (M2.5, M6.16).
+// in this header. Design: docs/subsystems/renderer/ (M2.5, M6.16).
 #ifndef RENDVK_TEXTURE_TEXTURE_H
 #define RENDVK_TEXTURE_TEXTURE_H
 

@@ -12,7 +12,7 @@
 // first-person decision are made there. Retail's per-frame work for drawing is
 // gone: no Ra matrices or parameters, no bone palettes (the touch builds the joints itself), no
 // light gather or light easing (M6), no shadow matrices, no queue entries and no SkinnedMeshRenderer
-// submission. Design: docs/rend-rewrite/ (M3.12).
+// submission. Design: docs/subsystems/renderer/ (M3.12).
 
 // Mesh/SkinnedMeshScene.cpp. Declared here because this file is included inside namespace geom.
 

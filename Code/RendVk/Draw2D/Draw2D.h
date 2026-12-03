@@ -8,7 +8,7 @@
 // Swiff's clip. The helper draws into the back buffer and the screen's depth target, in a pass it
 // keeps open across draws (screen::holdPass), with the vertices copied into the frame's transient
 // memory, at D3D9's pixel centres. Shaders/ui.slang is the shader. Since M6.3 a draw can sample a
-// second texture (the HUD's masked quads, the name tags' bars and icons). Design: docs/rend-rewrite/.
+// second texture (the HUD's masked quads, the name tags' bars and icons). Design: docs/subsystems/renderer/.
 #ifndef RENDVK_DRAW2D_DRAW2D_H
 #define RENDVK_DRAW2D_DRAW2D_H
 

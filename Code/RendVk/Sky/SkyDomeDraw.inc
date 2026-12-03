@@ -11,7 +11,7 @@
 // so the profiler, the technique selection and the temporary far plane of 2500 are left out.
 // Differences from the D3D9 body: without a heightmap cluster the camera is taken as above water
 // (the D3D9 body compares against an uninitialised water level), and a primitive type other than a
-// triangle list or strip is logged and not drawn. Design: docs/rend-rewrite/ (M2.10).
+// triangle list or strip is logged and not drawn. Design: docs/subsystems/renderer/ (M2.10).
 
 void SkyDome::onRenderPathNotification(int unused)
 {

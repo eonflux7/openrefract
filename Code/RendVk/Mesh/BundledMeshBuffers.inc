@@ -9,7 +9,7 @@
 // index buffer (m_vertexBuffer and m_indexBuffer stay null, which releaseDeviceResources' preload
 // tests) and keeps its vertex declaration, as the D3D9 body does. Its compression scales stay the
 // identity, the uncompressed path's values, so decompressPosition answers the file's positions.
-// Design: docs/rend-rewrite/ (M3.11).
+// Design: docs/subsystems/renderer/ (M3.11).
 
 // PE 0x100E79A0: slot +0xC8.
 void BundledMeshTemplate::buildVertexBuffers()

@@ -1,5 +1,5 @@
 // rend-rewrite M6.10: retail post-production in the Vulkan build. Retail layer (README, Rules).
-// Design: docs/rend-rewrite/ (M6.10).
+// Design: docs/subsystems/renderer/ (M6.10).
 #ifndef RENDVK_ADAPTER_POSTPRODUCTION_H
 #define RENDVK_ADAPTER_POSTPRODUCTION_H
 

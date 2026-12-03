@@ -1,5 +1,5 @@
 // rend-rewrite: entry points of the Vulkan draw layer into the renderer image. Built only with
-// BF2_REND_VK=ON (Code/RendVk/RendVk.cmake). Design and progress: docs/rend-rewrite/.
+// BF2_REND_VK=ON (Code/RendVk/RendVk.cmake). Design and progress: docs/subsystems/renderer/.
 #ifndef RENDVK_RENDVK_H
 #define RENDVK_RENDVK_H
 

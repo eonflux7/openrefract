@@ -1,5 +1,5 @@
 // rend-rewrite M6.9: the sun flare as a native glare sprite; see Flare.h. Retail layer (README, Rules).
-// Design: docs/rend-rewrite/ (M6.9).
+// Design: docs/subsystems/renderer/ (M6.9).
 #include "Flare.h"
 
 #include "../Glare/Glare.h"

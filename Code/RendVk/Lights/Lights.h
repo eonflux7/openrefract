@@ -33,7 +33,7 @@
 // many).
 //
 // Native (README, Rules): nothing here knows retail. Not thread-safe: the render thread only. Design:
-// docs/rend-rewrite/ (M6.7).
+// docs/subsystems/renderer/ (M6.7).
 #ifndef RENDVK_LIGHTS_LIGHTS_H
 #define RENDVK_LIGHTS_LIGHTS_H
 

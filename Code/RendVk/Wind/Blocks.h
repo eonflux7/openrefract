@@ -3,7 +3,7 @@
 //
 // C++ includes it (Wind/Wind.h); Shaders/wind.slang includes it into its module. The scene puts two
 // in its frame constants (Shaders/frame.slang): this frame's wind and the last frame's, so a pass
-// that needs a vertex's motion bends it twice. Native (README, Rules). Design: docs/rend-rewrite/
+// that needs a vertex's motion bends it twice. Native (README, Rules). Design: docs/subsystems/renderer/
 // (M5.4, M5 decision 13).
 #ifndef RENDVK_WIND_BLOCKS_H
 #define RENDVK_WIND_BLOCKS_H

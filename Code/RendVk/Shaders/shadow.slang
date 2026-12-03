@@ -16,7 +16,7 @@
 // per-pixel noise (and per frame with temporal anti-aliasing, which resolves it). Near a layer's edge
 // the next cascade takes over across a band (dithered between the two under temporal anti-aliasing,
 // blended otherwise), and before the reach the baked visibility.
-// Native (README, Rules). Design: docs/rend-rewrite/ (M6.6).
+// Native (README, Rules). Design: docs/subsystems/renderer/ (M6.6).
 module shadow;
 
 import bindless;

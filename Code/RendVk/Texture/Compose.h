@@ -23,7 +23,7 @@
 // The texture is made at once, so its bindless index can be handed out, and filled by the next
 // update, before the scene pass that first samples it; the work runs in the order it was queued, so a
 // composed texture can be a source of a later one. Native (README, Rules): any content can use it.
-// Not thread-safe: the render thread only. Design: docs/rend-rewrite/ (M4.3).
+// Not thread-safe: the render thread only. Design: docs/subsystems/renderer/ (M4.3).
 #ifndef RENDVK_TEXTURE_COMPOSE_H
 #define RENDVK_TEXTURE_COMPOSE_H
 

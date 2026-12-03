@@ -1,6 +1,6 @@
 // rend-rewrite M6.7: the engine's light sources as native lights; see Lights.h. Built into the
 // renderer image, where the light and geometry types live. Retail layer (README, Rules). Design:
-// docs/rend-rewrite/ (M6.7).
+// docs/subsystems/renderer/ (M6.7).
 //
 // Every frame each point and spot light the light manager owns is converted:
 // - the position and the spot's axis from the light's absolute transformation; the range is retail's

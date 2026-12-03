@@ -26,7 +26,7 @@
 // A cut-out instance asks for coverage-preserving mips of its base colour texture
 // (Texture/Coverage.h) at its cutoff, so the leaves keep their density with distance.
 //
-// A native model (README, Rules). Design: docs/rend-rewrite/ (M5.4).
+// A native model (README, Rules). Design: docs/subsystems/renderer/ (M5.4).
 #ifndef RENDVK_MATERIAL_FOLIAGE_H
 #define RENDVK_MATERIAL_FOLIAGE_H
 

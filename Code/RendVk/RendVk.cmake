@@ -5,7 +5,7 @@
 #   - with BF2_REND_VK_STAGE "client", to define bf2_rendvk_gfx (the graphics layer bf2_client
 #     links) and the shader pack (bf2_rendvk_shaders).
 # The Vulkan build links no D3D9, D3DX or effect library and needs no DXVK (M6.18).
-# Design and progress: docs/rend-rewrite/.
+# Design and progress: docs/subsystems/renderer/.
 
 set(BF2_REND_VK_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
@@ -214,7 +214,7 @@ elseif(BF2_REND_VK_STAGE STREQUAL "client")
     find_program(BF2_SLANGC slangc HINTS "${BF2_SLANG_ROOT}/bin" NO_CACHE)
     if(NOT BF2_SLANGC)
         message(FATAL_ERROR "BF2_REND_VK needs slangc ${BF2_SLANG_VERSION}: set BF2_SLANG_ROOT to the "
-                            "extracted official release (docs/rend-rewrite/README.md)")
+                            "extracted official release (docs/subsystems/renderer/README.md)")
     endif()
     execute_process(COMMAND "${BF2_SLANGC}" -version OUTPUT_VARIABLE slangc_version
                     ERROR_VARIABLE slangc_version OUTPUT_STRIP_TRAILING_WHITESPACE

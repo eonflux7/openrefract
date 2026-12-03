@@ -6,7 +6,7 @@
 // and the asynchronous-present flag have nothing to do; the frame clear is the screen's (the back
 // buffer and its depth target, which is the D3D9 automatic depth surface the 2D halves bind); and
 // the screenshot reads the swapchain image back through the graphics layer and writes a PNG only.
-// Design: docs/rend-rewrite/progress/m6/14-device.md.
+// Design: docs/subsystems/renderer/progress/m6/14-device.md.
 
 #include "../../BF2/RendDX9/RendDX9DrawShared.inc"
 

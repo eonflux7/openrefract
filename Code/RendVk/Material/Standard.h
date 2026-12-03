@@ -24,7 +24,7 @@
 // detail colour) are sampled through their sRGB views: a colour texture whose format has none is
 // refused, logged and drawn as absent, so content must come in a format with an sRGB form.
 //
-// A native model (README, Rules). Design: docs/rend-rewrite/ (M3.3).
+// A native model (README, Rules). Design: docs/subsystems/renderer/ (M3.3).
 #ifndef RENDVK_MATERIAL_STANDARD_H
 #define RENDVK_MATERIAL_STANDARD_H
 

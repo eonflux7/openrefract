@@ -5,7 +5,7 @@
 // include D3D or engine headers.
 //
 // Not thread-safe: one thread creates the device, its resources, uploads, presents and destroys
-// it. Design and progress: docs/rend-rewrite/ (M0.4 to M0.7, M1.2).
+// it. Design and progress: docs/subsystems/renderer/ (M0.4 to M0.7, M1.2).
 #ifndef RENDVK_GFX_DEVICE_H
 #define RENDVK_GFX_DEVICE_H
 

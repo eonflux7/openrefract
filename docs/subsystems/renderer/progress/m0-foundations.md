@@ -14,9 +14,9 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done (commit), `~~struck~~` dropped
   Look for D3D9 use outside the draw layer (direct device calls, raw vtable slots such as
   `Geom/NativeGeometrySlots.h`), effect handles or D3D resources held by geometry objects, and
   render targets or textures that the HUD, menus or engine read back. Start from the existing
-  source inventory ([macos-d3d9-inventory.md](../../macos-d3d9-inventory.md), produced by
+  source inventory ([macos-d3d9-inventory.md](../../../heritage/macos-d3d9-inventory.md), produced by
   `tools/macos/d3d9_inventory.py`) and the effect request set
-  ([macos-c-fx-permutations.md](../../macos-c-fx-permutations.md)). Result: the boundary section
+  ([macos-c-fx-permutations.md](../../../heritage/macos-c-fx-permutations.md)). Result: the boundary section
   in [README.md](../README.md) updated, and the tasks after M0.2 revised if the boundary does not
   hold.
 - [x] **M0.2 New renderer flavour.** Done: see the notes below. A build option that selects the new draw layer for the

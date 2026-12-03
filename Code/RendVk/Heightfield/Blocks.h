@@ -3,7 +3,7 @@
 //
 // The table is one storage buffer (Heightfield.h, table): a header row, then one record per height
 // region, in the order the regions were given. Shaders read it through Shaders/heightfield.slang,
-// which includes this file. Native (README, Rules). Design: docs/rend-rewrite/ (M4.2).
+// which includes this file. Native (README, Rules). Design: docs/subsystems/renderer/ (M4.2).
 #ifndef RENDVK_HEIGHTFIELD_BLOCKS_H
 #define RENDVK_HEIGHTFIELD_BLOCKS_H
 

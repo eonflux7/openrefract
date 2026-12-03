@@ -1,6 +1,6 @@
 // rend-rewrite M6.12: the game's video options drive the native systems; see VideoOptions.h. Built
 // into the renderer image, where the video options live. Retail layer (README, Rules). Design:
-// docs/rend-rewrite/ (M6.12).
+// docs/subsystems/renderer/ (M6.12).
 //
 // The options, by index (IVideoOptions::getQuality), and what each sets:
 // - 4 dynamic shadows, 0 to 3: the sun's cascades off, low, medium or high (shadow::Quality);

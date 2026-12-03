@@ -5,7 +5,7 @@
 // owner's space; DecalItem is a decal drawn this frame, placed in the world, as the decals' pass
 // writes it (Shaders/decalcull.slang); DecalFrame is what a surface needs to find and apply the
 // decals at a pixel (Shaders/decal.slang), carried by the frame constants. Native (README, Rules).
-// Design: docs/rend-rewrite/ (M5.8).
+// Design: docs/subsystems/renderer/ (M5.8).
 #ifndef RENDVK_DECAL_BLOCKS_H
 #define RENDVK_DECAL_BLOCKS_H
 

@@ -1,5 +1,5 @@
 // rend-rewrite M5.2, M5.3: where the GPU scene's changes come from. Retail layer (README, Rules).
-// Design: docs/rend-rewrite/ (M5.2, M5.3).
+// Design: docs/subsystems/renderer/ (M5.2, M5.3).
 //
 // The scene draws every registered instance until it is hidden or removed (GpuScene/GpuScene.h), so
 // the retail layer hands it each geometry's state whether the camera sees it or not. The engine's

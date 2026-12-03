@@ -1,5 +1,5 @@
 // rend-rewrite M6.8: the level's fog as the native fog; see Fog.h. Built into the renderer image,
-// where retail's fog constants live. Retail layer (README, Rules). Design: docs/rend-rewrite/ (M6.8).
+// where retail's fog constants live. Retail layer (README, Rules). Design: docs/subsystems/renderer/ (M6.8).
 //
 // Retail's fog is RaCommon.fx's calcFog: at view depth d a surface keeps
 // f = max((end - base d) / (end - start), w) - ((d - start) / (end - start))^3 of its colour, from the

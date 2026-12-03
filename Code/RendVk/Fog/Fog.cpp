@@ -1,4 +1,4 @@
-// rend-rewrite M6.8: the fog's CPU side (Fog/Fog.h). Design: docs/rend-rewrite/ (M6.8).
+// rend-rewrite M6.8: the fog's CPU side (Fog/Fog.h). Design: docs/subsystems/renderer/ (M6.8).
 #include "Fog.h"
 
 #include <algorithm>

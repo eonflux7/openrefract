@@ -1,5 +1,5 @@
 // rend-rewrite M6.9: the sun flare as a native glare sprite (Glare/Glare.h). Retail layer (README,
-// Rules). Design: docs/rend-rewrite/ (M6.9).
+// Rules). Design: docs/subsystems/renderer/ (M6.9).
 #ifndef RENDVK_ADAPTER_FLARE_H
 #define RENDVK_ADAPTER_FLARE_H
 

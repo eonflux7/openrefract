@@ -17,7 +17,7 @@
 // comparison taps filter over the penumbra they cast, kept within the search and the guard band;
 // where even the widest penumbra is under two texels the search is skipped. Both turn Vogel discs of
 // taps. Native (README, Rules).
-// Design: docs/rend-rewrite/ (M6.7).
+// Design: docs/subsystems/renderer/ (M6.7).
 module locallight;
 
 import bindless;
