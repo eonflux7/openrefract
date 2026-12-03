@@ -97,6 +97,9 @@ nametags and video options work; a map reload and a reconnect work; a stability 
 D3D9 draw layer, the D3D9 stand-in (`D3D9Off`) and the texture bridge are out of the Vulkan build.
 The exact list, the run's length and its configuration are set when M6 starts, from a census of
 what the Vulkan build still skips.
+Amended 2026-12-03: the reconnect and the stability run left with the session task (M6.13), which
+the owner dropped; the owner's networked play with bots on the Vulkan build covers both. The scripted
+checks kept are the single-player reload and the close's fly-overs, walks and firefight (M6.19).
 
 What retail shows is drawn by the final native systems, never by retail-shaped stopgaps (the
 layering rule): M7 builds on them rather than replacing them.
@@ -139,7 +142,7 @@ layering rule): M7 builds on them rather than replacing them.
 Kept as they are: retail's lightmaps as baked inputs (their occlusion, and their baked point light
 beyond the lamps' fade distance), the sky dome, the instances' sun and sky visibility for content
 without lightmaps, the manual exposure.
-Occlusion culling moves here from M7 only if the stability run's frame times need it.
+Occlusion culling moves here from M7 only if the frame budget's runs need it (they did not, M6.11).
 
 Tasks: [progress/m6-retail-finish.md](progress/m6-retail-finish.md)
 

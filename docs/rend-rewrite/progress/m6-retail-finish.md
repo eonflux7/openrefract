@@ -128,8 +128,8 @@ What was learned and what it changes:
 - **Taste over parity.** The look was tuned for a good result on every level rather than retail's
   numbers (AgX, the sky's fog band, the dry ground's sheen, the foliage's flutter), as the prototype
   allows; M7's new look starts from there.
-- **Still missing**, all planned or dropped: weather (not planned); the session and the rejoin
-  scripted (M6.13, dropped: the owner's networked play covers them); the debug drawers, which log
+- **Still missing**, all planned or dropped: weather (not planned); the session, the rejoin and the
+  stability run scripted (M6.13, dropped: the owner's networked play covers them, PLAN.md); the debug drawers, which log
   and refuse; the editor's and the tools' D3D9 capture paths (top-down screens, hemi maps, env maps,
   movie recording), which log and refuse in the Vulkan build.
 
